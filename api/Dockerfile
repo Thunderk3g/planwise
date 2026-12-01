@@ -1,0 +1,38 @@
+# syntax=docker/dockerfile:1
+# TaskHub API image: also runs the worker (python -m app.jobs.worker) and migrations (python -m app.migrate).
+ARG PYTHON_IMAGE=python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+
+FROM ${PYTHON_IMAGE} AS base
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/app/.venv
+WORKDIR /app
+
+FROM base AS build
+RUN pip install --no-cache-dir uv==0.13.10
+COPY pyproject.toml uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY alembic.ini ./
+COPY alembic ./alembic
+COPY app ./app
+
+# Test image: same code plus dev dependencies (used by CI and `docker compose run api-test`).
+FROM build AS test
+RUN uv sync --frozen
+COPY tests ./tests
+ENV PATH=/app/.venv/bin:$PATH
+CMD ["pytest"]
+
+FROM base AS runtime
+RUN groupadd --gid 10001 taskhub \
+ && useradd --uid 10001 --gid taskhub --no-create-home --shell /usr/sbin/nologin taskhub
+COPY --from=build /app /app
+ENV PATH=/app/.venv/bin:$PATH
+ARG TASKHUB_VERSION=dev
+ENV TASKHUB_VERSION=${TASKHUB_VERSION}
+USER 10001:10001
+EXPOSE 8000
+CMD ["uvicorn", "--factory", "app.main:create_app", "--host", "0.0.0.0", "--port", "8000", \
+     "--workers", "2", "--proxy-headers", "--no-access-log", "--timeout-graceful-shutdown", "20"]

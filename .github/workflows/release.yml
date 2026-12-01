@@ -1,0 +1,93 @@
+# On a version tag (v1.2.3): test the whole stack, push the four images to GHCR, and attach a
+# deploy bundle (compose file with image digests, .env.example, scripts, docs) to a GitHub release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  stack:
+    uses: ./.github/workflows/stack.yml
+
+  publish:
+    needs: stack
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Names
+        id: names
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          echo "prefix=ghcr.io/${owner}/taskhub" >> "$GITHUB_OUTPUT"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: api image
+        id: api
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: api
+          target: runtime
+          build-args: TASKHUB_VERSION=${{ steps.names.outputs.version }}
+          push: true
+          provenance: false
+          tags: ${{ steps.names.outputs.prefix }}-api:${{ steps.names.outputs.version }}
+      - name: web image
+        id: web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: web
+          push: true
+          provenance: false
+          tags: ${{ steps.names.outputs.prefix }}-web:${{ steps.names.outputs.version }}
+      - name: caddy image
+        id: caddy
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy/caddy
+          push: true
+          provenance: false
+          tags: ${{ steps.names.outputs.prefix }}-caddy:${{ steps.names.outputs.version }}
+      - name: backup image
+        id: backup
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy
+          file: deploy/backup/Dockerfile
+          push: true
+          provenance: false
+          tags: ${{ steps.names.outputs.prefix }}-backup:${{ steps.names.outputs.version }}
+      - name: Deploy bundle
+        env:
+          DIGEST_API: ${{ steps.api.outputs.digest }}
+          DIGEST_WEB: ${{ steps.web.outputs.digest }}
+          DIGEST_CADDY: ${{ steps.caddy.outputs.digest }}
+          DIGEST_BACKUP: ${{ steps.backup.outputs.digest }}
+          VERSION: ${{ steps.names.outputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          bundle="taskhub-deploy-${VERSION}"
+          mkdir -p "$RUNNER_TEMP/$bundle"
+          cp -r docker-compose.yml .env.example scripts README.md docs "$RUNNER_TEMP/$bundle/"
+          mkdir -p "$RUNNER_TEMP/$bundle/deploy" && cp -r deploy/postgres "$RUNNER_TEMP/$bundle/deploy/"
+          # Pin every TaskHub image to the digest just pushed.
+          sed -i \
+            -e "s|-api:\${TASKHUB_VERSION:-dev}|-api:\${TASKHUB_VERSION:-dev}@${DIGEST_API}|" \
+            -e "s|-web:\${TASKHUB_VERSION:-dev}|-web:\${TASKHUB_VERSION:-dev}@${DIGEST_WEB}|" \
+            -e "s|-caddy:\${TASKHUB_VERSION:-dev}|-caddy:\${TASKHUB_VERSION:-dev}@${DIGEST_CADDY}|" \
+            -e "s|-backup:\${TASKHUB_VERSION:-dev}|-backup:\${TASKHUB_VERSION:-dev}@${DIGEST_BACKUP}|" \
+            "$RUNNER_TEMP/$bundle/docker-compose.yml"
+          sed -i "s/^TASKHUB_VERSION=.*/TASKHUB_VERSION=${VERSION}/" "$RUNNER_TEMP/$bundle/.env.example"
+          tar -C "$RUNNER_TEMP" -czf "$RUNNER_TEMP/$bundle.tar.gz" "$bundle"
+          gh release create "$GITHUB_REF_NAME" "$RUNNER_TEMP/$bundle.tar.gz" --generate-notes --verify-tag

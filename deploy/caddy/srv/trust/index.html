@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trust TaskHub's certificate</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 2rem 1rem; color: #1f1f1f; background: #fafafa; }
+  main { max-width: 40rem; margin: 0 auto; line-height: 1.5; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.1rem; margin-top: 1.75rem; }
+  a.button { display: inline-block; padding: .75rem 1.25rem; background: #1f1f1f; color: #fff; border-radius: .5rem; text-decoration: none; }
+  li { margin: .25rem 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Set up this device for TaskHub</h1>
+  <p>TaskHub uses its own security certificate. Each device needs to trust it once. After that, the browser stops showing a warning.</p>
+  <p><a class="button" href="/trust/root.crt">Download the TaskHub certificate</a></p>
+  <p>Before you install it, ask your TaskHub admin for the certificate's <strong>fingerprint</strong>. Check that it matches the one your device shows. If it does not match, do not install it.</p>
+  <p>If the download says "not found", this TaskHub uses a public certificate and you do not need to do anything.</p>
+
+  <h2>Windows</h2>
+  <ol><li>Open the downloaded file and choose <em>Install Certificate</em>.</li><li>Choose <em>Current User</em>, then <em>Place all certificates in the following store</em>, then <em>Trusted Root Certification Authorities</em>.</li><li>Finish and restart the browser.</li></ol>
+
+  <h2>macOS</h2>
+  <ol><li>Open the file. Keychain Access opens.</li><li>Add it to the <em>login</em> keychain, then double-click the TaskHub certificate.</li><li>Under <em>Trust</em>, set <em>When using this certificate</em> to <em>Always Trust</em>.</li></ol>
+
+  <h2>iPhone and iPad (two steps)</h2>
+  <ol><li>Open this page in Safari and download the certificate. Then go to <em>Settings → General → VPN &amp; Device Management</em> and install the downloaded profile.</li><li>Go to <em>Settings → General → About → Certificate Trust Settings</em> and switch on full trust for the TaskHub certificate.</li></ol>
+
+  <h2>Android</h2>
+  <ol><li>Download the certificate.</li><li>Go to <em>Settings → Security → More security settings → Encryption &amp; credentials → Install a certificate → CA certificate</em> (names vary by phone) and pick the file.</li></ol>
+
+  <h2>Linux</h2>
+  <ol><li>Copy the file to <code>/usr/local/share/ca-certificates/taskhub-root.crt</code>.</li><li>Run <code>sudo update-ca-certificates</code> and restart the browser.</li></ol>
+
+  <h2>Firefox (any system)</h2>
+  <ol><li>Firefox may keep its own list. Open <em>Settings → Privacy &amp; Security → Certificates → View Certificates → Authorities → Import</em>.</li><li>Pick the file and tick <em>Trust this CA to identify websites</em>.</li></ol>
+
+  <p>Company-managed computers: your IT team can push this certificate to every device at once.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,510 @@
+#!/usr/bin/env bash
+# TaskHub backups (architecture.md 9.4).
+#
+#   taskhub-backup daemon            run nightly at BACKUP_TIME (container default)
+#   taskhub-backup run               one nightly backup now
+#   taskhub-backup safety-dump       verified, encrypted dump before an upgrade (keeps 3)
+#   taskhub-backup fetch TAG         download a GitHub backup and its attachment chain
+#   taskhub-backup restore-db DIR KEY     restore the database from a backup folder
+#   taskhub-backup restore-files DIR KEY  restore attachments and Caddy's CA (run as root)
+#   taskhub-backup post-restore      revoke sessions and tokens after a restore
+#   taskhub-backup list              list local and GitHub backups
+#   taskhub-backup healthcheck       Docker healthcheck
+#
+# Every backup is verified by restoring it into a scratch Postgres before it counts, and
+# retention runs only after a verified backup has been stored (B5).
+set -Eeuo pipefail
+umask 077
+
+readonly BACKUP_ROOT=/backups
+readonly STATE="$BACKUP_ROOT/state"
+readonly SHARE=/usr/local/share/taskhub
+readonly LIB=/usr/local/lib/taskhub-backup
+readonly ATTACHMENTS=/data/attachments
+readonly CADDY_PKI=/caddy-data/caddy/pki
+readonly ENV_FILE=/config/taskhub.env
+readonly SPLIT_BYTES=$((1900 * 1024 * 1024))
+readonly LOCAL_KEEP_DAILY=2
+readonly LOCAL_KEEP_SAFETY=3
+readonly MAX_AGE_SECONDS=$((26 * 3600))
+
+log() { # level message [key value]...
+  local level=$1 msg=$2; shift 2
+  local args=(--arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg level "$level" --arg msg "$msg")
+  # shellcheck disable=SC2016  # a jq program, not shell
+  local fields='{ts: $ts, level: $level, logger: "taskhub.backup", msg: $msg}'
+  while (($# >= 2)); do
+    args+=(--arg "k_$1" "$2"); fields+=" + {\"$1\": \$k_$1}"; shift 2
+  done
+  jq -nc "${args[@]}" "$fields" >&2
+}
+LAST_ERROR=""
+CLEANUP_DIRS=()
+RUN_PERIOD=""   # set while a nightly run is in progress
+RUN_TAG=""
+RUN_OK=0
+die() { LAST_ERROR="$*"; log ERROR "$*"; exit 1; }
+
+WORKDIR=""
+new_workdir() { # prefix -> sets WORKDIR (removed on exit). Not for use inside $(...).
+  mkdir -p "$BACKUP_ROOT/work"
+  WORKDIR="$(mktemp -d "$BACKUP_ROOT/work/$1.XXXXXX")"
+  CLEANUP_DIRS+=("$WORKDIR")
+}
+
+on_exit() {
+  local status=$?
+  if ((${#CLEANUP_DIRS[@]})); then rm -rf "${CLEANUP_DIRS[@]}"; fi
+  if [[ -n "$RUN_PERIOD" ]] && ((RUN_OK == 0)); then
+    record_run backup "$RUN_PERIOD" failed "{\"tag\": \"$RUN_TAG\"}" "${LAST_ERROR:-exit status $status}"
+  fi
+}
+trap on_exit EXIT
+trap 'LAST_ERROR=${LAST_ERROR:-"line $LINENO: $BASH_COMMAND"}' ERR
+
+RECIPIENTS_FILE=""
+load_recipients() { # sets RECIPIENTS_FILE (inside the current work dir)
+  [[ -n "${BACKUP_AGE_RECIPIENTS:-}" ]] || die "BACKUP_AGE_RECIPIENTS is empty: backups are refused until at least one age public key is set in .env"
+  RECIPIENTS_FILE="$WORKDIR/recipients.txt"
+  # Keys may be separated by spaces or commas.
+  tr -s ' ,' '\n' <<<"$BACKUP_AGE_RECIPIENTS" | sed '/^$/d' >"$RECIPIENTS_FILE"
+}
+
+offsite_enabled() { [[ -n "${BACKUP_GITHUB_REPO:-}" && -n "${BACKUP_GITHUB_TOKEN:-}" ]]; }
+
+# --- job_runs ------------------------------------------------------------------------
+
+record_run() { # job period status detail_json error
+  psql -X -q -v ON_ERROR_STOP=1 -v job="$1" -v period="$2" -v status="$3" \
+    -v detail="$4" -v error="$5" >/dev/null <<'SQL' || log WARNING "could not record run in job_runs"
+INSERT INTO job_runs (job, period_key, status, finished_at, detail, error)
+VALUES (:'job', :'period', :'status',
+        CASE WHEN :'status' = 'running' THEN NULL ELSE now() END,
+        CAST(:'detail' AS jsonb), NULLIF(:'error', ''))
+ON CONFLICT (job, period_key) DO UPDATE
+   SET status = EXCLUDED.status, finished_at = EXCLUDED.finished_at,
+       detail = EXCLUDED.detail, error = EXCLUDED.error,
+       attempts = CASE WHEN EXCLUDED.status = 'running' THEN job_runs.attempts + 1 ELSE job_runs.attempts END,
+       started_at = CASE WHEN EXCLUDED.status = 'running' THEN now() ELSE job_runs.started_at END;
+SQL
+}
+
+# --- dump and verify -----------------------------------------------------------------
+
+readonly COUNT_SQL="SELECT c.relname || ' ' || (xpath('/row/c/text()', query_to_xml(format('SELECT count(*) AS c FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') ORDER BY 1;"
+
+# Dump inside one exported snapshot and record each table's row count in that same snapshot.
+snapshot_dump() { # workdir -> db.dump counts.txt revision.txt
+  local work=$1 fifo="$1/psql.fifo"
+  mkfifo "$fifo"
+  psql -X -q -v ON_ERROR_STOP=1 -At <"$fifo" >/dev/null &
+  local psql_pid=$!
+  exec 3>"$fifo"
+  cat >&3 <<SQL
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+\o $work/snapshot.txt
+SELECT pg_export_snapshot();
+\o $work/counts.txt
+$COUNT_SQL
+\o $work/revision.txt
+SELECT version_num FROM alembic_version;
+\o
+\! touch $work/ready
+SQL
+  local waited=0
+  until [[ -e "$work/ready" ]]; do
+    kill -0 "$psql_pid" 2>/dev/null || { exec 3>&-; wait "$psql_pid" || true; die "could not open a snapshot"; }
+    sleep 0.2; waited=$((waited + 1)); ((waited < 300)) || die "timed out waiting for the snapshot"
+  done
+  local status=0
+  pg_dump -Fc --snapshot="$(cat "$work/snapshot.txt")" -f "$work/db.dump" || status=$?
+  echo "COMMIT;" >&3
+  exec 3>&-
+  wait "$psql_pid" || true
+  ((status == 0)) || die "pg_dump failed with status $status"
+  [[ -s "$work/db.dump" ]] || die "pg_dump produced an empty file"
+}
+
+# Restore the dump into a private scratch Postgres and compare every table's row count.
+verify_dump() { # workdir dumpfile counts.txt
+  local work=$1 dump=$2 expected=$3
+  local pgdata="$work/scratch" sock="$work"
+  pg_restore --list "$dump" >/dev/null || die "pg_restore cannot read the dump"
+  initdb -D "$pgdata" -U postgres --auth=trust --encoding=UTF8 --locale=en_US.utf8 >/dev/null
+  pg_ctl -D "$pgdata" -w -l "$work/scratch.log" -o "-c listen_addresses='' -k $sock -c fsync=off -c full_page_writes=off -c shared_buffers=32MB -c max_connections=5" start >/dev/null
+  local result=0
+  {
+    createdb -h "$sock" -U postgres verify &&
+      pg_restore -h "$sock" -U postgres -d verify --exit-on-error --no-owner --no-privileges "$dump" &&
+      psql -X -At -h "$sock" -U postgres -d verify -c "$COUNT_SQL" >"$work/restored_counts.txt"
+  } || result=$?
+  pg_ctl -D "$pgdata" -m fast stop >/dev/null || true
+  rm -rf "$pgdata"
+  ((result == 0)) || die "test restore failed"
+  diff -u "$expected" "$work/restored_counts.txt" >"$work/counts.diff" ||
+    die "row counts differ after test restore: $(head -c 500 "$work/counts.diff")"
+}
+
+counts_json() { jq -Rn '[inputs | split(" ") | {(.[0]): (.[1] | tonumber)}] | add // {}' <"$1"; }
+
+encrypt() { # recipients file -> file.age (removes the plain file)
+  age -R "$1" -o "$2.age" "$2"
+  rm -f "$2"
+}
+
+split_large() { # file: split into .partNN when larger than the release-asset limit
+  local file=$1
+  if (($(stat -c %s "$file") > SPLIT_BYTES)); then
+    split -b "$SPLIT_BYTES" -d -a 2 "$file" "$file.part"
+    rm -f "$file"
+  fi
+}
+
+# --- attachments ---------------------------------------------------------------------
+
+list_attachments() { # -> sorted relative paths
+  if [[ -d "$ATTACHMENTS" ]]; then
+    (cd "$ATTACHMENTS" && find . -type f -printf '%P\n' | LC_ALL=C sort)
+  fi
+}
+
+# Decide full or incremental and write the archive (if any) to $work/attachments.tar.zst.
+# Sets ATT_MODE, ATT_FILES, ATT_BYTES and writes $work/attachments.index (new chain index).
+archive_attachments() { # workdir tag
+  local work=$1 tag=$2
+  local chain="$STATE/chain.json" index="$STATE/attachments.index"
+  list_attachments >"$work/all.txt"
+  local base_date today; today="$(date +%Y%m%d)"
+  base_date="$(jq -r '.base_date // ""' "$chain" 2>/dev/null || true)"
+  local need_full=0
+  if [[ ! -s "$chain" || ! -e "$index" ]]; then
+    need_full=1
+  elif [[ "$(date +%d)" == "01" && "$base_date" != "$today" ]]; then
+    need_full=1  # a new chain every month
+  elif (($(date -d "$today" +%s) - $(date -d "${base_date:-19700101}" +%s) > 32 * 86400)); then
+    need_full=1
+  fi
+  if ((need_full)); then
+    ATT_MODE=full
+    cp "$work/all.txt" "$work/new.txt"
+    jq -n --arg d "$today" '{base_date: $d, chain: []}' >"$work/chain.json"
+  else
+    ATT_MODE=incremental
+    LC_ALL=C comm -13 "$index" "$work/all.txt" >"$work/new.txt"
+    cp "$chain" "$work/chain.json"
+  fi
+  ATT_FILES=$(wc -l <"$work/new.txt")
+  ATT_BYTES=0
+  if ((ATT_FILES > 0)); then
+    ATT_BYTES=$(cd "$ATTACHMENTS" && tr '\n' '\0' <"$work/new.txt" | xargs -0 stat -c %s | awk '{s+=$1} END {print s+0}')
+    tar -C "$ATTACHMENTS" --null -T <(tr '\n' '\0' <"$work/new.txt") -cf - | zstd -1 -q -o "$work/attachments.tar.zst"
+    local listed; listed=$(zstd -dc "$work/attachments.tar.zst" | tar -tf - | grep -vc '/$' || true)
+    ((listed == ATT_FILES)) || die "attachment archive check failed: $listed of $ATT_FILES files"
+    jq --arg tag "$tag" '.chain += [$tag]' "$work/chain.json" >"$work/chain.tmp" && mv "$work/chain.tmp" "$work/chain.json"
+  else
+    ATT_MODE="${ATT_MODE}-empty"
+  fi
+  if [[ "$ATT_MODE" == full* ]]; then cp "$work/all.txt" "$work/attachments.index"
+  else LC_ALL=C sort -m "$index" "$work/new.txt" >"$work/attachments.index"; fi
+}
+
+# --- GitHub --------------------------------------------------------------------------
+
+gh_env() { export GH_TOKEN="$BACKUP_GITHUB_TOKEN"; }
+
+upload_release() { # tag dir
+  local tag=$1 dir=$2
+  gh_env
+  gh release create "$tag" --repo "$BACKUP_GITHUB_REPO" --title "$tag" \
+    --notes-file "$dir/manifest.json" "$dir"/* >/dev/null
+  local expected uploaded
+  expected=$(cd "$dir" && for f in *; do echo "$f $(stat -c %s "$f")"; done | sort)
+  uploaded=$(gh api "repos/$BACKUP_GITHUB_REPO/releases/tags/$tag" \
+    --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.size)"' | sort)
+  [[ "$expected" == "$uploaded" ]] || die "uploaded assets do not match local files for $tag"
+}
+
+github_releases_json() { # -> [{tag, created, manifest}]
+  gh_env
+  gh api "repos/$BACKUP_GITHUB_REPO/releases?per_page=100" --paginate \
+    --jq '.[] | select(.tag_name | startswith("backup-")) | {tag: .tag_name, created: .created_at, body: .body}' |
+    jq -s 'map({tag, created, manifest: (try (.body | fromjson) catch {})})'
+}
+
+apply_github_retention() {
+  local doomed; doomed="$(github_releases_json | jq -r -f "$LIB/retention.jq" | jq -r '.[]')"
+  local tag
+  for tag in $doomed; do
+    gh release delete "$tag" --repo "$BACKUP_GITHUB_REPO" --yes --cleanup-tag >/dev/null
+    log INFO "deleted old GitHub backup" tag "$tag"
+  done
+}
+
+token_expiry() { # -> date or "none" or "unknown"
+  local headers
+  headers=$(curl -fsS -o /dev/null -D - -H "Authorization: Bearer $BACKUP_GITHUB_TOKEN" \
+    https://api.github.com/rate_limit 2>/dev/null) || { echo unknown; return; }
+  local value; value=$(grep -i '^github-authentication-token-expiration:' <<<"$headers" | cut -d' ' -f2- | tr -d '\r' || true)
+  echo "${value:-none}"
+}
+
+apply_local_retention() { # dir keep
+  local dir=$1 keep=$2
+  [[ -d "$dir" ]] || return 0
+  find "$dir" -mindepth 1 -maxdepth 1 -type d | LC_ALL=C sort | head -n "-$keep" | xargs -r rm -rf
+}
+
+# --- commands --------------------------------------------------------------------------
+
+cmd_run() {
+  local tag period work recipients
+  tag="backup-$(date +%Y%m%d-%H%M)"
+  period="$(date +%F)"
+  mkdir -p "$STATE" "$BACKUP_ROOT/daily"
+  new_workdir run; work=$WORKDIR
+  RUN_PERIOD=$period RUN_TAG=$tag RUN_OK=0
+  record_run backup "$period" running "{\"tag\": \"$tag\"}" ""
+  log INFO "backup started" tag "$tag"
+  load_recipients; recipients=$RECIPIENTS_FILE
+
+  local free need
+  free=$(df -PB1 "$BACKUP_ROOT" | awk 'NR==2 {print $4}')
+  need=$(psql -X -At -c "SELECT pg_database_size(current_database())")
+  ((free > need * 12 / 10)) || die "not enough free disk for a backup: $free bytes free"
+
+  snapshot_dump "$work"
+  verify_dump "$work" "$work/db.dump" "$work/counts.txt"
+  archive_attachments "$work" "$tag"
+
+  local out="$work/out"; mkdir -p "$out"
+  mv "$work/db.dump" "$out/db.dump"
+  [[ -e "$work/attachments.tar.zst" ]] && mv "$work/attachments.tar.zst" "$out/attachments.tar.zst"
+  [[ -r "$ENV_FILE" ]] && cp "$ENV_FILE" "$out/taskhub.env"
+  [[ -d "$CADDY_PKI" ]] && tar -C "$(dirname "$CADDY_PKI")" -cf - pki | zstd -1 -q -o "$out/caddy-pki.tar.zst"
+  local f
+  for f in "$out"/*; do encrypt "$recipients" "$f"; split_large "$f.age"; done
+
+  local chain_json; chain_json="$(jq -c '.chain' "$work/chain.json")"
+  jq -n \
+    --arg tag "$tag" --arg kind nightly --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --arg version "${TASKHUB_VERSION:-dev}" --arg revision "$(cat "$work/revision.txt")" \
+    --arg server "$(psql -X -At -c 'SHOW server_version')" --arg pgdump "$(pg_dump --version)" \
+    --argjson counts "$(counts_json "$work/counts.txt")" \
+    --arg mode "$ATT_MODE" --argjson files "$ATT_FILES" --argjson bytes "$ATT_BYTES" \
+    --argjson chain "$chain_json" \
+    --argjson sha "$(cd "$out" && sha256sum -- * | jq -Rn '[inputs | split("  ") | {(.[1]): .[0]}] | add // {}')" \
+    '{tag: $tag, kind: $kind, created: $created, app_version: $version, alembic_revision: $revision,
+      postgres: $server, pg_dump: $pgdump, row_counts: $counts, verified: true,
+      attachments: {mode: $mode, files: $files, bytes: $bytes, chain: $chain}, sha256: $sha}' \
+    >"$out/manifest.json"
+
+  local dest="$BACKUP_ROOT/daily/$tag"
+  rm -rf "$dest"; mv "$out" "$dest"
+
+  local offsite=not_configured expiry=""
+  if offsite_enabled; then
+    upload_release "$tag" "$dest"
+    offsite=uploaded
+    expiry="$(token_expiry)"
+  fi
+  # The chain only advances once the archive is stored where restores will look for it.
+  cp "$work/chain.json" "$STATE/chain.json"
+  cp "$work/attachments.index" "$STATE/attachments.index"
+
+  apply_local_retention "$BACKUP_ROOT/daily" "$LOCAL_KEEP_DAILY"
+  if [[ "$offsite" == uploaded ]]; then apply_github_retention; fi
+
+  date +%s >"$STATE/last-success"
+  local detail
+  detail=$(jq -c --arg offsite "$offsite" --arg expiry "$expiry" \
+    '{tag, attachments, row_counts, offsite: $offsite, token_expires: $expiry}' "$dest/manifest.json")
+  RUN_OK=1
+  record_run backup "$period" ok "$detail" ""
+  log INFO "backup finished" tag "$tag" offsite "$offsite" attachments "$ATT_MODE"
+}
+
+cmd_safety_dump() {
+  local stamp work recipients
+  stamp="safety-$(date +%Y%m%d-%H%M%S)"
+  mkdir -p "$BACKUP_ROOT/safety"
+  new_workdir safety; work=$WORKDIR
+  load_recipients; recipients=$RECIPIENTS_FILE
+  snapshot_dump "$work"
+  verify_dump "$work" "$work/db.dump" "$work/counts.txt"
+  local out="$work/out"; mkdir -p "$out"
+  mv "$work/db.dump" "$out/db.dump"
+  encrypt "$recipients" "$out/db.dump"
+  jq -n --arg tag "$stamp" --arg revision "$(cat "$work/revision.txt")" \
+    --argjson counts "$(counts_json "$work/counts.txt")" \
+    --arg sha "$(sha256sum "$out/db.dump.age" | cut -d' ' -f1)" \
+    '{tag: $tag, kind: "safety", alembic_revision: $revision, row_counts: $counts, verified: true,
+      sha256: {"db.dump.age": $sha}, attachments: {chain: []}}' >"$out/manifest.json"
+  mv "$out" "$BACKUP_ROOT/safety/$stamp"
+  apply_local_retention "$BACKUP_ROOT/safety" "$LOCAL_KEEP_SAFETY"
+  log INFO "safety dump finished" tag "$stamp"
+}
+
+cmd_fetch() { # tag
+  local tag=${1:?usage: fetch TAG}
+  offsite_enabled || die "BACKUP_GITHUB_REPO and BACKUP_GITHUB_TOKEN are needed to fetch"
+  gh_env
+  local dest="$BACKUP_ROOT/restore/$tag"
+  mkdir -p "$dest"
+  gh release download "$tag" --repo "$BACKUP_GITHUB_REPO" --dir "$dest" --clobber
+  local member
+  for member in $(jq -r '.attachments.chain[]?' "$dest/manifest.json"); do
+    [[ "$member" == "$tag" ]] && continue
+    mkdir -p "$dest/chain/$member"
+    gh release download "$member" --repo "$BACKUP_GITHUB_REPO" --dir "$dest/chain/$member" \
+      --pattern 'attachments.tar.zst.age*' --pattern manifest.json --clobber
+  done
+  log INFO "fetched backup" tag "$tag" dir "$dest"
+}
+
+check_sha() { # dir [present-only]: verify files against the manifest's checksums
+  local dir=$1 present_only=${2:-} name expected
+  for name in $(jq -r '.sha256 | keys[]' "$dir/manifest.json"); do
+    if [[ ! -e "$dir/$name" ]]; then
+      [[ -n "$present_only" ]] && continue
+      die "missing file in backup: $name"
+    fi
+    expected=$(jq -r --arg n "$name" '.sha256[$n]' "$dir/manifest.json")
+    [[ "$(sha256sum "$dir/$name" | cut -d' ' -f1)" == "$expected" ]] || die "checksum mismatch: $name"
+  done
+}
+
+decrypt_to() { # dir name identity out
+  local dir=$1 name=$2 identity=$3 out=$4
+  if [[ -e "$dir/$name.age" ]]; then
+    age -d -i "$identity" -o "$out" "$dir/$name.age"
+  elif compgen -G "$dir/$name.age.part*" >/dev/null; then
+    cat "$dir/$name.age.part"* | age -d -i "$identity" -o "$out"
+  else
+    return 1
+  fi
+}
+
+superuser_psql() { PGUSER="${POSTGRES_USER:-postgres}" PGPASSWORD="${POSTGRES_SUPERUSER_PASSWORD:?POSTGRES_SUPERUSER_PASSWORD is required}" psql -X -v ON_ERROR_STOP=1 "$@"; }
+
+cmd_restore_db() { # dir identity
+  local dir=${1:?usage: restore-db DIR KEYFILE} identity=${2:?usage: restore-db DIR KEYFILE}
+  local db="${PGDATABASE:-taskhub}" work
+  : "${TASKHUB_OWNER_PASSWORD:?}" "${TASKHUB_APP_PASSWORD:?}" "${TASKHUB_BACKUP_PASSWORD:?}"
+  check_sha "$dir"
+  new_workdir restore; work=$WORKDIR
+  decrypt_to "$dir" db.dump "$identity" "$work/db.dump" || die "no database dump in $dir"
+  pg_restore --list "$work/db.dump" >/dev/null || die "the dump is unreadable"
+  log INFO "restoring database" from "$dir" revision "$(jq -r .alembic_revision "$dir/manifest.json")"
+  superuser_psql -d postgres -v owner_pw="$TASKHUB_OWNER_PASSWORD" -v app_pw="$TASKHUB_APP_PASSWORD" \
+    -v backup_pw="$TASKHUB_BACKUP_PASSWORD" -f "$SHARE/roles.sql" >/dev/null
+  superuser_psql -d postgres -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" \
+    -c "CREATE DATABASE \"$db\" OWNER taskhub_owner" >/dev/null
+  superuser_psql -d "$db" -f "$SHARE/database.sql" >/dev/null
+  PGUSER="${POSTGRES_USER:-postgres}" PGPASSWORD="$POSTGRES_SUPERUSER_PASSWORD" \
+    pg_restore -d "$db" --exit-on-error --no-owner --role=taskhub_owner "$work/db.dump"
+  log INFO "database restored; run migrate next" revision "$(jq -r .alembic_revision "$dir/manifest.json")"
+}
+
+cmd_restore_files() { # dir identity   (run as root: restores file ownership)
+  local dir=${1:?usage: restore-files DIR KEYFILE} identity=${2:?usage: restore-files DIR KEYFILE}
+  [[ $(id -u) == 0 ]] || die "restore-files must run as root (docker compose run --user 0 ...)"
+  local work; work="$(mktemp -d)"; CLEANUP_DIRS+=("$work")
+  mkdir -p "$ATTACHMENTS"
+  local member mdir count=0
+  for member in $(jq -r '.attachments.chain[]?' "$dir/manifest.json"); do
+    if [[ "$member" == "$(jq -r .tag "$dir/manifest.json")" ]]; then mdir="$dir"; else mdir="$dir/chain/$member"; fi
+    check_sha "$mdir" present-only
+    decrypt_to "$mdir" attachments.tar.zst "$identity" "$work/a.tar.zst" || die "missing attachment archive for $member"
+    zstd -dc "$work/a.tar.zst" | tar -C "$ATTACHMENTS" -xf -
+    count=$((count + 1))
+  done
+  chown -R 10001:10001 "$ATTACHMENTS"
+  if decrypt_to "$dir" caddy-pki.tar.zst "$identity" "$work/pki.tar.zst"; then
+    mkdir -p "$(dirname "$CADDY_PKI")"
+    rm -rf "$CADDY_PKI"
+    zstd -dc "$work/pki.tar.zst" | tar -C "$(dirname "$CADDY_PKI")" -xf -
+    chown -R 10003:10003 "$(dirname "$CADDY_PKI")"
+    log INFO "restored Caddy CA" fingerprint "$(openssl x509 -noout -fingerprint -sha256 -in "$CADDY_PKI/authorities/local/root.crt" 2>/dev/null || echo n/a)"
+  fi
+  log INFO "attachments restored" archives "$count"
+}
+
+cmd_post_restore() {
+  # taskhub_post_restore() is created by migrations once there are sessions and tokens to
+  # revoke (Phase 1). Called through EXECUTE so older schemas without it still work.
+  superuser_psql -d "${PGDATABASE:-taskhub}" -q <<'SQL'
+DO $$
+DECLARE
+  result text;
+BEGIN
+  IF to_regproc('taskhub_post_restore') IS NULL THEN
+    RAISE NOTICE 'post-restore: nothing to do in this schema version';
+  ELSE
+    EXECUTE 'SELECT taskhub_post_restore()::text' INTO result;
+    RAISE NOTICE 'post-restore: %', result;
+  END IF;
+END
+$$;
+SQL
+}
+
+cmd_list() {
+  echo "Local nightly backups:"; ls -1 "$BACKUP_ROOT/daily" 2>/dev/null || true
+  echo "Local safety dumps:"; ls -1 "$BACKUP_ROOT/safety" 2>/dev/null || true
+  if offsite_enabled; then
+    echo "GitHub backups:"; github_releases_json | jq -r '.[] | "\(.tag)  verified=\(.manifest.verified // false)"'
+  fi
+}
+
+cmd_healthcheck() {
+  local now; now=$(date +%s)
+  if [[ -s "$STATE/last-success" ]]; then
+    (( now - $(cat "$STATE/last-success") <= MAX_AGE_SECONDS )) && exit 0
+  fi
+  # Grace period after start, before the first nightly run has happened.
+  [[ -s "$STATE/started" ]] && (( now - $(cat "$STATE/started") <= MAX_AGE_SECONDS )) && exit 0
+  exit 1
+}
+
+next_run_epoch() {
+  local today target
+  today=$(date +%F)
+  target=$(date -d "$today ${BACKUP_TIME:-02:00}" +%s)
+  ((target > $(date +%s))) || target=$(date -d "$today ${BACKUP_TIME:-02:00} + 1 day" +%s)
+  echo "$target"
+}
+
+cmd_daemon() {
+  mkdir -p "$STATE"
+  date +%s >"$STATE/started"
+  trap 'log INFO "backup daemon stopping"; exit 0' TERM INT
+  log INFO "backup daemon started" time "${BACKUP_TIME:-02:00}" offsite "$(offsite_enabled && echo github || echo local-only)"
+  # Catch up if the last success is more than a day old (or there never was one).
+  if [[ ! -s "$STATE/last-success" ]] || (( $(date +%s) - $(cat "$STATE/last-success") > 25 * 3600 )); then
+    "$0" run || log ERROR "backup failed; see job_runs and the log above"
+  fi
+  while true; do
+    local wait_for=$(( $(next_run_epoch) - $(date +%s) ))
+    sleep "$wait_for" & wait $!
+    # Each run is its own process, so its exit handler records failures and cleans up.
+    "$0" run || log ERROR "backup failed; see job_runs and the log above"
+  done
+}
+
+main() {
+  local command=${1:-daemon}; shift || true
+  case "$command" in
+    daemon) cmd_daemon ;;
+    run) cmd_run ;;
+    safety-dump) cmd_safety_dump ;;
+    fetch) cmd_fetch "$@" ;;
+    restore-db) cmd_restore_db "$@" ;;
+    restore-files) cmd_restore_files "$@" ;;
+    post-restore) cmd_post_restore ;;
+    list) cmd_list ;;
+    healthcheck) cmd_healthcheck ;;
+    *) die "unknown command: $command" ;;
+  esac
+}
+
+main "$@"

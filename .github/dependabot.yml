@@ -1,0 +1,21 @@
+# Weekly dependency and security updates (M25). Every update goes through CI.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /api
+    schedule: {interval: weekly}
+  - package-ecosystem: npm
+    directory: /web
+    schedule: {interval: weekly}
+  - package-ecosystem: npm
+    directory: /e2e
+    schedule: {interval: weekly}
+  - package-ecosystem: docker
+    directories: [/api, /web, /deploy/caddy, /deploy/backup]
+    schedule: {interval: weekly}
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}

@@ -1,0 +1,132 @@
+# TaskHub
+
+TaskHub is a self-hosted work tracker for small teams (20–30 people), built to replace Jira. It runs as one Docker Compose stack on a single 2 vCPU / 4 GB VM. It uses no outside services at runtime: no SaaS, no CDNs, no telemetry.
+
+**Status:** Phase 0 of 8 (scaffold, Compose, CI, migrations, health checks, backups). Sign-in and projects arrive in Phase 1.
+
+* What the owner asked for: [`docs/requirements.md`](docs/requirements.md)
+* How it is built and why: [`docs/architecture.md`](docs/architecture.md)
+* Design review findings: [`concepts_brief.md`](concepts_brief.md)
+
+## What runs
+
+| Service | What it does |
+|---|---|
+| `caddy` | HTTPS, security headers, request size limits, the "restarting" page |
+| `web` | Next.js pages (no data access; the browser calls the API) |
+| `api` | FastAPI REST API under `/api/v1` |
+| `worker` | Background jobs (emails and digests from Phase 5); runs a periodic tick every 60 s |
+| `migrate` | Runs database migrations, then exits |
+| `postgres` | PostgreSQL 16, the only system of record |
+| `valkey` | Job wake-ups and rate-limit counters; holds nothing that must survive a restart |
+| `backup` | Nightly verified, encrypted backups (local and GitHub) |
+
+## Requirements
+
+* A Linux VM, amd64, with 2 vCPU, 4 GB RAM, a 2 GB swap file, and at least 20 GB of disk
+* Docker Engine 20.10.10 or newer, with Docker Compose 2.7 or newer
+* Ports 80 and 443 reachable by your users
+
+Run `scripts/preflight.sh` to check a machine.
+
+## Development
+
+You need Docker and bash (on Windows, use Git Bash). Nothing else needs to be installed on your machine.
+
+```bash
+scripts/init-env.sh          # creates .env with random passwords (never commit it)
+docker compose -f docker-compose.yml -f compose.dev.yml build
+scripts/dev-backup-key.sh    # development-only backup key in ./dev-backup.agekey
+
+export COMPOSE_FILE="docker-compose.yml:compose.dev.yml"   # Git Bash on Windows: use ";" instead of ":"
+docker compose up -d --wait
+```
+
+Open https://localhost and accept the development certificate. If ports 80 or 443 are already in use, set `TASKHUB_HTTP_PORT=8080` and `TASKHUB_HTTPS_PORT=8443` before `docker compose up`, then open https://localhost:8443.
+
+**Tests**
+
+| What | Command |
+|---|---|
+| API tests with coverage | `docker compose --profile test run --rm api-test pytest --cov=app` |
+| Web lint, typecheck, build | `cd web && npm ci && npm run lint && npm run typecheck && npm run build` |
+| End-to-end (Playwright) | Start the stack with `TASKHUB_DOMAIN=taskhub.test`, then run `scripts/e2e.sh` |
+| Backup and restore round trip | `scripts/test-backup-roundtrip.sh` |
+| Memory budget | `scripts/check-memory.sh 2200` |
+
+The web `package-lock.json` must be generated on Linux, for example inside `node:24` with Docker. A lockfile made on Windows can leave out the Linux build packages.
+
+**CI** (GitHub Actions):
+
+* **Every push:** API lint, tests with an 80 % coverage gate, `pip-audit`; web lint, typecheck, build, `npm audit`; shellcheck; backup retention tests; a compose file check with Docker Compose 2.7.0.
+* **Pull requests:** additionally build the full stack and run the end-to-end tests, the backup round trip and the memory check.
+* **Version tags** (`v1.2.3`): publish the images to GHCR and attach a deploy bundle to a GitHub release.
+
+## Install on a VM (summary; Phase 7 adds the full guide)
+
+1. Download `taskhub-deploy-<version>.tar.gz` from the GitHub release and unpack it.
+2. Run `scripts/init-env.sh`, then edit `.env`:
+   * `TASKHUB_DOMAIN`: the name people type in the browser.
+   * `CADDY_TLS`: how TaskHub gets its HTTPS certificate:
+     * an email address, for Let's Encrypt (needs a public DNS name);
+     * `internal`, for TaskHub's own certificate authority (devices then trust it once at `http://<host>/trust`);
+     * the paths of a certificate your company gives you, placed in `./certs`.
+   * The backup settings (next section).
+3. Sign Docker in to GHCR with a read-only token (`read:packages`) from a machine account: `docker login ghcr.io`.
+4. Run `scripts/preflight.sh`, then `docker compose up -d --wait`.
+
+## Backups
+
+**What runs:** every night at `BACKUP_TIME`, the `backup` container:
+
+1. dumps the database;
+2. **checks the dump** by restoring it into a scratch database and comparing every table's row count;
+3. archives new attachments (a full archive on the 1st of each month);
+4. encrypts the dump, the attachments, `.env` and Caddy's certificate authority with [age](https://age-encryption.org);
+5. uploads them as a release in a private GitHub repository.
+
+Old copies are deleted only after a newer backup has been checked. GitHub keeps 7 daily and 4 weekly backups; the VM keeps the last 2. Each run is recorded in the database (`job_runs`).
+
+**Set up once:**
+
+1. **Key holders.** Each key holder runs `age-keygen -o taskhub-backup.key` on their own computer and keeps that file safe. They send only the public key (`age1…`). Also make one extra key for offline storage, such as in a safe. Put all the public keys in `BACKUP_AGE_RECIPIENTS`, separated by spaces. The VM never holds a private key, so the VM alone can't read the backups.
+2. **Backup repo.** Create a private GitHub repo for backups and add one commit, such as a README. Create a fine-grained token, preferably from a machine account, with **Contents: read and write** on that repo only. Set `BACKUP_GITHUB_REPO` and `BACKUP_GITHUB_TOKEN`.
+3. **Off-VM check.** Copy `deploy/backup/github/backup-age-check.yml` into that repo's `.github/workflows/`. It runs on GitHub, so it can still email you when the whole VM is down and no backup arrives.
+4. **Test.** Each key holder decrypts one backup to confirm their key works.
+
+**Restore:**
+
+```bash
+scripts/restore.sh --release backup-20261201-0200 --identity /path/to/taskhub-backup.key   # from GitHub
+scripts/restore.sh --local   backup-20261201-0200 --identity /path/to/taskhub-backup.key   # from the VM
+docker compose exec backup taskhub-backup list                                             # see what exists
+```
+
+A restore:
+
+1. replaces the database and attachments;
+2. brings the schema up to the running version;
+3. signs everyone out;
+4. puts back Caddy's certificate authority, so browsers that already trust it keep working.
+
+## Upgrades and rollback
+
+1. Unpack the new release's deploy bundle over the old one. Your `.env` stays.
+2. Run `scripts/upgrade.sh <version>`.
+
+The script:
+
+1. checks that the last backup is under 26 hours old;
+2. takes a checked safety dump;
+3. runs the migrations; **if they fail, the previous version keeps running**;
+4. starts the new version.
+
+To roll back, unpack the previous bundle and run `scripts/upgrade.sh <previous-version>`. Migrations only ever add to the schema, so the older version still runs against it.
+
+## Security notes
+
+* **No outside contact at runtime:** TaskHub talks only to GitHub (for backups), to SMTP if configured, and to Let's Encrypt in that TLS mode.
+* **Secrets:** they live only in `.env`, which is backed up encrypted.
+* **Containers:** every container runs as a non-root user, with all Linux capabilities dropped.
+* **Database access:** the API's database user can't change the schema or truncate tables.
+* **Headers:** pages get a fresh CSP nonce on every request; HSTS, `X-Frame-Options: DENY` and `nosniff` are set everywhere.

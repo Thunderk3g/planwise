@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API (lint, tests, audit)
+    runs-on: ubuntu-24.04
+    env:
+      COMPOSE_FILE: docker-compose.yml:compose.dev.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Start Postgres and Valkey
+        run: |
+          scripts/init-env.sh
+          docker compose up -d --wait postgres valkey
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.10"
+      - name: Install
+        working-directory: api
+        run: uv sync --frozen --python 3.12
+      - name: Lint
+        working-directory: api
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+      - name: Tests (coverage gate 80%)
+        working-directory: api
+        run: |
+          set -a; . ../.env; set +a
+          export TEST_PG_HOST=localhost TEST_PG_PORT=55432 VALKEY_URL=redis://localhost:56379/15
+          uv run pytest --cov=app --cov-report=term --cov-fail-under=80
+      - name: Dependency audit (pip-audit)
+        working-directory: api
+        run: |
+          uv export --frozen --no-dev --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
+          uv run pip-audit --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+
+  web:
+    name: Web (lint, typecheck, build, audit)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: web
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "24.23.0"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Dependency audit (npm audit)
+        run: npm audit --audit-level=high
+
+  scripts:
+    name: Scripts, backup retention, Compose 2.7
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: shellcheck
+        run: shellcheck -s bash scripts/*.sh deploy/backup/bin/taskhub-backup deploy/backup/tests/*.sh deploy/postgres/initdb/*.sh
+      - name: Backup retention tests
+        run: bash deploy/backup/tests/test_retention.sh
+      - name: Validate compose file with Docker Compose 2.7.0 (oldest supported)
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/docker-compose" \
+            https://github.com/docker/compose/releases/download/v2.7.0/docker-compose-linux-x86_64
+          echo "184df811a70366fa339e99df38fc6ff24fc9e51b3388335efe51c1941377d4ce  $RUNNER_TEMP/docker-compose" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/docker-compose"
+          "$RUNNER_TEMP/docker-compose" --env-file .env.example -f docker-compose.yml config -q
+          "$RUNNER_TEMP/docker-compose" --env-file .env.example -f docker-compose.yml -f compose.dev.yml config -q
+
+  stack:
+    name: Full stack (e2e, backup round trip, memory)
+    needs: [api, web, scripts]
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/stack.yml
