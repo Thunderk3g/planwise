@@ -256,6 +256,16 @@ apply_local_retention() { # dir keep
 
 # --- commands --------------------------------------------------------------------------
 
+# Certificate expiry and (internal CA) root fingerprint for the admin status page (9.6).
+tls_info() {
+  local cert not_after="" root=""
+  cert="$(find /caddy-data/caddy/certificates -name '*.crt' -type f 2>/dev/null | head -1 || true)"
+  [[ -n "$cert" ]] && not_after="$(openssl x509 -noout -enddate -in "$cert" 2>/dev/null | cut -d= -f2 || true)"
+  [[ -f "$CADDY_PKI/authorities/local/root.crt" ]] &&
+    root="$(openssl x509 -noout -fingerprint -sha256 -in "$CADDY_PKI/authorities/local/root.crt" 2>/dev/null | cut -d= -f2 || true)"
+  jq -cn --arg n "$not_after" --arg r "$root" '{not_after: $n, root_fingerprint: $r}'
+}
+
 cmd_run() {
   local tag period work recipients
   tag="backup-$(date +%Y%m%d-%H%M)"
@@ -316,8 +326,9 @@ cmd_run() {
 
   date +%s >"$STATE/last-success"
   local detail
-  detail=$(jq -c --arg offsite "$offsite" --arg expiry "$expiry" \
-    '{tag, attachments, row_counts, offsite: $offsite, token_expires: $expiry}' "$dest/manifest.json")
+  detail=$(jq -c --arg offsite "$offsite" --arg expiry "$expiry" --argjson tls "$(tls_info)" \
+    '{tag, attachments, row_counts, offsite: $offsite, token_expires: $expiry, tls: $tls}' \
+    "$dest/manifest.json")
   RUN_OK=1
   record_run backup "$period" ok "$detail" ""
   log INFO "backup finished" tag "$tag" offsite "$offsite" attachments "$ATT_MODE"

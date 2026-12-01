@@ -1,0 +1,272 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { CopyLink } from "@/components/copy-link";
+import { ErrorState, Loading } from "@/components/page";
+import { useMe } from "@/components/session";
+import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
+import { Field, Input, Select } from "@/components/ui/input";
+import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { formatDate, formatDateTime } from "@/lib/format";
+import type { AdminUser, Invite, Project, Role } from "@/lib/types";
+
+type PeopleData = { users: AdminUser[]; invites: Invite[] };
+
+export default function AdminPeoplePage() {
+  const people = useQuery({ queryKey: ["admin", "users"], queryFn: () => apiGet<PeopleData>("/admin/users") });
+  return (
+    <div className="flex flex-col gap-4">
+      <InviteCard />
+      {people.isPending ? (
+        <Loading />
+      ) : people.error ? (
+        <ErrorState error={people.error} />
+      ) : (
+        <>
+          {people.data.invites.length ? <PendingInvites invites={people.data.invites} /> : null}
+          <PeopleTable users={people.data.users} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function InviteCard() {
+  const me = useMe();
+  const queryClient = useQueryClient();
+  const projects = useQuery({ queryKey: ["projects", { archived: false }], queryFn: () => apiGet<Project[]>("/projects") });
+  const [email, setEmail] = useState("");
+  const [projectKey, setProjectKey] = useState("");
+  const [role, setRole] = useState<Role>("member");
+  const [makeAdmin, setMakeAdmin] = useState(false);
+  const invite = useMutation({
+    mutationFn: () =>
+      apiPost<{ link: string; emailed: boolean; invite: Invite }>("/admin/invites", {
+        email,
+        make_admin: makeAdmin,
+        project_key: projectKey || null,
+        project_role: projectKey ? role : null,
+      }),
+    onSuccess: () => {
+      setEmail("");
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+    },
+  });
+  const errors = fieldErrors(invite.error);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Invite someone</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          {me.smtp_configured
+            ? "TaskHub emails them a link. You'll also see the link here."
+            : "Email isn't set up, so send them the link yourself (for example in chat). It works once, for 72 hours."}
+        </p>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <form
+          className="grid gap-3 md:grid-cols-[2fr_1.5fr_1fr_auto] md:items-end"
+          onSubmit={(e) => {
+            e.preventDefault();
+            invite.mutate();
+          }}
+        >
+          <Field label="Email" error={errors.email}>
+            {(props) => (
+              <Input {...props} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+            )}
+          </Field>
+          <Field label="Add to project (optional)" error={errors.project_key}>
+            {(props) => (
+              <Select {...props} value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
+                <option value="">No project yet</option>
+                {projects.data?.map((p) => (
+                  <option key={p.id} value={p.key}>
+                    {p.name} ({p.key})
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="Role">
+            {(props) => (
+              <Select {...props} value={role} disabled={!projectKey} onChange={(e) => setRole(e.target.value as Role)}>
+                <option value="viewer">View only</option>
+                <option value="member">Member</option>
+                <option value="admin">Project admin</option>
+              </Select>
+            )}
+          </Field>
+          <Button type="submit" disabled={invite.isPending}>
+            Create invite
+          </Button>
+          <label className="flex items-center gap-2 text-sm md:col-span-4">
+            <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
+            Make them a TaskHub admin (they can see every project and manage people)
+          </label>
+        </form>
+        {invite.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(invite.error)}</Alert> : null}
+        {invite.data ? (
+          <CopyLink
+            link={invite.data.link}
+            label={
+              invite.data.emailed
+                ? `Invite emailed to ${invite.data.invite.email}. The link is also here:`
+                : `Send this link to ${invite.data.invite.email}:`
+            }
+          />
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function PendingInvites({ invites }: { invites: Invite[] }) {
+  const queryClient = useQueryClient();
+  const revoke = useMutation({
+    mutationFn: (id: string) => apiDelete(`/admin/invites/${id}`),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["admin", "users"] }),
+  });
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Invites not yet accepted</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <ul className="flex flex-col divide-y">
+          {invites.map((invite) => (
+            <li key={invite.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+              <span>
+                {invite.email}
+                {invite.project ? <span className="text-muted-foreground"> to {invite.project.name}</span> : null}
+              </span>
+              <span className="flex items-center gap-2">
+                {invite.state === "expired" ? (
+                  <Badge tone="warn">Expired</Badge>
+                ) : (
+                  <span className="text-muted-foreground">Expires {formatDateTime(invite.expires_at)}</span>
+                )}
+                <Button size="sm" variant="ghost" disabled={revoke.isPending} onClick={() => revoke.mutate(invite.id)}>
+                  Cancel invite
+                </Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PeopleTable({ users }: { users: AdminUser[] }) {
+  const me = useMe();
+  const queryClient = useQueryClient();
+  const [resetLink, setResetLink] = useState<{ name: string; link: string } | null>(null);
+  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+  const update = useMutation({
+    mutationFn: ({ id, changes }: { id: string; changes: Partial<AdminUser> }) => apiPatch(`/admin/users/${id}`, changes),
+    onSuccess: refresh,
+  });
+  const reset = useMutation({
+    mutationFn: (user: AdminUser) =>
+      apiPost<{ link: string }>(`/admin/users/${user.id}/reset-link`).then((r) => ({ name: user.display_name, link: r.link })),
+    onSuccess: (result) => setResetLink(result),
+  });
+  const clearLock = useMutation({
+    mutationFn: (id: string) => apiPost(`/admin/users/${id}/clear-lock`),
+    onSuccess: refresh,
+  });
+  const error = update.error ?? reset.error ?? clearLock.error;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>People ({users.filter((u) => u.is_active).length} active)</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {error ? <Alert tone="danger">{errorText(error)}</Alert> : null}
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead className="text-muted-foreground">
+              <tr className="border-b">
+                <th className="py-2 pr-3 font-medium">Name</th>
+                <th className="py-2 pr-3 font-medium">Last sign-in</th>
+                <th className="py-2 pr-3 font-medium">Projects</th>
+                <th className="py-2 font-medium">Actions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {users.map((user) => (
+                <tr key={user.id} className="border-b align-top last:border-0">
+                  <td className="py-2 pr-3">
+                    <div className="font-medium">
+                      {user.display_name}{" "}
+                      {user.is_admin ? <Badge>Admin</Badge> : null}{" "}
+                      {!user.is_active ? <Badge tone="warn">Deactivated</Badge> : null}{" "}
+                      {user.sign_in_locked ? <Badge tone="danger">Sign-in locked</Badge> : null}
+                    </div>
+                    <div className="text-muted-foreground">{user.email}</div>
+                  </td>
+                  <td className="py-2 pr-3 whitespace-nowrap">{user.last_login_at ? formatDate(user.last_login_at) : "Never"}</td>
+                  <td className="py-2 pr-3">{user.projects}</td>
+                  <td className="py-2">
+                    <div className="flex flex-wrap gap-1">
+                      {user.sign_in_locked ? (
+                        <Button size="sm" variant="outline" onClick={() => clearLock.mutate(user.id)}>
+                          Clear sign-in lock
+                        </Button>
+                      ) : null}
+                      {user.is_active ? (
+                        <Button size="sm" variant="outline" onClick={() => reset.mutate(user)}>
+                          Password reset link
+                        </Button>
+                      ) : null}
+                      {user.id !== me.user.id ? (
+                        <>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => update.mutate({ id: user.id, changes: { is_admin: !user.is_admin } })}
+                          >
+                            {user.is_admin ? "Remove admin" : "Make admin"}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => update.mutate({ id: user.id, changes: { is_active: !user.is_active } })}
+                          >
+                            {user.is_active ? "Deactivate" : "Reactivate"}
+                          </Button>
+                        </>
+                      ) : null}
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </CardContent>
+      <Dialog open={resetLink !== null} onClose={() => setResetLink(null)} title="Password reset link">
+        {resetLink ? (
+          <>
+            <CopyLink
+              link={resetLink.link}
+              label={`Send this link to ${resetLink.name}. It works once, for 24 hours. When they use it, they're signed out everywhere else.`}
+            />
+            <div className="flex justify-end">
+              <Button onClick={() => setResetLink(null)}>Done</Button>
+            </div>
+          </>
+        ) : null}
+      </Dialog>
+    </Card>
+  );
+}

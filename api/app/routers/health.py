@@ -12,7 +12,7 @@ router = APIRouter()
 
 
 @router.get("/health", include_in_schema=False)
-def health(db: Database = Depends(get_database)) -> dict[str, str]:  # noqa: B008
+def health(db: Database = Depends(get_database)) -> dict[str, str]:
     try:
         db.ping()
     except SQLAlchemyError as exc:

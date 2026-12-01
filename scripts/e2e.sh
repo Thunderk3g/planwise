@@ -11,6 +11,9 @@ caddy_ip="$(sed -n 's/^TASKHUB_CADDY_IP=//p' .env 2>/dev/null | tail -1)"
 caddy_ip="${TASKHUB_CADDY_IP:-${caddy_ip:-172.28.84.10}}"
 repo="$( (pwd -W 2>/dev/null || pwd) )"
 
+# Fixed people and an E2E project (refused unless the api runs with TASKHUB_ENV=development).
+docker compose exec -T api python -m app.cli seed-e2e
+
 docker run --rm --ipc=host \
   --network taskhub_default \
   --add-host "taskhub.test:$caddy_ip" \

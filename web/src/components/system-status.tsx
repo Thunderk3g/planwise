@@ -2,7 +2,6 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ApiError, apiGet } from "@/lib/api";
 
 export function SystemStatus() {
@@ -26,15 +25,11 @@ export function SystemStatus() {
   }
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>System status</CardTitle>
-      </CardHeader>
-      <CardContent>
-        <p role="status" aria-busy={isPending} data-testid="system-status" className={tone}>
-          {text}
-        </p>
-      </CardContent>
-    </Card>
+    <p className="text-center text-sm">
+      <span className="text-muted-foreground">System status: </span>
+      <span role="status" aria-busy={isPending} data-testid="system-status" className={tone}>
+        {text}
+      </span>
+    </p>
   );
 }

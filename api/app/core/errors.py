@@ -24,15 +24,73 @@ class ErrorSpec:
     message: str
 
 
+NOT_FOUND_MESSAGE = (
+    "We can't show this. It may not exist, or you may not be a member of this project. "
+    "Ask the person who shared the link, or a TaskHub admin, to add you."
+)
+
 CATALOGUE: dict[str, ErrorSpec] = {
     "bad_request": ErrorSpec(400, "TaskHub couldn't understand that request."),
-    "not_found": ErrorSpec(404, "We can't find that page or item."),
+    "unauthenticated": ErrorSpec(401, "Please sign in to continue."),
+    "session_expired_idle": ErrorSpec(
+        401,
+        "You were signed out after 30 minutes without activity. "
+        "Sign in again; your unsaved text is kept.",
+    ),
+    "session_expired_absolute": ErrorSpec(
+        401,
+        "For security, TaskHub signs you out after 8 hours. "
+        "Sign in again; your unsaved text is kept.",
+    ),
+    "invalid_credentials": ErrorSpec(
+        401, "That email and password don't match. Check them and try again."
+    ),
+    "forbidden": ErrorSpec(
+        403, "You don't have permission to do that. Ask a project admin if you need access."
+    ),
+    "csrf_invalid": ErrorSpec(403, "This page is out of date. Reload the page and try again."),
+    "not_found": ErrorSpec(404, NOT_FOUND_MESSAGE),
     "method_not_allowed": ErrorSpec(405, "That action isn't available here."),
+    "conflict": ErrorSpec(409, "That clashes with something that already exists."),
+    "edit_conflict": ErrorSpec(
+        409,
+        "Someone else changed this while you were editing. "
+        "Your text is kept; choose which version to keep.",
+    ),
+    "project_archived": ErrorSpec(
+        409, "This project is archived, so it can't be changed. A project admin can unarchive it."
+    ),
+    "smtp_not_configured": ErrorSpec(
+        409, "Email isn't set up on this server. Ask your TaskHub admin to add SMTP settings."
+    ),
+    "invite_invalid": ErrorSpec(
+        410, "This invite link has expired or was already used. Ask a TaskHub admin for a new one."
+    ),
+    "reset_invalid": ErrorSpec(
+        410, "This password reset link has expired or was already used. Request a new one."
+    ),
+    "file_missing": ErrorSpec(
+        410, "This file isn't on the server any more (it was not in the last backup)."
+    ),
     "payload_too_large": ErrorSpec(
         413, "That is too large. Files can be up to 25 MB; other requests up to 1 MB."
     ),
+    "unsupported_file_type": ErrorSpec(
+        415,
+        "TaskHub can't accept this kind of file. Allowed: images (PNG, JPEG, GIF, WebP), PDF, "
+        "text, CSV, Word, Excel, PowerPoint, and OpenDocument text or spreadsheets.",
+    ),
     "validation_failed": ErrorSpec(
         422, "Some of the information isn't valid. Check the highlighted fields and try again."
+    ),
+    "account_locked": ErrorSpec(
+        429,
+        "Too many failed sign-ins for this account. Try again later, "
+        "or ask a TaskHub admin to clear the lock.",
+    ),
+    "rate_limited": ErrorSpec(429, "You're doing that too often. Wait a moment and try again."),
+    "upload_cap": ErrorSpec(
+        429, "You've reached today's upload limit. Try again tomorrow, or ask a TaskHub admin."
     ),
     "internal_error": ErrorSpec(
         500,
@@ -42,9 +100,18 @@ CATALOGUE: dict[str, ErrorSpec] = {
     "service_unavailable": ErrorSpec(
         503, "TaskHub is having trouble right now. Try again in a minute."
     ),
+    "disk_full": ErrorSpec(
+        507, "The server is running out of space, so uploads are paused. Tell your TaskHub admin."
+    ),
 }
 
-_STATUS_TO_CODE = {spec.status: code for code, spec in CATALOGUE.items()}
+_STATUS_TO_CODE = {
+    404: "not_found",
+    405: "method_not_allowed",
+    413: "payload_too_large",
+    500: "internal_error",
+    503: "service_unavailable",
+}
 
 
 class AppError(Exception):
@@ -100,7 +167,8 @@ async def _app_error(_: Request, exc: Exception) -> JSONResponse:
 async def _http_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
     code = _STATUS_TO_CODE.get(exc.status_code, "bad_request")
-    return error_response(code, status=exc.status_code, headers=exc.headers)
+    message = "We can't find that page or item." if code == "not_found" else None
+    return error_response(code, status=exc.status_code, message=message, headers=exc.headers)
 
 
 async def _validation_error(_: Request, exc: Exception) -> JSONResponse:

@@ -35,10 +35,11 @@ test("API health and error format through the proxy", async ({ request }) => {
   expect(health.headers()["content-security-policy"]).toBe("default-src 'none'; frame-ancestors 'none'");
   expect(health.headers()["cache-control"]).toBe("no-store");
 
+  // Without a session, every API route except the public ones answers 401.
   const missing = await request.get("/api/v1/no-such-thing");
-  expect(missing.status()).toBe(404);
+  expect(missing.status()).toBe(401);
   const body = await missing.json();
-  expect(body.error.code).toBe("not_found");
+  expect(body.error.code).toBe("unauthenticated");
   expect(body.error.request_id).toBe(missing.headers()["x-request-id"]);
 });
 

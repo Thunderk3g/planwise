@@ -2,8 +2,28 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { buildCsp } from "@/lib/csp";
 
-/** Gives every page a fresh CSP nonce. Next.js applies it to its own scripts. */
+const SESSION_COOKIE = "__Host-taskhub_session";
+// Pages that work without signing in.
+const PUBLIC_PAGES = ["/login", "/accept", "/reset"];
+
+function isPublic(pathname: string) {
+  return PUBLIC_PAGES.some((page) => pathname === page || pathname.startsWith(`${page}/`));
+}
+
+/**
+ * 1. Gives every page a fresh CSP nonce; Next.js applies it to its own scripts.
+ * 2. Sends people without a session cookie to the sign-in page. It only checks that the
+ *    cookie exists; the API decides whether the session is valid (architecture.md 3.4).
+ */
 export function proxy(request: NextRequest) {
+  const { pathname, search } = request.nextUrl;
+  if (!isPublic(pathname) && !request.cookies.has(SESSION_COOKIE)) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/login";
+    url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
+    return NextResponse.redirect(url);
+  }
+
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
   const csp = buildCsp(nonce, process.env.NODE_ENV === "development");
 
@@ -19,7 +39,7 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: "/((?!api|_next/static|_next/image|favicon.ico|healthz).*)",
+      source: "/((?!api|_next/static|_next/image|favicon.ico|healthz|robots.txt).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

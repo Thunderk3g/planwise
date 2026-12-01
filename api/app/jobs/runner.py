@@ -138,4 +138,20 @@ def tick() -> None:
         db = Database(settings, pool_size=2)
         set_worker_database(db)
     run_due_tasks(db, settings)
+    record_heartbeat(db)
     write_heartbeat(settings.worker_heartbeat_file)
+
+
+_HEARTBEAT_SQL = text(
+    """
+    INSERT INTO job_runs (job, period_key, status, finished_at)
+    VALUES ('worker', 'heartbeat', 'ok', now())
+    ON CONFLICT (job, period_key) DO UPDATE SET finished_at = now(), status = 'ok'
+    """
+)
+
+
+def record_heartbeat(db: Database) -> None:
+    """Lets the API's status page see the worker (architecture.md 9.6)."""
+    with db.session() as session, session.begin():
+        session.execute(_HEARTBEAT_SQL)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, time
+from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
 from sqlalchemy import text
@@ -45,4 +45,28 @@ def prune_job_runs(session: Session, _settings: Settings) -> dict[str, Any]:
     return {"deleted": result.rowcount}
 
 
-TASKS: tuple[PeriodicTask, ...] = (PeriodicTask("prune_job_runs", daily_at(3, 30), prune_job_runs),)
+def cleanup_auth(session: Session, _settings: Settings) -> dict[str, Any]:
+    """Expired or used sessions and links (after 30 days) and old read notifications."""
+    counts = {}
+    for name, sql in (
+        ("sessions", "DELETE FROM sessions WHERE coalesce(revoked_at, expires_at) < :cutoff"),
+        (
+            "invites",
+            "DELETE FROM invites WHERE coalesce(accepted_at, revoked_at, expires_at) < :cutoff",
+        ),
+        (
+            "password_resets",
+            "DELETE FROM password_resets WHERE coalesce(used_at, expires_at) < :cutoff",
+        ),
+        ("notifications", "DELETE FROM notifications WHERE read_at < now() - interval '180 days'"),
+    ):
+        counts[name] = session.execute(
+            text(sql), {"cutoff": datetime.now(UTC) - timedelta(days=30)}
+        ).rowcount
+    return counts
+
+
+TASKS: tuple[PeriodicTask, ...] = (
+    PeriodicTask("prune_job_runs", daily_at(3, 30), prune_job_runs),
+    PeriodicTask("cleanup_auth", daily_at(3, 40), cleanup_auth),
+)

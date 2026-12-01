@@ -1,0 +1,146 @@
+"""The action registry: one entry per thing a person can do (architecture.md 4.1, D4).
+
+Every /api/v1 route declares exactly one action with `Depends(require("..."))`, except the
+public routes listed in app.core.session.PUBLIC_PATHS. A route-walk test enforces this, and
+the permission-matrix tests are generated from this registry.
+
+resource:
+  user          any signed-in person; no project involved
+  global_admin  global Admins only
+  project       path parameter `key`
+  issue         path parameter `issue_key` (for example MKT-42)
+  comment       path parameter `comment_id`
+  attachment    path parameter `attachment_id`
+  status        path parameters `key` and `status_id`
+  label         path parameters `key` and `label_id`
+  sprint        path parameters `key` and `sprint_id`
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+Resource = Literal[
+    "user", "global_admin", "project", "issue", "comment", "attachment", "status", "label", "sprint"
+]
+Role = Literal["viewer", "member", "admin"]
+ROLE_RANK: dict[str, int] = {"viewer": 1, "member": 2, "admin": 3}
+PROJECT_RESOURCES = frozenset(
+    {"project", "issue", "comment", "attachment", "status", "label", "sprint"}
+)
+
+
+@dataclass(frozen=True)
+class Action:
+    name: str
+    resource: Resource
+    min_role: Role | None = None
+    write: bool = False
+    allow_archived: bool = False  # only for "unarchive"
+
+
+def _user(name: str, *, write: bool = False) -> Action:
+    return Action(name, "user", None, write)
+
+
+def _admin(name: str, *, write: bool = False) -> Action:
+    return Action(name, "global_admin", None, write)
+
+
+def _read(name: str, resource: Resource) -> Action:
+    return Action(name, resource, "viewer", False)
+
+
+def _member(name: str, resource: Resource) -> Action:
+    return Action(name, resource, "member", True)
+
+
+def _project_admin(name: str, resource: Resource, *, write: bool = True) -> Action:
+    return Action(name, resource, "admin", write)
+
+
+_ALL: tuple[Action, ...] = (
+    # Signed-in person, no project
+    _user("auth.me"),
+    _user("auth.session"),
+    _user("auth.activity", write=True),
+    _user("auth.logout", write=True),
+    _user("auth.change_password", write=True),
+    _user("users.list"),
+    _user("prefs.read"),
+    _user("prefs.update", write=True),
+    _user("projects.list"),
+    _user("templates.list"),
+    _user("search.run"),
+    _user("mywork.read"),
+    _user("saved_filters.list"),
+    _user("saved_filters.create", write=True),
+    _user("saved_filters.update", write=True),
+    _user("saved_filters.delete", write=True),
+    _user("notifications.list"),
+    _user("notifications.mark_read", write=True),
+    # Global admin
+    _admin("projects.create", write=True),
+    _admin("admin.users.list"),
+    _admin("admin.users.update", write=True),
+    _admin("admin.users.reset_link", write=True),
+    _admin("admin.users.clear_lock", write=True),
+    _admin("admin.invites.list"),
+    _admin("admin.invites.create", write=True),
+    _admin("admin.invites.revoke", write=True),
+    _admin("admin.status.read"),
+    _admin("admin.status.test_email", write=True),
+    _admin("admin.export"),
+    _admin("admin.adoption"),
+    _admin("admin.audit"),
+    # Project
+    _read("project.read", "project"),
+    _project_admin("project.update", "project"),
+    _project_admin("project.archive", "project"),
+    Action("project.unarchive", "project", "admin", True, allow_archived=True),
+    _read("members.list", "project"),
+    _project_admin("members.update", "project"),
+    _project_admin("members.remove", "project"),
+    _read("statuses.list", "project"),
+    _project_admin("statuses.create", "project"),
+    _project_admin("statuses.reorder", "project"),
+    _project_admin("statuses.update", "status"),
+    _project_admin("statuses.delete", "status"),
+    _read("labels.list", "project"),
+    _project_admin("labels.create", "project"),
+    _project_admin("labels.update", "label"),
+    _project_admin("labels.delete", "label"),
+    _read("issues.list", "project"),
+    _member("issues.create", "project"),
+    _read("board.read", "project"),
+    _member("uploads.create", "project"),
+    _read("stats.read", "project"),
+    _project_admin("project.export", "project", write=False),
+    _read("sprints.list", "project"),
+    _project_admin("sprints.create", "project"),
+    _project_admin("sprints.update", "sprint"),
+    _project_admin("sprints.start", "sprint"),
+    _project_admin("sprints.complete", "sprint"),
+    _project_admin("sprints.delete", "sprint"),
+    # Issue
+    _read("issue.read", "issue"),
+    _read("issue.history", "issue"),
+    _member("issue.update", "issue"),
+    _member("issue.move", "issue"),
+    _project_admin("issue.delete", "issue"),
+    _project_admin("issue.restore", "issue"),
+    _read("comments.list", "issue"),
+    _member("comments.create", "issue"),
+    _read("issue.attachments.list", "issue"),
+    _member("issue.attachments.add", "issue"),
+    # Comment (owner rules in services: authors edit their own; admins may delete any)
+    _member("comment.update", "comment"),
+    _member("comment.delete", "comment"),
+    # Attachment (staged files are visible only to the uploader)
+    _read("attachment.read", "attachment"),
+    _member("attachment.delete", "attachment"),
+)
+
+ACTIONS: dict[str, Action] = {action.name: action for action in _ALL}
+assert len(ACTIONS) == len(_ALL), "duplicate action names"

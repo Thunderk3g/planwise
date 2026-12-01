@@ -1,0 +1,299 @@
+"""Sign-in, sessions, CSRF, rate limits, invites and password resets (architecture.md 4.2, 4.3)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+from fastapi import FastAPI
+from sqlalchemy import select, text, update
+from sqlalchemy.orm import Session
+
+from app.core.ratelimit import RateLimiter
+from app.core.session import COOKIE_NAME
+from app.models import AuditEvent, ProjectMember, User, UserActivityDay, UserSession
+from tests.helpers import PASSWORD, Api, error_code, make_project, make_user, signed_in
+
+
+def _age_session(
+    db: Session, user: User, *, idle: timedelta, absolute: timedelta | None = None
+) -> None:
+    now = datetime.now(UTC)
+    values: dict[str, object] = {"last_activity_at": now - idle}
+    if absolute is not None:
+        values["expires_at"] = now + absolute
+    db.execute(update(UserSession).where(UserSession.user_id == user.id).values(**values))
+    db.commit()
+
+
+def test_login_sets_a_secure_host_cookie_and_returns_csrf(app: FastAPI, db: Session) -> None:
+    make_user(db, "asha@example.com", "Asha")
+    api = Api(app)
+    response = api.login("ASHA@example.com")  # email case does not matter
+    assert response.status_code == 200
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"{COOKIE_NAME}=")
+    for flag in ("HttpOnly", "Secure", "SameSite=Lax", "Path=/"):
+        assert flag in cookie
+    body = response.json()
+    assert body["user"]["display_name"] == "Asha"
+    assert len(body["csrf_token"]) == 64
+    assert "x-session-idle-deadline" in api.get("/auth/me").headers
+    stored = db.scalar(select(UserSession.token_hash))
+    assert stored is not None and len(stored) == 32  # only the SHA-256 hash is stored
+
+
+def test_wrong_password_and_unknown_account_get_the_same_answer(app: FastAPI, db: Session) -> None:
+    make_user(db, "asha@example.com")
+    api = Api(app)
+    wrong = api.login("asha@example.com", "not the password")
+    unknown = api.login("nobody@example.com", "not the password")
+    assert wrong.status_code == unknown.status_code == 401
+    assert wrong.json()["error"]["message"] == unknown.json()["error"]["message"]
+    assert error_code(wrong) == "invalid_credentials"
+
+
+def test_requests_without_a_session_get_401(client) -> None:
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 401
+    assert error_code(response) == "unauthenticated"
+
+
+def test_unsafe_requests_need_the_csrf_token(app: FastAPI, db: Session) -> None:
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    api.csrf = None
+    response = api.post("/auth/activity")
+    assert response.status_code == 403
+    assert error_code(response) == "csrf_invalid"
+    api.csrf = "0" * 64
+    assert api.post("/auth/activity").status_code == 403
+
+
+def test_a_foreign_origin_is_refused_even_with_the_token(app: FastAPI, db: Session) -> None:
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    response = api.post("/auth/activity", headers={"Origin": "https://evil.example"})
+    assert response.status_code == 403
+    assert api.post("/auth/activity", headers={"Origin": "https://testserver"}).status_code == 200
+    login = api.client.post(
+        "/api/v1/auth/login",
+        json={"email": user.email, "password": PASSWORD},
+        headers={"Origin": "null"},
+    )
+    assert login.status_code == 403
+
+
+def test_get_requests_never_extend_the_session(app: FastAPI, db: Session) -> None:
+    """A client sending only GETs for 31 minutes gets a 401 (architecture.md 4.2)."""
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    _age_session(db, user, idle=timedelta(minutes=29))
+    assert api.get("/auth/me").status_code == 200
+    assert api.get("/auth/session").status_code == 200
+    _age_session(db, user, idle=timedelta(minutes=31))
+    response = api.get("/auth/me")
+    assert response.status_code == 401
+    assert error_code(response) == "session_expired_idle"
+    assert "Max-Age=0" in response.headers["set-cookie"]
+    assert db.scalar(select(UserSession.revoke_reason)) == "idle"
+
+
+def test_activity_extends_the_session_and_records_the_day(app: FastAPI, db: Session) -> None:
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    _age_session(db, user, idle=timedelta(minutes=29))
+    assert api.post("/auth/activity").status_code == 200
+    _age_session(db, user, idle=timedelta(minutes=2))
+    assert api.get("/auth/me").status_code == 200
+    assert db.scalar(select(UserActivityDay.user_id)) == user.id
+
+
+def test_absolute_limit_cannot_be_extended(app: FastAPI, db: Session) -> None:
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    _age_session(db, user, idle=timedelta(minutes=1), absolute=timedelta(seconds=-1))
+    response = api.post("/auth/activity")
+    assert response.status_code == 401
+    assert error_code(response) == "session_expired_absolute"
+
+
+def test_logout_ends_the_session(app: FastAPI, db: Session) -> None:
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    response = api.post("/auth/logout")
+    assert response.status_code == 204
+    assert "Max-Age=0" in response.headers["set-cookie"]
+    assert db.scalar(select(UserSession.revoke_reason)) == "logout"
+
+
+def test_five_failures_lock_the_account_and_an_admin_can_clear_it(
+    app: FastAPI, db: Session
+) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    user = make_user(db, "asha@example.com")
+    api = Api(app)
+    for _ in range(4):
+        assert api.login(user.email, "wrong password!").status_code == 401
+    locked = api.login(user.email, "wrong password!")
+    assert locked.status_code == 429
+    assert error_code(locked) == "account_locked"
+    assert "Try again after" in locked.json()["error"]["message"]
+    # Even the right password is refused while locked.
+    assert api.login(user.email).status_code == 429
+
+    admin_api = signed_in(app, admin)
+    users = admin_api.get("/admin/users").json()["users"]
+    assert next(u for u in users if u["email"] == user.email)["sign_in_locked"] is True
+    assert admin_api.post(f"/admin/users/{user.id}/clear-lock").status_code == 204
+    assert api.login(user.email).status_code == 200
+
+
+def test_people_behind_one_address_still_sign_in_while_another_fails(
+    app: FastAPI, db: Session
+) -> None:
+    attacker = make_user(db, "c@example.com")
+    first, second = make_user(db, "a@example.com"), make_user(db, "b@example.com")
+    for _ in range(6):
+        Api(app).login(attacker.email, "wrong password!")
+    assert Api(app).login(first.email).status_code == 200
+    assert Api(app).login(second.email).status_code == 200
+
+
+def test_sign_in_fails_closed_when_valkey_is_down(app: FastAPI, db: Session) -> None:
+    make_user(db, "asha@example.com")
+    app.state.limiter = RateLimiter("redis://127.0.0.1:1/0")
+    response = Api(app).login("asha@example.com")
+    assert response.status_code == 503
+
+
+def test_write_limit_returns_429_with_retry_after(app: FastAPI, db: Session, monkeypatch) -> None:
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    monkeypatch.setattr("app.core.ratelimit.WRITES_PER_MINUTE", 2)
+    assert api.post("/auth/activity").status_code == 200
+    assert api.post("/auth/activity").status_code == 200
+    response = api.post("/auth/activity")
+    assert response.status_code == 429
+    assert int(response.headers["retry-after"]) >= 1
+
+
+def test_deactivated_people_are_signed_out_at_once(app: FastAPI, db: Session) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    admin_api = signed_in(app, admin)
+    assert admin_api.patch(f"/admin/users/{user.id}", json={"is_active": False}).status_code == 200
+    assert api.get("/auth/me").status_code == 401
+    assert Api(app).login(user.email).status_code == 401
+    actions = set(db.scalars(select(AuditEvent.action)))
+    assert "user.deactivated" in actions
+
+
+def test_admins_cannot_lock_themselves_out(app: FastAPI, db: Session) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    api = signed_in(app, admin)
+    response = api.patch(f"/admin/users/{admin.id}", json={"is_admin": False})
+    assert response.status_code == 409
+
+
+def test_invite_flow_creates_the_account_and_membership(app: FastAPI, db: Session) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    project = make_project(db, "MKT")
+    admin_api = signed_in(app, admin)
+    created = admin_api.post(
+        "/admin/invites",
+        json={"email": "new.person@example.com", "project_key": "mkt", "project_role": "viewer"},
+    )
+    assert created.status_code == 201, created.text
+    link = created.json()["link"]
+    assert "/accept#token=" in link  # the token travels in the fragment, never in logs
+    token = link.split("#token=")[1]
+
+    visitor = Api(app)
+    info = visitor.client.post("/api/v1/auth/invites/inspect", json={"token": token})
+    assert info.json()["email"] == "new.person@example.com"
+    weak = visitor.client.post(
+        "/api/v1/auth/invites/accept",
+        json={"token": token, "display_name": "New", "password": "short"},
+    )
+    assert weak.status_code == 422
+    accepted = visitor.client.post(
+        "/api/v1/auth/invites/accept",
+        json={"token": token, "display_name": "  New   Person ", "password": PASSWORD},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["user"]["display_name"] == "New Person"
+    user = db.scalar(select(User).where(User.email == "new.person@example.com"))
+    assert user is not None
+    assert db.get(ProjectMember, (project.id, user.id)).role == "viewer"  # type: ignore[union-attr]
+    # Single use.
+    again = visitor.client.post("/api/v1/auth/invites/inspect", json={"token": token})
+    assert again.status_code == 410
+
+
+def test_expired_and_revoked_invites_are_refused(app: FastAPI, db: Session) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    admin_api = signed_in(app, admin)
+    first = admin_api.post("/admin/invites", json={"email": "x@example.com"}).json()
+    token = first["link"].split("#token=")[1]
+    db.execute(text("UPDATE invites SET expires_at = now() - interval '1 minute'"))
+    db.commit()
+    assert (
+        Api(app).client.post("/api/v1/auth/invites/inspect", json={"token": token}).status_code
+        == 410
+    )
+    second = admin_api.post("/admin/invites", json={"email": "y@example.com"}).json()
+    assert admin_api.delete(f"/admin/invites/{second['invite']['id']}").status_code == 204
+    token2 = second["link"].split("#token=")[1]
+    assert (
+        Api(app).client.post("/api/v1/auth/invites/inspect", json={"token": token2}).status_code
+        == 410
+    )
+    existing = admin_api.post("/admin/invites", json={"email": "ADMIN@example.com"})
+    assert existing.status_code == 409
+
+
+def test_admin_reset_link_revokes_every_session(app: FastAPI, db: Session) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    user = make_user(db, "asha@example.com")
+    old_api = signed_in(app, user)
+    link = signed_in(app, admin).post(f"/admin/users/{user.id}/reset-link").json()["link"]
+    token = link.split("#token=")[1]
+    visitor = Api(app)
+    done = visitor.client.post(
+        "/api/v1/auth/password-reset/complete",
+        json={"token": token, "password": "a brand new password"},
+    )
+    assert done.status_code == 200, done.text
+    assert old_api.get("/auth/me").status_code == 401
+    assert Api(app).login(user.email, "a brand new password").status_code == 200
+    reuse = visitor.client.post(
+        "/api/v1/auth/password-reset/complete",
+        json={"token": token, "password": "another password!"},
+    )
+    assert reuse.status_code == 410
+    actions = set(db.scalars(select(AuditEvent.action)))
+    assert {"password_reset.link_created", "password_reset.used"} <= actions
+
+
+def test_self_service_reset_answers_the_same_for_everyone(client) -> None:
+    known = client.post("/api/v1/auth/password-reset/request", json={"email": "a@example.com"})
+    unknown = client.post("/api/v1/auth/password-reset/request", json={"email": "zz@example.com"})
+    assert known.status_code == unknown.status_code == 202
+    assert known.json() == unknown.json()
+
+
+def test_change_password_signs_out_other_sessions(app: FastAPI, db: Session) -> None:
+    user = make_user(db, "asha@example.com")
+    phone = signed_in(app, user)
+    laptop = signed_in(app, user)
+    wrong = laptop.post(
+        "/auth/password", json={"current_password": "nope", "new_password": "x" * 12}
+    )
+    assert wrong.status_code == 422
+    ok = laptop.post(
+        "/auth/password", json={"current_password": PASSWORD, "new_password": "x" * 12}
+    )
+    assert ok.status_code == 204
+    assert laptop.get("/auth/me").status_code == 200
+    assert phone.get("/auth/me").status_code == 401

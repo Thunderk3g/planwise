@@ -26,8 +26,12 @@ def test_health_returns_503_when_database_unreachable() -> None:
     assert error["request_id"] == response.headers["x-request-id"]
 
 
-def test_unknown_route_uses_error_envelope(client: TestClient) -> None:
-    response = client.get("/api/v1/does-not-exist")
+def test_unknown_route_needs_sign_in_first(client: TestClient) -> None:
+    assert client.get("/api/v1/does-not-exist").status_code == 401
+
+
+def test_unknown_route_uses_error_envelope(app: FastAPI, authed) -> None:
+    response = authed(app).get("/api/v1/does-not-exist")
     assert response.status_code == 404
     body = response.json()
     assert set(body) == {"error"}
@@ -64,18 +68,18 @@ def app_with_test_routes(app: FastAPI) -> FastAPI:
     return app
 
 
-def test_validation_errors_list_fields(app_with_test_routes: FastAPI) -> None:
-    with TestClient(app_with_test_routes) as client:
-        response = client.post("/api/v1/_test/validate", json={"title": "x", "points": "many"})
+def test_validation_errors_list_fields(app_with_test_routes: FastAPI, authed) -> None:
+    client = authed(app_with_test_routes)
+    response = client.post("/api/v1/_test/validate", json={"title": "x", "points": "many"})
     assert response.status_code == 422
     error = response.json()["error"]
     assert error["code"] == "validation_failed"
     assert error["details"]["fields"][0]["field"] == "points"
 
 
-def test_unhandled_error_hides_details(app_with_test_routes: FastAPI) -> None:
-    with TestClient(app_with_test_routes, raise_server_exceptions=False) as client:
-        response = client.get("/api/v1/_test/boom")
+def test_unhandled_error_hides_details(app_with_test_routes: FastAPI, authed) -> None:
+    client = authed(app_with_test_routes, raise_server_exceptions=False)
+    response = client.get("/api/v1/_test/boom")
     assert response.status_code == 500
     error = response.json()["error"]
     assert error["code"] == "internal_error"
@@ -83,9 +87,8 @@ def test_unhandled_error_hides_details(app_with_test_routes: FastAPI) -> None:
     assert error["request_id"]
 
 
-def test_app_error_custom_message(app_with_test_routes: FastAPI) -> None:
-    with TestClient(app_with_test_routes) as client:
-        response = client.get("/api/v1/_test/app-error")
+def test_app_error_custom_message(app_with_test_routes: FastAPI, authed) -> None:
+    response = authed(app_with_test_routes).get("/api/v1/_test/app-error")
     assert response.status_code == 400
     assert response.json()["error"] == {
         "code": "bad_request",
@@ -95,7 +98,8 @@ def test_app_error_custom_message(app_with_test_routes: FastAPI) -> None:
     }
 
 
-def test_docs_hidden_outside_development(client: TestClient) -> None:
+def test_docs_hidden_outside_development(app: FastAPI, authed) -> None:
+    client = authed(app)
     assert client.get("/api/v1/docs").status_code == 404
     assert client.get("/api/v1/openapi.json").status_code == 404
 

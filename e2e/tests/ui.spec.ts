@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("home page loads, shows a working system status, and stays on this server", async ({
+test("the sign-in page loads, shows a working system status, and stays on this server", async ({
   page,
   baseURL,
 }) => {
@@ -15,9 +15,9 @@ test("home page loads, shows a working system status, and stays on this server",
     if (message.type() === "error") problems.push(message.text());
   });
 
-  const response = await page.goto("/");
-  expect(response?.status()).toBe(200);
-  await expect(page.getByRole("heading", { name: "TaskHub" })).toBeVisible();
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByTestId("system-status")).toHaveText("Everything is working.");
 
   // No CDNs, fonts, analytics or link previews: every request goes to TaskHub itself.

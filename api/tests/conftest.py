@@ -12,7 +12,7 @@ Environment (defaults suit `docker compose run api-test`):
 from __future__ import annotations
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import psycopg
@@ -20,7 +20,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from redis import Redis
-from sqlalchemy import text
+from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.db import Database
@@ -41,6 +41,8 @@ OWNER_PASSWORD = os.environ.get("TASKHUB_OWNER_PASSWORD", "dev-owner")
 APP_PASSWORD = os.environ.get("TASKHUB_APP_PASSWORD", "dev-app")
 BACKUP_PASSWORD = os.environ.get("TASKHUB_BACKUP_PASSWORD", "dev-backup")
 VALKEY_URL = os.environ.get("VALKEY_URL", "redis://valkey:6379/15")
+ATTACHMENTS_DIR = os.environ.get("TEST_ATTACHMENTS_DIR", "/tmp/taskhub-test-attachments")
+APP_TABLES = "users, projects, job_runs"  # TRUNCATE ... CASCADE empties everything else
 
 
 def superuser_conninfo(dbname: str) -> str:
@@ -65,6 +67,9 @@ def make_settings(**overrides: object) -> Settings:
         "taskhub_owner_password": OWNER_PASSWORD,
         "valkey_url": VALKEY_URL,
         "taskhub_tz": "Asia/Kathmandu",
+        "taskhub_secret_key": "test-secret-key-0123456789",
+        "fast_password_hashing": True,
+        "attachments_dir": ATTACHMENTS_DIR,
     }
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]
@@ -91,12 +96,14 @@ def database(settings: Settings) -> Iterator[Database]:
 
 
 @pytest.fixture(autouse=True)
-def _clean_job_runs(request: pytest.FixtureRequest) -> Iterator[None]:
+def _clean_database() -> Iterator[None]:
+    """Every test starts with empty tables and an empty Valkey test database."""
     yield
-    if "database" in request.fixturenames:
-        db: Database = request.getfixturevalue("database")
-        with db.session() as session, session.begin():
-            session.execute(text("DELETE FROM job_runs"))
+    with psycopg.connect(role_conninfo("taskhub_owner", OWNER_PASSWORD), autocommit=True) as conn:
+        conn.execute(f"TRUNCATE {APP_TABLES} CASCADE")  # type: ignore[arg-type]
+    connection = Redis.from_url(VALKEY_URL)
+    connection.flushdb()
+    connection.close()
 
 
 @pytest.fixture
@@ -106,8 +113,15 @@ def app(settings: Settings) -> FastAPI:
 
 @pytest.fixture
 def client(app: FastAPI) -> Iterator[TestClient]:
-    with TestClient(app) as test_client:
+    with TestClient(app, base_url="https://testserver") as test_client:
         yield test_client
+
+
+@pytest.fixture
+def db(database: Database) -> Iterator[Session]:
+    """A session for arranging test data; commit explicitly."""
+    with database.session() as session:
+        yield session
 
 
 @pytest.fixture
@@ -117,3 +131,22 @@ def valkey() -> Iterator[Redis]:
     yield connection
     connection.flushdb()
     connection.close()
+
+
+@pytest.fixture
+def authed(database: Database) -> Callable[..., TestClient]:
+    """Factory: a TestClient for `app`, signed in as an ordinary user, sending the CSRF token."""
+    from tests.helpers import PASSWORD, make_user
+
+    with database.session() as session:
+        user = make_user(session, "tester@example.com", "Tester")
+        email = user.email
+
+    def make(app: FastAPI, **kwargs: object) -> TestClient:
+        client = TestClient(app, base_url="https://testserver", **kwargs)  # type: ignore[arg-type]
+        response = client.post("/api/v1/auth/login", json={"email": email, "password": PASSWORD})
+        assert response.status_code == 200, response.text
+        client.headers["X-CSRF-Token"] = response.json()["csrf_token"]
+        return client
+
+    return make

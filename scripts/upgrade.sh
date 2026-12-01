@@ -24,6 +24,7 @@ set_version() {
   cat "$tmp" >"$settings"; rm -f "$tmp"
 }
 
+scripts/init-env.sh --add-missing
 scripts/preflight.sh --upgrade
 
 previous="$(current_version)"

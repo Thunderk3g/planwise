@@ -61,9 +61,8 @@ def small_limit_app() -> FastAPI:
 
 
 @pytest.fixture
-def small_client(small_limit_app: FastAPI) -> Iterator[TestClient]:
-    with TestClient(small_limit_app) as client:
-        yield client
+def small_client(small_limit_app: FastAPI, authed) -> TestClient:
+    return authed(small_limit_app)
 
 
 def test_body_under_limit_passes(small_client: TestClient) -> None:
