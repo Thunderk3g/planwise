@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { useMe, useSignOut } from "@/components/session";
@@ -14,7 +14,10 @@ import { cn } from "@/lib/utils";
 export type NavItem = { href: string; label: string; adminOnly?: boolean };
 
 export const NAV: NavItem[] = [
+  { href: "/my-work", label: "My work" },
   { href: "/projects", label: "Projects" },
+  { href: "/calendar", label: "Calendar" },
+  { href: "/search", label: "Search" },
   { href: "/admin", label: "Admin", adminOnly: true },
 ];
 
@@ -86,6 +89,7 @@ export function AppShell({
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2">
+            <HeaderSearch />
             {actions}
             <UserMenu />
           </div>
@@ -203,5 +207,38 @@ function AdminBanner() {
         Open the status page
       </Link>
     </div>
+  );
+}
+
+/** Enter searches; an item key (MKT-42, mkt-४२) opens the item directly (architecture.md 7). */
+function HeaderSearch() {
+  const router = useRouter();
+  const [text, setText] = useState("");
+  return (
+    <form
+      role="search"
+      className="hidden lg:block"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const query = text.trim();
+        if (!query) return;
+        const digits = query.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
+        const key = /^([A-Za-z][A-Za-z0-9]{1,9})-(\d{1,9})$/.exec(digits);
+        setText("");
+        router.push(key ? `/i/${key[1].toUpperCase()}-${key[2]}` : `/search?q=${encodeURIComponent(query)}`);
+      }}
+    >
+      <label htmlFor="header-search" className="sr-only">
+        Quick search (words or an item key)
+      </label>
+      <input
+        id="header-search"
+        type="search"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder="Search or MKT-42"
+        className="h-9 w-56 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+    </form>
   );
 }

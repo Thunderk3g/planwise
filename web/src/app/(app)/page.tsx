@@ -7,6 +7,6 @@ import { Loading } from "@/components/page";
 
 export default function Home() {
   const router = useRouter();
-  useEffect(() => router.replace("/projects"), [router]);
+  useEffect(() => router.replace("/my-work"), [router]);
   return <Loading />;
 }

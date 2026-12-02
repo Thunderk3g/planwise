@@ -86,10 +86,10 @@ class Issue(Base):
             postgresql_ops={"title": "gin_trgm_ops"},
         ),
         Index(
-            "ix_issues_description_trgm",
-            "description_md",
+            "ix_issues_search_body_trgm",
+            "search_body",
             postgresql_using="gin",
-            postgresql_ops={"description_md": "gin_trgm_ops"},
+            postgresql_ops={"search_body": "gin_trgm_ops"},
         ),
     )
 

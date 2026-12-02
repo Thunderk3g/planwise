@@ -522,12 +522,12 @@ def upgrade() -> None:
         postgresql_where=sa.text("deleted_at IS NULL"),
     )
     op.create_index(
-        "ix_issues_description_trgm",
+        "ix_issues_search_body_trgm",
         "issues",
-        ["description_md"],
+        ["search_body"],
         unique=False,
         postgresql_using="gin",
-        postgresql_ops={"description_md": "gin_trgm_ops"},
+        postgresql_ops={"search_body": "gin_trgm_ops"},
     )
     op.create_index(
         op.f("ix_issues_due_date"),

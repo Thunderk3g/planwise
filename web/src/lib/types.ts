@@ -148,3 +148,13 @@ export type Comment = {
   can_edit: boolean;
   can_delete: boolean;
 };
+
+export type SavedFilter = {
+  id: string;
+  name: string;
+  project: { key: string; name: string } | null;
+  query: Record<string, string | string[] | number[] | boolean>;
+  updated_at: string;
+};
+
+export type MyWork = { overdue: Issue[]; due_soon: Issue[]; assigned: Issue[]; reported: Issue[] };

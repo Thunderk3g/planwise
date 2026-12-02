@@ -13,6 +13,8 @@ repo="$( (pwd -W 2>/dev/null || pwd) )"
 
 # Fixed people and an E2E project (refused unless the api runs with TASKHUB_ENV=development).
 docker compose exec -T api python -m app.cli seed-e2e
+# The tests try a wrong password on purpose; repeated runs must not lock the test accounts.
+docker compose exec -T valkey sh -c "valkey-cli --scan --pattern 'login:*' | xargs -r valkey-cli del" >/dev/null
 
 docker run --rm --ipc=host \
   --network taskhub_default \

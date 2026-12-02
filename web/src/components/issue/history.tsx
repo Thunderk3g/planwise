@@ -67,9 +67,11 @@ export function describe(event: HistoryEvent): string {
   }
 }
 
-export function History({ issueKey }: { issueKey: string }) {
+/** `version` (the issue's updated_at) makes a change always load fresh history, even when an
+ * earlier request was still in flight. */
+export function History({ issueKey, version }: { issueKey: string; version?: string }) {
   const history = useQuery({
-    queryKey: ["history", issueKey],
+    queryKey: ["history", issueKey, version],
     queryFn: () => apiGet<HistoryEvent[]>(`/issues/${issueKey}/history`),
   });
   if (history.isPending) return <Loading />;

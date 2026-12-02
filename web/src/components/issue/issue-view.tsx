@@ -90,7 +90,7 @@ export function IssueView({ issueKey }: { issueKey: string }) {
   const people = activePeople(members.data);
   const tabs = [
     { id: "comments", label: "Comments", content: <Comments issue={issue} canWrite={canWrite} people={people} /> },
-    { id: "history", label: "History", content: <History issueKey={issue.key} /> },
+    { id: "history", label: "History", content: <History issueKey={issue.key} version={issue.updated_at} /> },
   ];
 
   return (

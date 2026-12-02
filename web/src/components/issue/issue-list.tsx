@@ -31,6 +31,7 @@ export function IssueList({
   onSort,
   showProject = false,
   empty,
+  header,
 }: {
   path: string;
   params: URLSearchParams;
@@ -38,6 +39,8 @@ export function IssueList({
   onSort?: (sort: SortKey) => void;
   showProject?: boolean;
   empty: ReactNode;
+  /** Shown above the results, given the first page (for example a "Go to MKT-42" link). */
+  header?: (first: IssuePage & { jump?: string | null }) => ReactNode;
 }) {
   const query = useInfiniteQuery({
     queryKey: ["issues", path, params.toString()],
@@ -53,10 +56,12 @@ export function IssueList({
   if (query.isPending) return <Loading />;
   if (query.error) return <ErrorState error={query.error} />;
   const issues = query.data.pages.flatMap((p) => p.items);
-  if (!issues.length) return <>{empty}</>;
+  const top = header ? header(query.data.pages[0]) : null;
+  if (!issues.length) return <>{top}{empty}</>;
 
   return (
     <div className="flex flex-col gap-3">
+      {top}
       <div className="hidden overflow-x-auto rounded-lg border md:block">
         <table className="w-full text-left text-sm">
           <thead className="bg-muted/50 text-muted-foreground">

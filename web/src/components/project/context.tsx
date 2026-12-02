@@ -41,6 +41,7 @@ function tabs(key: string): Tab[] {
   return [
     { href: `/p/${key}`, label: "Board" },
     { href: `/p/${key}/list`, label: "List" },
+    { href: `/p/${key}/calendar`, label: "Calendar" },
     { href: `/p/${key}/about`, label: "About" },
     { href: `/p/${key}/settings`, label: "Settings", show: (p) => p.role === "admin" },
   ];
