@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 
 import { ErrorState, Loading } from "@/components/page";
 import { projectQueryKey, useProject } from "@/components/project/context";
+import { LabelsSettings, StatusesSettings } from "@/components/project/workflow-settings";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -23,6 +24,8 @@ export default function ProjectSettingsPage() {
   const tabs: SettingsTab[] = [
     { id: "general", label: "General", render: () => <GeneralSettings /> },
     { id: "members", label: "Members", render: () => <MembersSettings /> },
+    { id: "statuses", label: "Statuses", render: () => <StatusesSettings /> },
+    { id: "labels", label: "Labels", render: () => <LabelsSettings /> },
   ];
   const current = tabs.find((t) => t.id === params.get("tab")) ?? tabs[0];
 

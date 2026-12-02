@@ -1,0 +1,291 @@
+"use client";
+
+/**
+ * Write / Preview editor with a small toolbar (architecture.md 8, M21).
+ * - "@" suggests project members and inserts a mention token: @[Name](user:<id>).
+ * - Pasted or dropped files are uploaded (when `onUpload` is given) and linked as
+ *   attachment:<id>; images show inline.
+ * - The preview is rendered by the server, exactly as it will be saved.
+ */
+import { useMutation } from "@tanstack/react-query";
+import { useId, useMemo, useRef, useState } from "react";
+
+import { Markdown } from "@/components/issue/bits";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/input";
+import { apiPost, errorText } from "@/lib/api";
+import { cn } from "@/lib/utils";
+
+export type MentionPerson = { id: string; display_name: string };
+
+type Props = {
+  value: string;
+  onChange: (value: string) => void;
+  people?: MentionPerson[];
+  onUpload?: (files: File[]) => Promise<string[]>;
+  label: string;
+  placeholder?: string;
+  rows?: number;
+  autoFocus?: boolean;
+  disabled?: boolean;
+  id?: string;
+  describedBy?: string;
+};
+
+const MENTION_BEFORE_CARET = /(^|\s)@([\p{L}\p{N}._-]{0,30})$/u;
+
+export function MarkdownEditor({
+  value,
+  onChange,
+  people = [],
+  onUpload,
+  label,
+  placeholder,
+  rows = 8,
+  autoFocus,
+  disabled,
+  id,
+  describedBy,
+}: Props) {
+  const generatedId = useId();
+  const textareaId = id ?? generatedId;
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const [tab, setTab] = useState<"write" | "preview">("write");
+  const [mention, setMention] = useState<{ query: string; start: number } | null>(null);
+  const [highlight, setHighlight] = useState(0);
+  const [uploading, setUploading] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const preview = useMutation({ mutationFn: (text: string) => apiPost<{ html: string }>("/markdown/preview", { text }) });
+
+  const suggestions = useMemo(() => {
+    if (!mention) return [];
+    const query = mention.query.toLowerCase();
+    return people.filter((p) => p.display_name.toLowerCase().includes(query)).slice(0, 6);
+  }, [mention, people]);
+
+  function replaceRange(start: number, end: number, insert: string, caretOffset = insert.length) {
+    const next = value.slice(0, start) + insert + value.slice(end);
+    onChange(next);
+    requestAnimationFrame(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(start + caretOffset, start + caretOffset);
+    });
+  }
+
+  function wrap(before: string, after = before, placeholderText = "text") {
+    const el = ref.current;
+    if (!el) return;
+    const { selectionStart: s, selectionEnd: e } = el;
+    const selected = value.slice(s, e) || placeholderText;
+    replaceRange(s, e, `${before}${selected}${after}`, before.length + selected.length + after.length);
+  }
+
+  function prefixLines(prefix: (index: number) => string) {
+    const el = ref.current;
+    if (!el) return;
+    const start = value.lastIndexOf("\n", el.selectionStart - 1) + 1;
+    const end = el.selectionEnd;
+    const lines = value.slice(start, end).split("\n");
+    const text = lines.map((line, i) => `${prefix(i)}${line}`).join("\n");
+    replaceRange(start, end, text);
+  }
+
+  function updateMention(text: string, caret: number) {
+    const match = MENTION_BEFORE_CARET.exec(text.slice(0, caret));
+    if (match && people.length) {
+      setMention({ query: match[2], start: caret - match[2].length - 1 });
+      setHighlight(0);
+    } else {
+      setMention(null);
+    }
+  }
+
+  function insertMention(person: MentionPerson) {
+    const el = ref.current;
+    if (!el || !mention) return;
+    const safeName = person.display_name.replace(/[[\]]/g, "");
+    replaceRange(mention.start, el.selectionStart, `@[${safeName}](user:${person.id}) `);
+    setMention(null);
+  }
+
+  async function upload(files: File[]) {
+    if (!onUpload || !files.length) return;
+    setUploadError(null);
+    setUploading((n) => n + files.length);
+    try {
+      const snippets = await onUpload(files);
+      const el = ref.current;
+      const at = el ? el.selectionStart : value.length;
+      const insert = snippets.map((s) => `${s}\n`).join("");
+      replaceRange(at, at, (at > 0 && value[at - 1] !== "\n" ? "\n" : "") + insert);
+    } catch (error) {
+      setUploadError(errorText(error));
+    } finally {
+      setUploading((n) => n - files.length);
+    }
+  }
+
+  const toolsDisabled = disabled || tab === "preview";
+
+  return (
+    <div className="flex flex-col rounded-md border">
+      <div className="flex flex-wrap items-center gap-1 border-b px-1 py-1">
+        <div role="tablist" aria-label={`${label} editor`} className="flex">
+          {(["write", "preview"] as const).map((name) => (
+            <button
+              key={name}
+              type="button"
+              role="tab"
+              aria-selected={tab === name}
+              className={cn(
+                "rounded px-3 py-1 text-sm",
+                tab === name ? "bg-accent font-medium" : "text-muted-foreground hover:text-foreground",
+              )}
+              onClick={() => {
+                setTab(name);
+                if (name === "preview") preview.mutate(value);
+              }}
+            >
+              {name === "write" ? "Write" : "Preview"}
+            </button>
+          ))}
+        </div>
+        <div className="ml-auto flex flex-wrap items-center">
+          <ToolButton label="Bold" disabled={toolsDisabled} onClick={() => wrap("**")}>
+            <strong>B</strong>
+          </ToolButton>
+          <ToolButton label="Italic" disabled={toolsDisabled} onClick={() => wrap("_")}>
+            <em>I</em>
+          </ToolButton>
+          <ToolButton label="Bulleted list" disabled={toolsDisabled} onClick={() => prefixLines(() => "- ")}>
+            •
+          </ToolButton>
+          <ToolButton label="Numbered list" disabled={toolsDisabled} onClick={() => prefixLines((i) => `${i + 1}. `)}>
+            1.
+          </ToolButton>
+          <ToolButton label="Link" disabled={toolsDisabled} onClick={() => wrap("[", "](https://)", "link text")}>
+            🔗
+          </ToolButton>
+          {onUpload ? (
+            <label
+              className={cn(
+                "inline-flex h-8 cursor-pointer items-center rounded px-2 text-sm hover:bg-accent",
+                (disabled || tab === "preview") && "pointer-events-none opacity-50",
+              )}
+              title="Attach files"
+            >
+              📎<span className="sr-only">Attach files</span>
+              <input
+                type="file"
+                multiple
+                className="sr-only"
+                accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,.docx,.xlsx,.pptx,.odt,.ods"
+                onChange={(e) => {
+                  void upload(Array.from(e.target.files ?? []));
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          ) : null}
+        </div>
+      </div>
+      {tab === "write" ? (
+        <div className="relative">
+          <label htmlFor={textareaId} className="sr-only">
+            {label}
+          </label>
+          <Textarea
+            ref={ref}
+            id={textareaId}
+            aria-describedby={describedBy}
+            value={value}
+            rows={rows}
+            autoFocus={autoFocus}
+            disabled={disabled}
+            placeholder={placeholder ?? (people.length ? "Type @ to mention someone" : undefined)}
+            className="rounded-none border-0 shadow-none focus-visible:ring-0"
+            onChange={(e) => {
+              onChange(e.target.value);
+              updateMention(e.target.value, e.target.selectionStart);
+            }}
+            onKeyDown={(e) => {
+              if (!mention || !suggestions.length) return;
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setHighlight((h) => (h + 1) % suggestions.length);
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setHighlight((h) => (h - 1 + suggestions.length) % suggestions.length);
+              } else if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                insertMention(suggestions[highlight]);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                setMention(null);
+              }
+            }}
+            onBlur={() => window.setTimeout(() => setMention(null), 150)}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files);
+              if (files.length && onUpload) {
+                e.preventDefault();
+                void upload(files);
+              }
+            }}
+            onDrop={(e) => {
+              const files = Array.from(e.dataTransfer.files);
+              if (files.length && onUpload) {
+                e.preventDefault();
+                void upload(files);
+              }
+            }}
+          />
+          {mention && suggestions.length ? (
+            <ul role="listbox" aria-label="People to mention" className="absolute left-2 z-20 mt-1 w-64 rounded-md border bg-card p-1 shadow-lg">
+              {suggestions.map((person, index) => (
+                <li
+                  key={person.id}
+                  role="option"
+                  aria-selected={index === highlight}
+                  className={cn("cursor-pointer rounded px-2 py-1.5 text-sm", index === highlight && "bg-accent")}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    insertMention(person);
+                  }}
+                >
+                  {person.display_name}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : (
+        <div className="min-h-32 px-3 py-2">
+          {preview.isPending ? (
+            <p className="text-muted-foreground">Preparing preview…</p>
+          ) : preview.error ? (
+            <p className="text-danger">{errorText(preview.error)}</p>
+          ) : (
+            <Markdown html={preview.data?.html ?? ""} />
+          )}
+        </div>
+      )}
+      {uploading > 0 || uploadError ? (
+        <div className="border-t px-3 py-1.5 text-sm" role="status">
+          {uploading > 0 ? `Uploading ${uploading} file${uploading > 1 ? "s" : ""}…` : null}
+          {uploadError ? <span className="text-danger">{uploadError}</span> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function ToolButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Button variant="ghost" size="sm" className="h-8 px-2" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+      {children}
+    </Button>
+  );
+}

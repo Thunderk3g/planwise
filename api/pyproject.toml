@@ -16,6 +16,7 @@ dependencies = [
   "argon2-cffi>=25,<26",
   "nh3>=0.3,<0.4",
   "markdown-it-py>=4.3,<4.4",
+  "linkify-it-py>=2.1,<2.2",
 ]
 
 [dependency-groups]

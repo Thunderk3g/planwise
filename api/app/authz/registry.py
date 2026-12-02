@@ -72,6 +72,7 @@ _ALL: tuple[Action, ...] = (
     _user("prefs.update", write=True),
     _user("projects.list"),
     _user("templates.list"),
+    _user("markdown.preview", write=True),
     _user("search.run"),
     _user("mywork.read"),
     _user("saved_filters.list"),

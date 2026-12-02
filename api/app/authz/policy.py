@@ -70,6 +70,10 @@ class Ctx:
         return valid_ip(client.host if client else None)
 
     @property
+    def settings(self) -> Any:
+        return self.request.app.state.settings
+
+    @property
     def is_project_admin(self) -> bool:
         return self.role == "admin"
 

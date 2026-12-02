@@ -66,3 +66,58 @@ export type StatusCheck = {
 };
 
 export type Prefs = { email_mode: "off" | "immediate" | "daily"; mentions_immediately: boolean };
+
+export type IssueType = "task" | "bug" | "story" | "epic";
+export type Category = "todo" | "in_progress" | "done";
+
+export type StatusRef = { id: string; name: string; category: Category };
+export type Status = StatusRef & { position: number; issue_count?: number };
+export type Label = { id: string; name: string; color: string; issue_count?: number };
+export type Assignee = UserBrief & { is_member?: boolean };
+
+export type Issue = {
+  id: string;
+  key: string;
+  number: number;
+  project: { id: string; key: string; name: string };
+  type: IssueType;
+  title: string;
+  status: StatusRef;
+  priority: number;
+  assignee: Assignee | null;
+  reporter: UserBrief | null;
+  due_date: string | null;
+  story_points: number | null;
+  labels: Label[];
+  parent: { id: string; key: string; title: string } | null;
+  sprint_id: string | null;
+  rank: string;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  deleted_at: string | null;
+};
+
+export type IssueDetail = Issue & {
+  description_md: string;
+  description_html: string;
+  description_hash: string;
+  template_key: string | null;
+  deleted_by: UserBrief | null;
+  children?: Issue[];
+  role?: Role;
+};
+
+export type IssuePage = { items: Issue[]; next_cursor: string | null };
+
+export type Template = { key: string; name: string; summary: string; type: IssueType; body: string };
+
+export type HistoryEvent = {
+  id: string;
+  kind: string;
+  field: string | null;
+  old: unknown;
+  new: unknown;
+  actor: UserBrief | null;
+  created_at: string;
+};
