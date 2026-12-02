@@ -161,6 +161,17 @@ function GeneralSettings() {
       </Card>
       <Card>
         <CardHeader>
+          <CardTitle>Export</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col items-start gap-2">
+          <p className="text-sm text-muted-foreground">Every item in this project as a CSV file (opens in Excel; Nepali text included).</p>
+          <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm hover:bg-accent" href={`/api/v1/projects/${project.key}/export.csv`} download>
+            Download CSV
+          </a>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
           <CardTitle>{project.is_archived ? "Unarchive" : "Archive"}</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col items-start gap-3">

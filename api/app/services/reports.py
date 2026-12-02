@@ -1,0 +1,234 @@
+"""Project dashboard, CSV export and the admin adoption panel (architecture.md 1, 4.1).
+
+CSV export is streamed, starts with a UTF-8 BOM (so Excel reads Devanagari), and is
+injection-safe: a cell starting with = + - @ tab or carriage return gets a leading quote.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import uuid
+from collections.abc import Iterator
+from datetime import timedelta
+from typing import Any
+
+from sqlalchemy import and_, func, select
+from sqlalchemy.orm import Session
+
+from app.db import Database
+from app.models import (
+    Issue,
+    IssueLabel,
+    Label,
+    Project,
+    ProjectMember,
+    Sprint,
+    Status,
+    User,
+    UserActivityDay,
+)
+from app.services.common import utcnow
+from app.services.issues import issues_out
+from app.templates import FEEDBACK_PROJECT
+
+CSV_COLUMNS = (
+    "key", "project", "type", "title", "status", "status_category", "priority", "assignee",
+    "reporter", "labels", "due_date", "story_points", "epic", "sprint", "created_at",
+    "updated_at", "resolved_at", "description",
+)  # fmt: skip
+PRIORITY = {1: "Highest", 2: "High", 3: "Medium", 4: "Low", 5: "Lowest"}
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def safe_cell(value: Any) -> str:
+    text = "" if value is None else str(value)
+    return "'" + text if text.startswith(_FORMULA_START) else text
+
+
+def project_stats(db: Session, project: Project) -> dict[str, Any]:
+    open_where = and_(Issue.project_id == project.id, Issue.deleted_at.is_(None))
+    by_status = [
+        {"id": s.id, "name": s.name, "category": s.category, "count": count}
+        for s, count in db.execute(
+            select(Status, func.count(Issue.id))
+            .outerjoin(Issue, and_(Issue.status_id == Status.id, Issue.deleted_at.is_(None)))
+            .where(Status.project_id == project.id)
+            .group_by(Status.id)
+            .order_by(Status.position)
+        )
+    ]
+    not_done = and_(open_where, Status.category != "done")
+    joined = select(Issue).join(
+        Status, and_(Status.id == Issue.status_id, Status.project_id == Issue.project_id)
+    )
+    by_assignee = [
+        {"user": {"id": uid, "display_name": name} if uid else None, "count": count}
+        for uid, name, count in db.execute(
+            select(Issue.assignee_id, User.display_name, func.count())
+            .select_from(Issue)
+            .join(Status, and_(Status.id == Issue.status_id, Status.project_id == Issue.project_id))
+            .outerjoin(User, User.id == Issue.assignee_id)
+            .where(not_done)
+            .group_by(Issue.assignee_id, User.display_name)
+            .order_by(func.count().desc())
+        )
+    ]
+    today = utcnow().astimezone().date()
+    overdue = db.scalars(
+        joined.where(not_done, Issue.due_date < today).order_by(Issue.due_date).limit(20)
+    ).all()
+    week_ago = utcnow() - timedelta(days=7)
+    created = db.scalar(select(func.count()).where(open_where, Issue.created_at >= week_ago))
+    closed = db.scalar(select(func.count()).where(open_where, Issue.resolved_at >= week_ago))
+    return {
+        "by_status": by_status,
+        "by_assignee": by_assignee,
+        "overdue": issues_out(db, overdue),
+        "open": sum(row["count"] for row in by_assignee),
+        "created_last_7_days": created or 0,
+        "closed_last_7_days": closed or 0,
+    }
+
+
+def export_rows(database: Database, project_id: uuid.UUID | None) -> Iterator[str]:
+    """CSV text, one chunk at a time, read in its own short transaction."""
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    yield "﻿"
+    writer.writerow(CSV_COLUMNS)
+    with database.session() as db:
+        labels: dict[uuid.UUID, list[str]] = {}
+        for issue_id, name in db.execute(
+            select(IssueLabel.issue_id, Label.name).join(Label, Label.id == IssueLabel.label_id)
+        ):
+            labels.setdefault(issue_id, []).append(name)
+        names = dict(db.execute(select(User.id, User.display_name)).all())
+        statuses = {s.id: s for s in db.scalars(select(Status))}
+        sprints = dict(db.execute(select(Sprint.id, Sprint.name)).all())
+        projects = {p.id: p for p in db.scalars(select(Project))}
+        epics = {i.id: i for i in db.scalars(select(Issue).where(Issue.type == "epic"))}
+        query = (
+            select(Issue).where(Issue.deleted_at.is_(None)).order_by(Issue.project_id, Issue.number)
+        )
+        if project_id is not None:
+            query = query.where(Issue.project_id == project_id)
+        for issue in db.scalars(query.execution_options(yield_per=500)):
+            project = projects[issue.project_id]
+            status = statuses[issue.status_id]
+            epic = epics.get(issue.parent_id) if issue.parent_id else None
+            writer.writerow(
+                safe_cell(v)
+                for v in (
+                    f"{project.key}-{issue.number}",
+                    project.name,
+                    issue.type,
+                    issue.title,
+                    status.name,
+                    status.category,
+                    PRIORITY.get(issue.priority, issue.priority),
+                    names.get(issue.assignee_id, ""),
+                    names.get(issue.reporter_id, ""),
+                    ", ".join(sorted(labels.get(issue.id, []))),
+                    issue.due_date,
+                    issue.story_points,
+                    f"{project.key}-{epic.number}" if epic else "",
+                    sprints.get(issue.sprint_id, ""),
+                    issue.created_at.isoformat(),
+                    issue.updated_at.isoformat(),
+                    issue.resolved_at.isoformat() if issue.resolved_at else "",
+                    issue.description_md,
+                )
+            )
+            if buffer.tell() > 64 * 1024:
+                yield buffer.getvalue()
+                buffer.seek(0)
+                buffer.truncate()
+    yield buffer.getvalue()
+
+
+def adoption(db: Session) -> dict[str, Any]:
+    """Per team (project): weekly active share, items created and closed per week (M1)."""
+    now = utcnow()
+    week_ago_day = (now - timedelta(days=7)).date()
+    rows = []
+    for project in db.scalars(
+        select(Project).where(Project.is_archived.is_(False)).order_by(Project.name)
+    ):
+        members = set(
+            db.scalars(
+                select(ProjectMember.user_id)
+                .join(User, User.id == ProjectMember.user_id)
+                .where(ProjectMember.project_id == project.id, User.is_active.is_(True))
+            )
+        )
+        active = (
+            db.scalar(
+                select(func.count(func.distinct(UserActivityDay.user_id))).where(
+                    UserActivityDay.user_id.in_(members), UserActivityDay.day >= week_ago_day
+                )
+            )
+            if members
+            else 0
+        )
+        weeks = []
+        for back in range(4):
+            start, end = now - timedelta(days=7 * (back + 1)), now - timedelta(days=7 * back)
+            base = and_(Issue.project_id == project.id, Issue.deleted_at.is_(None))
+            weeks.append(
+                {
+                    "week_ending": end.date(),
+                    "created": db.scalar(
+                        select(func.count()).where(
+                            base, Issue.created_at >= start, Issue.created_at < end
+                        )
+                    )
+                    or 0,
+                    "closed": db.scalar(
+                        select(func.count()).where(
+                            base, Issue.resolved_at >= start, Issue.resolved_at < end
+                        )
+                    )
+                    or 0,
+                }
+            )
+        rows.append(
+            {
+                "project": {"key": project.key, "name": project.name},
+                "members": len(members),
+                "active_last_7_days": int(active or 0),
+                "active_share": round((active or 0) / len(members), 2) if members else 0.0,
+                "weeks": weeks,
+            }
+        )
+    feedback = None
+    feed = db.scalar(select(Project).where(Project.key == FEEDBACK_PROJECT))
+    if feed is not None:
+
+        def count(template: str, done: bool) -> int:
+            query = (
+                select(func.count())
+                .select_from(Issue)
+                .join(
+                    Status,
+                    and_(Status.id == Issue.status_id, Status.project_id == Issue.project_id),
+                )
+                .where(
+                    Issue.project_id == feed.id,
+                    Issue.deleted_at.is_(None),
+                    Issue.template_key == template,
+                )
+            )
+            query = (
+                query.where(Status.category == "done")
+                if done
+                else query.where(Status.category != "done")
+            )
+            return int(db.scalar(query) or 0)
+
+        feedback = {
+            "use_cases_closed": count("use_case", True),
+            "use_cases_open": count("use_case", False),
+            "missing_open": count("missing", False),
+        }
+    return {"projects": rows, "feedback": feedback}

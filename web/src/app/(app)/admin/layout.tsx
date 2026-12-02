@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 
 const TABS = [
   { href: "/admin", label: "People" },
+  { href: "/admin/adoption", label: "Adoption" },
   { href: "/admin/status", label: "Status" },
   { href: "/admin/audit", label: "Audit trail" },
 ];

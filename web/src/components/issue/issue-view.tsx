@@ -26,12 +26,12 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { Input, Select } from "@/components/ui/input";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { PRIORITY_LABEL, TYPE_LABEL } from "@/lib/issues";
-import type { IssueDetail, Project } from "@/lib/types";
+import type { IssueDetail, Project, Sprint } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function issueQueryKey(key: string) {
@@ -181,6 +181,15 @@ export function IssueView({ issueKey }: { issueKey: string }) {
                 <IssueLink issueKey={issue.parent.key}>{`${issue.parent.key} ${issue.parent.title}`}</IssueLink>
               ) : (
                 <span className="text-muted-foreground">None</span>
+              )}
+            </Detail>
+          ) : null}
+          {project?.sprints_enabled ? (
+            <Detail label="Sprint">
+              {canWrite ? (
+                <SprintSelect projectKey={issue.project.key} value={issue.sprint_id} onChange={(id) => patch.mutate({ sprint_id: id })} />
+              ) : (
+                <SprintName projectKey={issue.project.key} id={issue.sprint_id} />
               )}
             </Detail>
           ) : null}
@@ -542,4 +551,37 @@ function ActivityTabs({ tabs }: { tabs: { id: string; label: string; content: Re
       <div role="tabpanel">{active.content}</div>
     </section>
   );
+}
+
+function useSprints(projectKey: string) {
+  return useQuery({
+    queryKey: ["project", projectKey, "sprints"],
+    queryFn: () => apiGet<Sprint[]>(`/projects/${projectKey}/sprints`),
+    staleTime: 60_000,
+  });
+}
+
+function SprintSelect({ projectKey, value, onChange }: { projectKey: string; value: string | null; onChange: (id: string | null) => void }) {
+  const sprints = useSprints(projectKey);
+  const current = sprints.data?.find((s) => s.id === value);
+  return (
+    <Select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+      <option value="">Backlog (no sprint)</option>
+      {current?.state === "completed" ? <option value={current.id}>{current.name} (completed)</option> : null}
+      {(sprints.data ?? [])
+        .filter((s) => s.state !== "completed")
+        .map((s) => (
+          <option key={s.id} value={s.id}>
+            {s.name}
+            {s.state === "active" ? " (active)" : ""}
+          </option>
+        ))}
+    </Select>
+  );
+}
+
+function SprintName({ projectKey, id }: { projectKey: string; id: string | null }) {
+  const sprints = useSprints(projectKey);
+  if (!id) return <span className="text-muted-foreground">Backlog</span>;
+  return <span>{sprints.data?.find((s) => s.id === id)?.name ?? "…"}</span>;
 }

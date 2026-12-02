@@ -28,7 +28,7 @@ export function useUrlFilters(keys: string[]) {
   return { values, set, active, params };
 }
 
-export const FILTER_KEYS = ["status", "assignee", "label", "type", "priority", "open_only", "sort"];
+export const FILTER_KEYS = ["status", "assignee", "label", "type", "priority", "open_only", "sprint", "sort"];
 
 export function FilterSelect({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode }) {
   return (

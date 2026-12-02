@@ -169,3 +169,16 @@ export type NotificationItem = {
   read_at: string | null;
 };
 export type NotificationPage = { items: NotificationItem[]; next_cursor: string | null };
+
+export type Sprint = {
+  id: string;
+  name: string;
+  goal: string;
+  state: "planned" | "active" | "completed";
+  start_date: string | null;
+  end_date: string | null;
+  completed_at: string | null;
+  issue_count: number;
+  done_count: number;
+  points: number;
+};
