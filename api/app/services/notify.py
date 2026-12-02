@@ -99,5 +99,5 @@ def notify(
             statement = statement.on_conflict_do_nothing(
                 index_elements=["dedupe_key"], index_where=text("dedupe_key IS NOT NULL")
             )
-        created += db.execute(statement).rowcount or 0
+        created += len(db.execute(statement.returning(Notification.id)).all())
     return created

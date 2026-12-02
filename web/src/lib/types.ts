@@ -158,3 +158,14 @@ export type SavedFilter = {
 };
 
 export type MyWork = { overdue: Issue[]; due_soon: Issue[]; assigned: Issue[]; reported: Issue[] };
+
+export type NotificationItem = {
+  id: string;
+  kind: string;
+  text: string;
+  link: string;
+  issue_key: string | null;
+  created_at: string;
+  read_at: string | null;
+};
+export type NotificationPage = { items: NotificationItem[]; next_cursor: string | null };

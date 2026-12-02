@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { Bell } from "@/components/bell";
 import { useMe, useSignOut } from "@/components/session";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
@@ -91,6 +92,7 @@ export function AppShell({
           <div className="ml-auto flex items-center gap-2">
             <HeaderSearch />
             {actions}
+            <Bell />
             <UserMenu />
           </div>
         </div>

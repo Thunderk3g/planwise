@@ -1,4 +1,4 @@
-from app.routers import admin, auth, collab, health, issues, projects, search
+from app.routers import admin, auth, collab, health, issues, notifications, projects, search
 
 ROUTERS = (
     health.router,
@@ -7,5 +7,6 @@ ROUTERS = (
     issues.router,
     collab.router,
     search.router,
+    notifications.router,
     admin.router,
 )

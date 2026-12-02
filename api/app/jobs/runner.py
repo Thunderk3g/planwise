@@ -137,6 +137,13 @@ def tick() -> None:
     if db is None:
         db = Database(settings, pool_size=2)
         set_worker_database(db)
+    try:
+        # Every tick, outside job_runs: claiming rows makes it safe to run twice.
+        from app.jobs.email import sweep_email
+
+        sweep_email(db, settings)
+    except Exception:
+        logger.exception("email sweep failed")
     run_due_tasks(db, settings)
     record_heartbeat(db)
     write_heartbeat(settings.worker_heartbeat_file)

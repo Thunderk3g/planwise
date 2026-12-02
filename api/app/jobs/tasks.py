@@ -73,8 +73,33 @@ def sweep_uploads(session: Session, settings: Settings) -> dict[str, Any]:
     return {"deleted": sweep_staged(session, settings)}
 
 
+def hourly(now_local: datetime) -> str:
+    return now_local.strftime("%Y-%m-%dT%H")
+
+
+def email_digest(session: Session, settings: Settings) -> dict[str, Any]:
+    from app.jobs.email import send_digests
+
+    return send_digests(session, settings)
+
+
+def due_soon_reminders(session: Session, settings: Settings) -> dict[str, Any]:
+    from app.jobs.email import due_soon
+
+    return due_soon(session, settings)
+
+
+def status_alerts(session: Session, settings: Settings) -> dict[str, Any]:
+    from app.jobs.email import watch_status
+
+    return watch_status(session, settings)
+
+
 TASKS: tuple[PeriodicTask, ...] = (
     PeriodicTask("prune_job_runs", daily_at(3, 30), prune_job_runs),
     PeriodicTask("cleanup_auth", daily_at(3, 40), cleanup_auth),
     PeriodicTask("sweep_uploads", daily_at(3, 50), sweep_uploads),
+    PeriodicTask("due_soon", daily_at(7, 0), due_soon_reminders),
+    PeriodicTask("email_digest", daily_at(8, 0), email_digest),
+    PeriodicTask("status_alerts", hourly, status_alerts),
 )
