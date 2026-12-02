@@ -39,8 +39,9 @@ type Tab = { href: string; label: string; show?: (p: Project) => boolean };
 
 function tabs(key: string): Tab[] {
   return [
-    { href: `/p/${key}`, label: "Overview" },
+    { href: `/p/${key}`, label: "Board" },
     { href: `/p/${key}/list`, label: "List" },
+    { href: `/p/${key}/about`, label: "About" },
     { href: `/p/${key}/settings`, label: "Settings", show: (p) => p.role === "admin" },
   ];
 }

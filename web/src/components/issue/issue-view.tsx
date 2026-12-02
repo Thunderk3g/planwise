@@ -4,7 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
+import { Attachments } from "@/components/issue/attachments";
+import { Comments } from "@/components/issue/comments";
 import { History } from "@/components/issue/history";
+import { useUploader } from "@/components/issue/uploads";
 import { DueDate, IssueLink, LabelChip, Markdown, Person, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import {
   DueDateInput,
@@ -42,7 +45,7 @@ function conflictOf(error: unknown): Conflict | null {
   return null;
 }
 
-export function IssueView({ issueKey, extraTabs }: { issueKey: string; extraTabs?: (issue: IssueDetail, canWrite: boolean) => { id: string; label: string; content: ReactNode }[] }) {
+export function IssueView({ issueKey }: { issueKey: string }) {
   const queryClient = useQueryClient();
   const issueQuery = useQuery({
     queryKey: issueQueryKey(issueKey),
@@ -59,6 +62,7 @@ export function IssueView({ issueKey, extraTabs }: { issueKey: string; extraTabs
   const labels = useLabels(projectKey, !!issue);
   const members = useMembers(projectKey, !!issue);
   const [error, setError] = useState<string | null>(null);
+  const uploader = useUploader(projectKey);
 
   const setIssue = (next: IssueDetail) => {
     queryClient.setQueryData(issueQueryKey(issueKey), { ...next, role: issue?.role });
@@ -85,7 +89,7 @@ export function IssueView({ issueKey, extraTabs }: { issueKey: string; extraTabs
   const isAdmin = role === "admin";
   const people = activePeople(members.data);
   const tabs = [
-    ...(extraTabs ? extraTabs(issue, canWrite) : []),
+    { id: "comments", label: "Comments", content: <Comments issue={issue} canWrite={canWrite} people={people} /> },
     { id: "history", label: "History", content: <History issueKey={issue.key} /> },
   ];
 
@@ -113,7 +117,8 @@ export function IssueView({ issueKey, extraTabs }: { issueKey: string; extraTabs
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="flex min-w-0 flex-col gap-6">
           <TitleEditor issue={issue} canWrite={canWrite} onSaved={setIssue} />
-          <DescriptionEditor issue={issue} canWrite={canWrite} people={people} onSaved={setIssue} />
+          <DescriptionEditor issue={issue} canWrite={canWrite} people={people} onSaved={setIssue} onUpload={uploader} />
+          <Attachments issue={issue} canWrite={canWrite} isAdmin={isAdmin} />
           {issue.children ? <Children issue={issue} /> : null}
           <ActivityTabs tabs={tabs} />
         </div>

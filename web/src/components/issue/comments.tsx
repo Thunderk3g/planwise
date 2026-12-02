@@ -1,0 +1,172 @@
+"use client";
+
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { Avatar, Markdown } from "@/components/issue/bits";
+import { useUploader } from "@/components/issue/uploads";
+import { MarkdownEditor, type MentionPerson } from "@/components/markdown-editor";
+import { ErrorState, Loading } from "@/components/page";
+import { useMe } from "@/components/session";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
+import { useDraft } from "@/lib/drafts";
+import { formatDate, formatDateTime, relativeTime } from "@/lib/format";
+import type { Comment, IssueDetail } from "@/lib/types";
+
+export function Comments({ issue, canWrite, people }: { issue: IssueDetail; canWrite: boolean; people: MentionPerson[] }) {
+  const queryClient = useQueryClient();
+  const key = ["comments", issue.key];
+  const comments = useQuery({ queryKey: key, queryFn: () => apiGet<Comment[]>(`/issues/${issue.key}/comments`) });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: key });
+    void queryClient.invalidateQueries({ queryKey: ["history", issue.key] });
+    void queryClient.invalidateQueries({ queryKey: ["attachments", issue.key] });
+  };
+  if (comments.isPending) return <Loading />;
+  if (comments.error) return <ErrorState error={comments.error} />;
+  return (
+    <div className="flex flex-col gap-4">
+      {comments.data.length === 0 ? <p className="text-sm text-muted-foreground">No comments yet.</p> : null}
+      <ol className="flex flex-col gap-4">
+        {comments.data.map((comment) => (
+          <CommentItem key={comment.id} comment={comment} issue={issue} canWrite={canWrite} people={people} onChanged={refresh} />
+        ))}
+      </ol>
+      {canWrite ? <Composer issue={issue} people={people} onSaved={refresh} /> : null}
+    </div>
+  );
+}
+
+function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: MentionPerson[]; onSaved: () => void }) {
+  const me = useMe();
+  const draft = useDraft<string>(me.user.id, `issue:${issue.id}:comment`, "");
+  const uploader = useUploader(issue.project.key);
+  const save = useMutation({
+    mutationFn: () => apiPost<Comment>(`/issues/${issue.key}/comments`, { body_md: draft.value }),
+    onSuccess: () => {
+      draft.clear();
+      draft.reset("");
+      onSaved();
+    },
+  });
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        save.mutate();
+      }}
+    >
+      <MarkdownEditor label="Add a comment" value={draft.value} onChange={draft.setValue} people={people} onUpload={uploader} rows={4} placeholder="Add a comment. Type @ to mention someone." />
+      {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+      <div>
+        <Button type="submit" disabled={save.isPending || !draft.value.trim()}>
+          {save.isPending ? "Posting…" : "Comment"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function CommentItem({
+  comment,
+  issue,
+  canWrite,
+  people,
+  onChanged,
+}: {
+  comment: Comment;
+  issue: IssueDetail;
+  canWrite: boolean;
+  people: MentionPerson[];
+  onChanged: () => void;
+}) {
+  const me = useMe();
+  const draft = useDraft<string | null>(me.user.id, `comment:${comment.id}`, null);
+  const uploader = useUploader(issue.project.key);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const edit = useMutation({
+    mutationFn: (body: string) => apiPatch<Comment>(`/comments/${comment.id}`, { body_md: body }),
+    onSuccess: () => {
+      draft.clear();
+      draft.reset(null);
+      onChanged();
+    },
+  });
+  const remove = useMutation({ mutationFn: () => apiDelete(`/comments/${comment.id}`), onSuccess: onChanged });
+  const name = comment.author?.display_name ?? "Someone";
+
+  if (comment.deleted_at) {
+    return (
+      <li className="text-sm text-muted-foreground">
+        Comment deleted by {comment.deleted_by?.display_name ?? "someone"} on {formatDate(comment.deleted_at)}.
+      </li>
+    );
+  }
+  return (
+    <li className="flex gap-3">
+      <Avatar name={name} className="mt-0.5 h-8 w-8 text-xs" />
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
+          <strong>{name}</strong>
+          <time dateTime={comment.created_at} title={formatDateTime(comment.created_at)} className="text-xs text-muted-foreground">
+            {relativeTime(comment.created_at)}
+          </time>
+          {comment.edited_at ? <span className="text-xs text-muted-foreground">(edited)</span> : null}
+        </div>
+        {draft.value !== null ? (
+          <div className="flex flex-col gap-2">
+            <MarkdownEditor label="Edit comment" value={draft.value} onChange={draft.setValue} people={people} onUpload={uploader} rows={4} autoFocus />
+            {edit.error ? <Alert tone="danger">{errorText(edit.error)}</Alert> : null}
+            <div className="flex gap-2">
+              <Button size="sm" disabled={edit.isPending} onClick={() => edit.mutate(draft.value ?? "")}>
+                Save
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  draft.clear();
+                  draft.reset(null);
+                }}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <Markdown html={comment.body_html} className="text-sm" />
+        )}
+        {canWrite && draft.value === null && (comment.can_edit || comment.can_delete) ? (
+          <div className="flex gap-1">
+            {comment.can_edit ? (
+              <Button size="sm" variant="link" className="text-xs" onClick={() => draft.setValue(comment.body_md ?? "")}>
+                Edit
+              </Button>
+            ) : null}
+            {comment.can_delete ? (
+              confirmDelete ? (
+                <span className="flex items-center gap-2 text-xs">
+                  Delete this comment?
+                  <Button size="sm" variant="link" className="text-xs text-danger" onClick={() => remove.mutate()}>
+                    Yes, delete
+                  </Button>
+                  <Button size="sm" variant="link" className="text-xs" onClick={() => setConfirmDelete(false)}>
+                    No
+                  </Button>
+                </span>
+              ) : (
+                <Button size="sm" variant="link" className="text-xs" onClick={() => setConfirmDelete(true)}>
+                  Delete
+                </Button>
+              )
+            ) : null}
+          </div>
+        ) : null}
+        {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+      </div>
+    </li>
+  );
+}

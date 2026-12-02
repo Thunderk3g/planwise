@@ -70,6 +70,8 @@ def make_settings(**overrides: object) -> Settings:
         "taskhub_secret_key": "test-secret-key-0123456789",
         "fast_password_hashing": True,
         "attachments_dir": ATTACHMENTS_DIR,
+        "disk_min_free_bytes": 1024,
+        "disk_min_free_ratio": 0.0,
     }
     values.update(overrides)
     return Settings(**values)  # type: ignore[arg-type]

@@ -20,3 +20,21 @@ export async function signIn(page: Page, who: keyof typeof PEOPLE, next = "/") {
 export function unique(prefix: string) {
   return `${prefix} ${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
 }
+
+/** A real 1x1 PNG. */
+export const PNG_1X1 = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+  "base64",
+);
+
+/** Create an issue through the API as the signed-in page's user; returns its key. */
+export async function createIssue(page: Page, title: string, project = "E2E"): Promise<string> {
+  const me = await page.request.get("/api/v1/auth/me");
+  const csrf = (await me.json()).csrf_token as string;
+  const response = await page.request.post(`/api/v1/projects/${project}/issues`, {
+    data: { title },
+    headers: { "X-CSRF-Token": csrf },
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()).key as string;
+}

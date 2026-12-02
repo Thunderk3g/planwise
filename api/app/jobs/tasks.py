@@ -66,7 +66,15 @@ def cleanup_auth(session: Session, _settings: Settings) -> dict[str, Any]:
     return counts
 
 
+def sweep_uploads(session: Session, settings: Settings) -> dict[str, Any]:
+    """Uploads never attached to an issue or comment within 24 hours (architecture.md 4.4)."""
+    from app.services.attachments import sweep_staged
+
+    return {"deleted": sweep_staged(session, settings)}
+
+
 TASKS: tuple[PeriodicTask, ...] = (
     PeriodicTask("prune_job_runs", daily_at(3, 30), prune_job_runs),
     PeriodicTask("cleanup_auth", daily_at(3, 40), cleanup_auth),
+    PeriodicTask("sweep_uploads", daily_at(3, 50), sweep_uploads),
 )

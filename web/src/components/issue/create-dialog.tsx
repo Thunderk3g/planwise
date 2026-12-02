@@ -21,6 +21,7 @@ import { useDraft } from "@/lib/drafts";
 import { projectKeyOf } from "@/lib/issues";
 import type { IssueDetail, IssueType, Project, Template } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { useUploader } from "@/components/issue/uploads";
 
 type Draft = {
   template: string | null;
@@ -131,6 +132,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
   const set = (patch: Partial<Draft>) => draft.setValue({ ...value, ...patch });
   const [moreOpen, setMoreOpen] = useState(false);
   const people = activePeople(members.data);
+  const uploader = useUploader(project.key);
 
   const create = useMutation({
     mutationFn: () =>
@@ -220,6 +222,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
           value={value.description}
           onChange={(description) => set({ description })}
           people={people}
+          onUpload={uploader}
           rows={9}
         />
         {errors.description_md ? <p className="text-sm text-danger">{errors.description_md}</p> : null}

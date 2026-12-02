@@ -121,3 +121,30 @@ export type HistoryEvent = {
   actor: UserBrief | null;
   created_at: string;
 };
+
+export type Attachment = {
+  id: string;
+  filename: string;
+  mime_type: string;
+  size_bytes: number;
+  is_image: boolean;
+  state: "staged" | "attached" | "deleted";
+  url: string;
+  markdown: string;
+  uploaded_by: UserBrief | null;
+  created_at: string;
+};
+
+export type Comment = {
+  id: string;
+  author: UserBrief | null;
+  body_md: string | null;
+  body_html: string;
+  created_at: string;
+  edited_at: string | null;
+  deleted_at: string | null;
+  deleted_by: UserBrief | null;
+  attachments: Attachment[];
+  can_edit: boolean;
+  can_delete: boolean;
+};

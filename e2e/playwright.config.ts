@@ -14,6 +14,9 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"] } },
-    { name: "phone", use: { ...devices["Pixel 7"] }, testIgnore: /http\.spec\.ts/ },
+    { name: "phone", use: { ...devices["Pixel 7"] }, testIgnore: /(http|img)\.spec\.ts/ },
+    // Attachment images must display in every engine despite Content-Disposition: attachment.
+    { name: "firefox", use: { ...devices["Desktop Firefox"] }, testMatch: /img\.spec\.ts/ },
+    { name: "webkit", use: { ...devices["Desktop Safari"] }, testMatch: /img\.spec\.ts/ },
   ],
 });

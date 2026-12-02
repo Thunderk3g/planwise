@@ -56,6 +56,15 @@ export function currentUserId() {
   return state.userId;
 }
 
+export function csrfToken() {
+  return state.csrf;
+}
+
+/** Tell the session watcher (and sign-in dialog) about a 401 seen outside request(). */
+export function reportSignedOut(error: ApiError) {
+  for (const listener of state.signInListeners) listener(error);
+}
+
 /** The sign-in dialog subscribes here; it opens when a request finds the session gone. */
 export function onSignInNeeded(listener: (error: ApiError) => void) {
   state.signInListeners.add(listener);
@@ -83,7 +92,7 @@ export function signInCancelled() {
   for (const waiter of waiters) waiter.reject(new ApiError("unauthenticated", "Not signed in.", 401, null));
 }
 
-async function toApiError(response: Response): Promise<ApiError> {
+export async function toApiError(response: Response): Promise<ApiError> {
   const requestId = response.headers.get("x-request-id");
   try {
     const body = (await response.json()) as {

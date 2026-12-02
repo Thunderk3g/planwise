@@ -49,10 +49,6 @@ def small_limit_app() -> FastAPI:
     async def echo_size(request: Request) -> dict[str, int]:
         return {"size": len(await request.body())}
 
-    @app.post("/api/v1/projects/{key}/uploads")
-    async def upload(key: str, request: Request) -> dict[str, int]:
-        return {"size": len(await request.body())}
-
     @app.get("/api/v1/_test/own-csp")
     def own_csp() -> PlainTextResponse:
         return PlainTextResponse("x", headers={"Content-Security-Policy": "sandbox"})
@@ -86,15 +82,26 @@ def test_streamed_body_over_limit_rejected(small_client: TestClient) -> None:
     assert response.json()["error"]["code"] == "payload_too_large"
 
 
-def test_upload_route_has_larger_limit(small_client: TestClient) -> None:
-    assert small_client.post("/api/v1/projects/MKT/uploads", content=b"x" * 900).json() == {
-        "size": 900
-    }
-    assert small_client.post("/api/v1/projects/MKT/uploads", content=b"x" * 1001).status_code == 413
+def test_upload_route_has_larger_limit() -> None:
+    """The middleware alone, around an app that echoes the body size on every path."""
+
+    async def echo(scope, receive, send) -> None:  # type: ignore[no-untyped-def]
+        size = 0
+        while True:
+            message = await receive()
+            size += len(message.get("body", b""))
+            if not message.get("more_body"):
+                break
+        body = str(size).encode()
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": body})
+
+    client = TestClient(BodyLimitMiddleware(echo, default_limit=100, upload_limit=1000))
+    assert client.post("/api/v1/projects/MKT/uploads", content=b"x" * 900).text == "900"
+    assert client.post("/api/v1/projects/MKT/uploads", content=b"x" * 1001).status_code == 413
     # The larger limit applies only to POST on the exact upload path.
-    assert (
-        small_client.post("/api/v1/projects/MKT/uploads/x", content=b"x" * 900).status_code == 413
-    )
+    assert client.post("/api/v1/projects/MKT/uploads/x", content=b"x" * 900).status_code == 413
+    assert client.put("/api/v1/projects/MKT/uploads", content=b"x" * 900).status_code == 413
 
 
 def test_route_may_set_its_own_csp(small_client: TestClient) -> None:
