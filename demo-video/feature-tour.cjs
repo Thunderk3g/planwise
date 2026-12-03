@@ -1,17 +1,31 @@
 /**
- * Records the TaskHub feature tour as a video, against the local demo stack.
+ * Records the Planwise feature tour as a video, against the local demo stack.
  * Run it with demo-video/record.sh (it needs the stack up and freshly seeded).
  *
  * The tour signs in as the demo admin, walks through every feature area and shows a
  * caption for each. It creates one project from the gallery; record.sh archives nothing,
  * so run scripts/demo-reset.sh --yes afterwards if you want the demo data untouched.
+ *
+ * Narration: when tts/durations.json exists (made by tts.cjs), every caption stays up for
+ * at least as long as its spoken line, and the time each caption appears is written to
+ * raw/marks.json so that narrate.cjs can lay the voice over the video.
  */
+const fs = require("fs");
 const { chromium } = require("@playwright/test");
 
 const BASE = process.env.BASE_URL || "https://localhost";
 const KEY = process.env.TOUR_KEY || "CPL";
 const SIZE = { width: 1440, height: 900 };
 const failures = [];
+// Seconds of quiet before and after a spoken line; narrate.cjs uses the same lead.
+const LEAD = 0.35;
+const TAIL = 0.45;
+let spokenFor = {};
+try {
+  spokenFor = JSON.parse(fs.readFileSync(__dirname + "/tts/durations.json", "utf8"));
+} catch {
+  // No narration: the tour keeps its own pace.
+}
 
 (async () => {
   const browser = await chromium.launch();
@@ -21,9 +35,22 @@ const failures = [];
     recordVideo: { dir: "/out/raw", size: SIZE },
   });
   const page = await context.newPage();
+  const startedAt = Date.now();
+  const marks = [];
+  let busyUntil = 0;
   page.setDefaultTimeout(12000);
   const mouse = { x: SIZE.width / 2, y: SIZE.height / 2 };
   const sleep = (ms) => page.waitForTimeout(ms);
+  /** Notes when a caption or card appeared, and how long its narration needs. */
+  const mark = (at) => {
+    marks.push({ at, t: Number(((Date.now() - startedAt) / 1000).toFixed(3)) });
+    busyUntil = Date.now() + (LEAD + (spokenFor[at] || 0) + TAIL) * 1000;
+  };
+  /** Waits until the line for the caption on screen has been spoken. */
+  const spoken = async () => {
+    const left = busyUntil - Date.now();
+    if (left > 0) await sleep(left);
+  };
   const settle = async (ms = 500) => {
     await page.waitForLoadState("networkidle", { timeout: 8000 }).catch(() => {});
     await sleep(ms);
@@ -102,6 +129,7 @@ const failures = [];
   }
 
   async function caption(title, sub = "", hold = 0) {
+    await spoken();
     await hud();
     await page.evaluate(([t, s]) => {
       window.__vidCaption = [t, s];
@@ -110,11 +138,13 @@ const failures = [];
       cap.querySelector("span").textContent = s;
       cap.classList.add("on");
     }, [title, sub]);
+    mark(title);
     console.log("scene:", title);
     if (hold) await sleep(hold);
   }
 
-  async function card(title, sub, ms) {
+  async function card(id, title, sub, ms) {
+    await spoken();
     await hud();
     await page.evaluate(([t, s]) => {
       const el = document.getElementById("vid-card");
@@ -124,7 +154,9 @@ const failures = [];
       document.getElementById("vid-cap").classList.remove("on");
       document.getElementById("vid-cursor").style.opacity = "0";
     }, [title, sub]);
+    mark(id);
     await sleep(ms);
+    await spoken();
   }
   async function hideCard() {
     await page.evaluate(() => {
@@ -185,6 +217,7 @@ const failures = [];
   }
   async function scene(name, fn) {
     try {
+      await spoken();
       await fn();
     } catch (error) {
       failures.push(`${name}: ${String(error).split("\n")[0].slice(0, 300)}`);
@@ -196,7 +229,7 @@ const failures = [];
   // --- Sign in -------------------------------------------------------------------------
   await page.goto(BASE + "/login");
   await settle(200);
-  await card("TaskHub", "Plan projects in phases, track time and see progress at a glance. A tour of the features.", 4200);
+  await card("intro", "Planwise", "Plan projects in phases, track time and see progress at a glance. A tour of the features.", 4200);
   await hideCard();
   await scene("sign in", async () => {
     await caption("Sign in", "Each person has an account and a role in every project");
@@ -306,6 +339,7 @@ const failures = [];
     await glide(900, 560, 700);
     await scroll(420, 1800);
     await sleep(1200);
+    await spoken();
     await click(page.getByRole("button", { name: "Days" }), 1800);
     await caption("Zoom", "Days, weeks or months");
     await click(page.getByRole("button", { name: "Months" }), 1800);
@@ -316,6 +350,7 @@ const failures = [];
     await settle();
     await caption("List", "Sort and filter every item, then export to CSV");
     await sleep(2400);
+    await spoken();
     await click(tab("Calendar"));
     await settle();
     await caption("Calendar", "Work by due date, with a warning when one person has too much due on a day");
@@ -411,15 +446,18 @@ const failures = [];
     await settle();
     await caption("Bugs", "Every bug in the project, with open and high-priority counts");
     await sleep(2400);
+    await spoken();
     await click(tab("Time"));
     await page.getByText("Hours by person").waitFor();
     await settle();
     await caption("Project time", "Planned against logged hours, by person and by phase");
     await sleep(2600);
+    await spoken();
     await click(tab("Documents"));
     await settle();
     await caption("Documents", "Every file attached to a task, in one searchable list");
     await sleep(2400);
+    await spoken();
     await click(tab("Pages"));
     await page.getByText("Last changed by").waitFor();
     await settle();
@@ -437,18 +475,22 @@ const failures = [];
     await scroll(420, 1500);
     await sleep(1500);
     await scroll(-420, 700);
+    await spoken();
     await click(settingsTab("Tabs"));
     await page.getByText("Choose which tabs").waitFor();
     await caption("Choose the tabs", "Switch Gantt, Bugs, Time, Documents or Pages on and off per project");
     await sleep(2400);
+    await spoken();
     await click(settingsTab("Custom fields"));
     await page.getByText("Extra details shown on every task").waitFor();
     await caption("Custom fields", "Add text, number, date or pick-list fields to every task");
     await sleep(2400);
+    await spoken();
     await click(settingsTab("Rules"));
     await page.getByText("A rule does one thing").waitFor();
     await caption("Rules", "Notify, assign or set a priority when a task is created or changes status");
     await sleep(2600);
+    await spoken();
     await click(settingsTab("Members"));
     await page.getByText("Add a team").first().waitFor();
     await caption("Members and teams", "Add one person, or a whole team in one step");
@@ -473,11 +515,13 @@ const failures = [];
     await page.keyboard.press("Escape");
   });
 
-  await card("TaskHub", "Phases and task lists · Gantt · Sub-tasks and dependencies · Timesheets and approvals · Pages · Rules · Teams", 4500);
+  await card("outro", "Planwise", "Phases and task lists · Gantt · Sub-tasks and dependencies · Timesheets and approvals · Pages · Rules · Teams", 4500);
 
   const video = page.video();
   await context.close();
-  console.log("video:", await video.path());
+  const file = await video.path();
+  fs.writeFileSync(require("path").join(require("path").dirname(file), "marks.json"), JSON.stringify(marks, null, 1) + "\n");
+  console.log("video:", file);
   await browser.close();
   console.log(failures.length ? "FAILED SCENES:\n" + failures.join("\n") : "ALL SCENES OK");
 })().catch((error) => {
