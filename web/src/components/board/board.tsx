@@ -322,11 +322,11 @@ function BoardColumn({
   return (
     <section
       aria-label={`${column.name} column`}
-      className={cn("flex shrink-0 flex-col gap-2 rounded-lg bg-muted/70 p-2", wide ? "w-72" : "w-full", isOver && "ring-2 ring-ring")}
+      className={cn("flex shrink-0 flex-col gap-2 rounded-md bg-muted p-2", wide ? "w-72" : "w-full", isOver && "ring-2 ring-ring")}
     >
-      <h2 className="flex items-center justify-between px-1 text-sm font-semibold">
+      <h2 className="flex items-center justify-between px-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         <span>{column.name}</span>
-        <span className="text-muted-foreground">{column.total}</span>
+        <span>{column.total}</span>
       </h2>
       <SortableContext id={column.id} items={ids} strategy={verticalListSortingStrategy}>
         <ul ref={setNodeRef} className="flex min-h-16 flex-col gap-2" data-testid={`column-${column.name}`}>
@@ -400,7 +400,7 @@ function SortableCard({
 
 function CardBody({ issue, moveMenu, dragging }: { issue: Issue; moveMenu?: React.ReactNode; dragging?: boolean }) {
   return (
-    <div className={cn("flex flex-col gap-2 rounded-md border bg-card p-3 text-sm hover:border-input", dragging && "rotate-1 shadow-lg")}>
+    <div className={cn("flex flex-col gap-2 rounded-[3px] bg-card p-3 text-sm shadow-[0_1px_1px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)] hover:bg-muted/60 dark:border", dragging && "rotate-1 shadow-lg")}>
       <Link
         href={`/i/${issue.key}`}
         className="font-medium leading-snug hover:underline"

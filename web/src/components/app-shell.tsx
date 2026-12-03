@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Bell } from "@/components/bell";
+import { ProjectAvatar } from "@/components/project/avatar";
 import { useMe, useSignOut } from "@/components/session";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
@@ -87,9 +88,9 @@ function NavLinks({ items, pathname, roomy = false }: { items: NavItem[]; pathna
             href={item.href}
             aria-current={active ? "page" : undefined}
             className={cn(
-              "flex items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
+              "flex items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-border/60 hover:text-foreground",
               roomy ? "py-3 text-base" : "py-1.5",
-              active && "bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground",
+              active && "bg-selected font-medium text-selected-foreground hover:bg-selected hover:text-selected-foreground",
             )}
           >
             <NavIcon href={item.href} />
@@ -123,11 +124,11 @@ function SideProjects({ pathname }: { pathname: string }) {
             aria-current={active ? "true" : undefined}
             title={project.name}
             className={cn(
-              "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-muted hover:text-foreground",
-              active && "bg-accent font-semibold text-accent-foreground hover:bg-accent hover:text-accent-foreground",
+              "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-border/60 hover:text-foreground",
+              active && "bg-selected font-medium text-selected-foreground hover:bg-selected hover:text-selected-foreground",
             )}
           >
-            <span aria-hidden className={cn("size-2 shrink-0 rounded-full", active ? "bg-primary" : "bg-input")} />
+            <ProjectAvatar projectKey={project.key} className="size-5 text-[10px]" />
             <span className="truncate">{project.name}</span>
           </Link>
         );
@@ -173,7 +174,7 @@ export function AppShell({
         Skip to content
       </a>
       {/* One navigation frame on every screen: places on the left, the work on the right. */}
-      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col overflow-y-auto border-r bg-card px-3 pb-4 md:flex print:hidden">
+      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col overflow-y-auto border-r bg-sidebar px-3 pb-4 md:flex print:hidden">
         <Link href="/" className="flex h-14 shrink-0 items-center px-2.5 text-lg font-bold tracking-tight">
           Planwise
         </Link>
@@ -257,7 +258,7 @@ function UserMenu() {
         aria-label={`Account: ${me.user.display_name}`}
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="rounded-full bg-accent text-xs font-semibold text-accent-foreground"
+        className="rounded-full bg-primary text-xs font-semibold text-primary-foreground hover:bg-primary/90"
       >
         {initials}
       </Button>

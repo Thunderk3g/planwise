@@ -6,6 +6,7 @@ import { useParams, usePathname } from "next/navigation";
 import { createContext, useContext, type ReactNode } from "react";
 
 import { ErrorState, Loading } from "@/components/page";
+import { ProjectAvatar } from "@/components/project/avatar";
 import { Progress } from "@/components/project/planning";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -88,8 +89,16 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
     <ProjectContext.Provider value={{ project, canWrite, isAdmin: project.role === "admin" }}>
       <div className="mb-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">{project.key}</span>
-          <h1 className="text-2xl font-bold tracking-tight">{project.name}</h1>
+          <ProjectAvatar projectKey={project.key} className="size-8 text-base" />
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">
+              <Link href="/projects" className="hover:underline">
+                Projects
+              </Link>{" "}
+              / <span className="font-mono">{project.key}</span>
+            </p>
+            <h1 className="text-xl font-semibold leading-tight tracking-tight">{project.name}</h1>
+          </div>
           {project.role === "viewer" ? <Badge>View only</Badge> : null}
           {project.is_strict ? <Badge tone="warn">Strict dates</Badge> : null}
           {project.task_count ? (
@@ -116,7 +125,7 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
                 aria-current={active ? "page" : undefined}
                 className={cn(
                   "-mb-px whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:border-input hover:text-foreground",
-                  active && "border-primary font-semibold text-foreground hover:border-primary",
+                  active && "border-primary font-medium text-primary hover:border-primary hover:text-primary",
                 )}
               >
                 {tab.label}

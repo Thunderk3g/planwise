@@ -170,7 +170,7 @@ function GeneralSettings() {
         </CardHeader>
         <CardContent className="flex flex-col items-start gap-2">
           <p className="text-sm text-muted-foreground">Every item in this project as a CSV file (opens in Excel; Nepali text included).</p>
-          <a className="inline-flex h-9 items-center rounded-md border border-input bg-card px-3.5 text-sm font-semibold hover:bg-accent" href={`/api/v1/projects/${project.key}/export.csv`} download>
+          <a className="inline-flex h-9 items-center rounded-md bg-muted px-3.5 text-sm font-medium hover:bg-border" href={`/api/v1/projects/${project.key}/export.csv`} download>
             Download CSV
           </a>
         </CardContent>

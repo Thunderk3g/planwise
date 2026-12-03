@@ -133,7 +133,7 @@ export function ReportFrame({
         <div className="ml-auto flex flex-wrap items-center gap-2">
           {ready && data.can_export ? (
             <a
-              className="inline-flex h-9 items-center rounded-md border border-input bg-card px-3.5 text-sm font-semibold hover:bg-accent"
+              className="inline-flex h-9 items-center rounded-md bg-muted px-3.5 text-sm font-medium hover:bg-border"
               href={`/api/v1${path}.csv${query}`}
               download
             >

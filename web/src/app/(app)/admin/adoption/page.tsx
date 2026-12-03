@@ -69,7 +69,7 @@ export default function AdoptionPage() {
       <Card>
         <CardHeader><CardTitle>Export everything</CardTitle></CardHeader>
         <CardContent>
-          <a className="inline-flex h-9 items-center rounded-md border border-input bg-card px-3.5 text-sm font-semibold hover:bg-accent" href="/api/v1/admin/export.csv" download>
+          <a className="inline-flex h-9 items-center rounded-md bg-muted px-3.5 text-sm font-medium hover:bg-border" href="/api/v1/admin/export.csv" download>
             Download all items (CSV)
           </a>
         </CardContent>

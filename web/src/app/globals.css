@@ -1,47 +1,53 @@
 @import "tailwindcss";
 
-/* Planwise theme: plain and quiet. Dark ink on light paper, with one accent colour for
-   actions, links, the current place and progress. Status colours (grey, blue, green, amber, red) keep one
-   meaning each everywhere and are never the only cue: every status also has words.
-   Fonts are self-hosted and from one family, so English, Nepali and Hindi text sit together
-   evenly in a task title: Noto Sans for Latin text, Noto Sans Mono for keys, and Noto Sans
+/* Planwise theme: the look people know from issue trackers. A white canvas, one blue for
+   actions, links and the current place, a pale grey for the menu and the board columns, and
+   small uppercase lozenges for status. Status colours (grey, blue, green, amber, red) keep
+   one meaning each everywhere and are never the only cue: every status also has words.
+   Fonts are self-hosted: Inter for Latin text, Noto Sans Mono for code, and Noto Sans
    Devanagari for devices without a Nepali or Hindi font (architecture.md 3.4). */
 :root {
-  --background: #f3f5f6;
-  --foreground: #13232b;
+  --background: #ffffff;
+  --foreground: #172b4d;
   --card: #ffffff;
-  --card-foreground: #13232b;
-  --primary: #0b6676;
+  --card-foreground: #172b4d;
+  --primary: #0c66e4;
   --primary-foreground: #ffffff;
-  --muted: #e9eef0;
-  --muted-foreground: #526268;
-  --accent: #e3eef0;
-  --accent-foreground: #0a4853;
-  --border: #dae1e4;
-  --input: #c3cdd1;
-  --ring: #0b6676;
-  --success: #16803c;
-  --danger: #c32a2a;
-  --radius: 0.5rem;
+  --muted: #f1f2f4;
+  --muted-foreground: #44546f;
+  --accent: #f1f2f4;
+  --accent-foreground: #172b4d;
+  --selected: #e9f2ff;
+  --selected-foreground: #0c66e4;
+  --sidebar: #f7f8f9;
+  --border: #dcdfe4;
+  --input: #8590a2;
+  --ring: #388bff;
+  --success: #1f845a;
+  --danger: #c9372c;
+  --radius: 0.25rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #0b1417;
-    --foreground: #e4ecee;
-    --card: #121d22;
-    --card-foreground: #e4ecee;
-    --primary: #5cc0cf;
-    --primary-foreground: #04252b;
-    --muted: #1b2a30;
-    --muted-foreground: #9bb0b6;
-    --accent: #1a3037;
-    --accent-foreground: #d5f0f4;
-    --border: #24363d;
-    --input: #34494f;
-    --ring: #5cc0cf;
-    --success: #53c57f;
-    --danger: #f17f7f;
+    --background: #1d2125;
+    --foreground: #c7d1db;
+    --card: #22272b;
+    --card-foreground: #c7d1db;
+    --primary: #579dff;
+    --primary-foreground: #1d2125;
+    --muted: #2c333a;
+    --muted-foreground: #9fadbc;
+    --accent: #2c333a;
+    --accent-foreground: #dee4ea;
+    --selected: #1c2b41;
+    --selected-foreground: #85b8ff;
+    --sidebar: #161a1d;
+    --border: #38414a;
+    --input: #738496;
+    --ring: #85b8ff;
+    --success: #4bce97;
+    --danger: #f87168;
   }
 }
 
@@ -56,6 +62,9 @@
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-selected: var(--selected);
+  --color-selected-foreground: var(--selected-foreground);
+  --color-sidebar: var(--sidebar);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -63,7 +72,7 @@
   --color-danger: var(--danger);
   --radius-lg: calc(var(--radius) + 2px);
   --radius-md: var(--radius);
-  --font-sans: "Noto Sans Variable", system-ui, -apple-system, "Segoe UI", Roboto,
+  --font-sans: "Inter Variable", system-ui, -apple-system, "Segoe UI", Roboto,
     "Noto Sans", "Noto Sans Devanagari Variable", "Nirmala UI", sans-serif;
   --font-mono: "Noto Sans Mono Variable", ui-monospace, "Cascadia Code", Consolas, monospace;
 }
@@ -111,19 +120,22 @@
 @media print {
   :root {
     --background: #ffffff;
-    --foreground: #13232b;
+    --foreground: #172b4d;
     --card: #ffffff;
-    --card-foreground: #13232b;
-    --primary: #0b6676;
+    --card-foreground: #172b4d;
+    --primary: #0c66e4;
     --primary-foreground: #ffffff;
-    --muted: #e9eef0;
-    --muted-foreground: #46555b;
-    --accent: #e3eef0;
-    --accent-foreground: #0a4853;
-    --border: #c9d2d6;
-    --input: #c3cdd1;
-    --success: #16803c;
-    --danger: #c32a2a;
+    --muted: #f1f2f4;
+    --muted-foreground: #44546f;
+    --accent: #f1f2f4;
+    --accent-foreground: #172b4d;
+    --selected: #e9f2ff;
+    --selected-foreground: #0c66e4;
+    --sidebar: #ffffff;
+    --border: #c9ced6;
+    --input: #8590a2;
+    --success: #1f845a;
+    --danger: #c9372c;
   }
   .report-sheet {
     print-color-adjust: exact;
