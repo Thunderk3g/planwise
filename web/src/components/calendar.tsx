@@ -65,6 +65,20 @@ export function Calendar({ project }: { project?: string }) {
   }
   const today = todayIso();
   const label = monthName.format(new Date(`${month}T00:00:00Z`));
+  // Too much for one person on one day: three or more open items, or more than 8 planned hours.
+  const overloaded = new Map<string, string[]>();
+  for (const [day, list] of byDay) {
+    const load = new Map<string, { name: string; count: number; hours: number }>();
+    for (const issue of list) {
+      if (!issue.assignee || issue.status.category === "done") continue;
+      const entry = load.get(issue.assignee.id) ?? { name: issue.assignee.display_name, count: 0, hours: 0 };
+      entry.count += 1;
+      entry.hours += issue.estimate_hours ?? 0;
+      load.set(issue.assignee.id, entry);
+    }
+    const names = [...load.values()].filter((entry) => entry.count >= 3 || entry.hours > 8).map((entry) => `${entry.name} (${entry.count} due${entry.hours ? `, ${entry.hours} h` : ""})`);
+    if (names.length) overloaded.set(day, names);
+  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -111,6 +125,11 @@ export function Calendar({ project }: { project?: string }) {
                 <div className={cn("mb-1 text-xs", day === today && "inline-block rounded-full bg-primary px-1.5 text-primary-foreground")}>
                   {Number(day.slice(8))}
                 </div>
+                {overloaded.has(day) ? (
+                  <div className="mb-1 truncate rounded bg-danger/10 px-1 text-xs font-medium text-danger" title={`Too much due on one day: ${overloaded.get(day)!.join("; ")}`}>
+                    ⚠ {overloaded.get(day)!.join("; ")}
+                  </div>
+                ) : null}
                 <ul className="flex flex-col gap-1">
                   {(expanded.has(day) ? list : list.slice(0, 4)).map((issue) => (
                     <CalendarItem key={issue.id} issue={issue} />
@@ -140,6 +159,7 @@ export function Calendar({ project }: { project?: string }) {
             .map(([day, list]) => (
               <li key={day}>
                 <h3 className={cn("mb-1 text-sm font-semibold", day < today && "text-danger")}>{formatDueDate(day)}</h3>
+                {overloaded.has(day) ? <p className="mb-1 text-xs font-medium text-danger">⚠ Too much due for {overloaded.get(day)!.join("; ")}</p> : null}
                 <ul className="flex flex-col gap-1">
                   {list.map((issue) => (
                     <CalendarItem key={issue.id} issue={issue} />

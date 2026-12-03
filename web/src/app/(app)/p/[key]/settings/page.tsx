@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 
 import { ErrorState, Loading } from "@/components/page";
 import { projectQueryKey, useProject } from "@/components/project/context";
+import { AddTeamCard, FieldsSettings, ModulesSettings, PlanSettings, RulesSettings } from "@/components/project/planning-settings";
 import { LabelsSettings, StatusesSettings } from "@/components/project/workflow-settings";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -26,6 +27,9 @@ export default function ProjectSettingsPage() {
     { id: "members", label: "Members", render: () => <MembersSettings /> },
     { id: "statuses", label: "Statuses", render: () => <StatusesSettings /> },
     { id: "labels", label: "Labels", render: () => <LabelsSettings /> },
+    { id: "tabs", label: "Tabs", render: () => <ModulesSettings /> },
+    { id: "fields", label: "Custom fields", render: () => <FieldsSettings /> },
+    { id: "rules", label: "Rules", render: () => <RulesSettings /> },
   ];
   const current = tabs.find((t) => t.id === params.get("tab")) ?? tabs[0];
 
@@ -34,7 +38,7 @@ export default function ProjectSettingsPage() {
   }
   return (
     <div className="flex flex-col gap-4 md:flex-row">
-      <nav aria-label="Settings" className="flex gap-1 md:w-48 md:flex-col">
+      <nav aria-label="Settings" className="flex flex-wrap gap-1 md:w-48 md:flex-col md:flex-nowrap">
         {tabs.map((tab) => (
           <Link
             key={tab.id}
@@ -138,6 +142,7 @@ function GeneralSettings() {
           </form>
         </CardContent>
       </Card>
+      <PlanSettings />
       <Card>
         <CardHeader>
           <CardTitle>Optional features</CardTitle>
@@ -316,6 +321,7 @@ function MembersSettings() {
           {setRole.error ? <Alert tone="danger">{errorText(setRole.error)}</Alert> : null}
         </CardContent>
       </Card>
+      <AddTeamCard roles={ROLE_OPTIONS} />
       <Card>
         <CardHeader>
           <CardTitle>Members</CardTitle>

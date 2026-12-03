@@ -5,9 +5,10 @@ import { useQuery } from "@tanstack/react-query";
 import { DueDate, IssueLink } from "@/components/issue/bits";
 import { ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
+import { Progress, dateRange, hours } from "@/components/project/planning";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiGet } from "@/lib/api";
-import type { Category, Issue } from "@/lib/types";
+import type { Category, Issue, Rollup, UserBrief } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Stats = {
@@ -17,6 +18,20 @@ type Stats = {
   open: number;
   created_last_7_days: number;
   closed_last_7_days: number;
+  rollup: Rollup;
+  phases: {
+    id: string;
+    name: string;
+    owner: UserBrief | null;
+    start_date: string | null;
+    end_date: string | null;
+    task_count: number;
+    done_count: number;
+    percent_complete: number;
+    estimate_hours: number;
+    logged_hours: number;
+  }[];
+  hours_by_person: { user: UserBrief | null; hours: number; billable_hours: number }[];
 };
 
 const BAR = { todo: "bg-slate-400", in_progress: "bg-blue-500", done: "bg-green-600" };
@@ -46,6 +61,28 @@ export default function DashboardPage() {
   const s = stats.data;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      <Card className="lg:col-span-2">
+        <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2 pt-6">
+          <div>
+            <div className="text-3xl font-bold tabular-nums">{s.rollup.percent_complete}%</div>
+            <div className="text-sm text-muted-foreground">of the project is complete</div>
+          </div>
+          <div className="min-w-40 flex-1">
+            <div className="h-3 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${s.rollup.percent_complete}% complete`}>
+              <div className="h-3 rounded-full bg-green-600" style={{ width: `${s.rollup.percent_complete}%` }} />
+            </div>
+            <div className="mt-1 text-sm text-muted-foreground">
+              {s.rollup.done_count} of {s.rollup.task_count} tasks done · {dateRange(project.start_date ?? s.rollup.start_date, project.end_date ?? s.rollup.end_date)}
+            </div>
+          </div>
+          <div className="text-sm">
+            <div>
+              <strong className="tabular-nums">{hours(s.rollup.logged_hours)}</strong> logged
+            </div>
+            <div className="text-muted-foreground">of {hours(s.rollup.estimate_hours)} planned</div>
+          </div>
+        </CardContent>
+      </Card>
       <div className="grid grid-cols-3 gap-3 lg:col-span-2">
         {[
           { label: "Open items", value: s.open },
@@ -74,6 +111,47 @@ export default function DashboardPage() {
           )}
         </CardContent>
       </Card>
+      {s.phases.length ? (
+        <Card className="lg:col-span-2">
+          <CardHeader><CardTitle>Phases</CardTitle></CardHeader>
+          <CardContent>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead className="text-muted-foreground">
+                  <tr>
+                    <th scope="col" className="py-1 font-medium">Phase</th>
+                    <th scope="col" className="py-1 font-medium">Owner</th>
+                    <th scope="col" className="py-1 font-medium">Dates</th>
+                    <th scope="col" className="py-1 text-right font-medium">Tasks</th>
+                    <th scope="col" className="py-1 text-right font-medium">Hours</th>
+                    <th scope="col" className="py-1 pl-4 font-medium">Progress</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {s.phases.map((phase) => (
+                    <tr key={phase.id} className="border-t">
+                      <td className="py-2 font-medium">{phase.name}</td>
+                      <td className="py-2">{phase.owner?.display_name ?? ""}</td>
+                      <td className="py-2 whitespace-nowrap text-muted-foreground">{dateRange(phase.start_date, phase.end_date)}</td>
+                      <td className="py-2 text-right tabular-nums">{phase.done_count}/{phase.task_count}</td>
+                      <td className="py-2 text-right tabular-nums">{hours(phase.logged_hours)} / {hours(phase.estimate_hours)}</td>
+                      <td className="py-2 pl-4"><Progress percent={phase.percent_complete} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </CardContent>
+        </Card>
+      ) : null}
+      {s.hours_by_person.length ? (
+        <Card className="lg:col-span-2">
+          <CardHeader><CardTitle>Hours logged by person</CardTitle></CardHeader>
+          <CardContent>
+            <Bars rows={s.hours_by_person.map((r) => ({ label: r.user?.display_name ?? "Someone", count: Math.round(r.hours * 10) / 10, color: "bg-primary" }))} />
+          </CardContent>
+        </Card>
+      ) : null}
       <Card className="lg:col-span-2">
         <CardHeader><CardTitle>Overdue</CardTitle></CardHeader>
         <CardContent>

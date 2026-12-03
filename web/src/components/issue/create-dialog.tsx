@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { DueDateInput, EpicSelect, LabelPicker, PersonSelect, PrioritySelect, TypeSelect } from "@/components/issue/fields";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { activePeople, useLabels, useMembers, useTemplates } from "@/components/project/data";
+import { outlineKey, useOutline } from "@/components/project/planning";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,10 @@ type Draft = {
   parent: string | null;
   labels: string[];
   points: string;
+  // Added later: a draft saved before these existed has none of them.
+  start?: string | null;
+  estimate?: string;
+  list?: string | null;
 };
 
 const EMPTY: Draft = {
@@ -133,6 +138,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
   const [moreOpen, setMoreOpen] = useState(false);
   const people = activePeople(members.data);
   const uploader = useUploader(project.key);
+  const outline = useOutline(project.key, moreOpen);
 
   const create = useMutation({
     mutationFn: () =>
@@ -147,11 +153,15 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
         parent_id: value.parent,
         label_ids: value.labels,
         story_points: value.points === "" ? null : Number(value.points),
+        start_date: value.start || null,
+        estimate_hours: value.estimate ? Number(value.estimate) : null,
+        task_list_id: value.type === "epic" ? null : value.list || null,
       }),
     onSuccess: (issue) => {
       draft.clear();
       void queryClient.invalidateQueries({ queryKey: ["issues"] });
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
+      void queryClient.invalidateQueries({ queryKey: outlineKey(project.key) });
       onClose();
       router.push(`/i/${issue.key}`);
     },
@@ -245,8 +255,32 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
           <Field label="Assignee" error={errors.assignee_id}>
             {(props) => <PersonSelect {...props} people={people} value={value.assignee} onChange={(assignee) => set({ assignee })} />}
           </Field>
+          <Field label="Start date" error={errors.start_date}>
+            {(props) => <Input {...props} type="date" value={value.start ?? ""} onChange={(e) => set({ start: e.target.value || null })} />}
+          </Field>
           <Field label="Due date" error={errors.due_date}>
             {(props) => <DueDateInput {...props} value={value.due} onChange={(due) => set({ due })} />}
+          </Field>
+          {value.type !== "epic" ? (
+            <Field label="Task list" error={errors.task_list_id}>
+              {(props) => (
+                <Select {...props} value={value.list ?? ""} onChange={(e) => set({ list: e.target.value || null })}>
+                  <option value="">No task list</option>
+                  {(outline.data?.task_lists ?? []).map((list) => {
+                    const phase = outline.data?.phases.find((item) => item.id === list.phase_id);
+                    return (
+                      <option key={list.id} value={list.id}>
+                        {phase ? `${phase.name} / ` : ""}
+                        {list.name}
+                      </option>
+                    );
+                  })}
+                </Select>
+              )}
+            </Field>
+          ) : null}
+          <Field label="Estimate (hours)" error={errors.estimate_hours}>
+            {(props) => <Input {...props} type="number" min={0} max={9999} step={0.5} value={value.estimate ?? ""} onChange={(e) => set({ estimate: e.target.value })} />}
           </Field>
           {value.type !== "epic" ? (
             <Field label="Epic" error={errors.parent_id}>

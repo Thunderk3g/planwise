@@ -52,7 +52,7 @@ TEMPLATES: dict[str, dict[str, Any]] = {
                     {
                         "name": "Budget and approvals",
                         "tasks": [
-                            T("Draft the launch budget", 5, 3, 6, after=["Write the launch brief"]),
+                            T("Draft the launch budget", 6, 3, 6, after=["Write the launch brief"]),
                             T(
                                 "Get sign-off from finance",
                                 8,
@@ -428,12 +428,15 @@ def build_project(
                     },
                 )
                 by_title[task["title"]] = issue
+                # Whole half hours each; the last sub-task takes what is left, so they add up.
                 share = (
-                    round(task["estimate"] / len(subtasks), 2)
+                    round(task["estimate"] / len(subtasks) * 2) / 2
                     if subtasks and task.get("estimate")
                     else None
                 )
-                for sub_title in subtasks:
+                for position, sub_title in enumerate(subtasks, start=1):
+                    last = share is not None and position == len(subtasks)
+                    hours = task["estimate"] - share * (len(subtasks) - 1) if last else share
                     by_title[sub_title] = insert_issue(
                         db,
                         locked,
@@ -445,7 +448,7 @@ def build_project(
                             "parent_task_id": issue.id,
                             "start_date": task_start,
                             "due_date": task_due,
-                            "estimate_hours": share,
+                            "estimate_hours": hours,
                         },
                     )
                 links.extend((before, task["title"]) for before in task.get("after", ()))

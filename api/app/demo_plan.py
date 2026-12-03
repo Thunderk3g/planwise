@@ -78,8 +78,8 @@ FLAGSHIP: dict[str, Any] = {
                     "tasks": [
                         T(
                             "Sketch the main screens",
-                            6,
-                            4,
+                            7,
+                            3,
                             18,
                             subtasks=["Home screen", "Policy summary screen", "Payment screen"],
                             after=["Agree the feature list"],
@@ -119,7 +119,7 @@ FLAGSHIP: dict[str, Any] = {
                             subtasks=["Sign-in with phone number", "Password reset", "Profile"],
                             after=["Set up the servers"],
                         ),
-                        T("Build the policy API", 6, 7, 30, after=["Build sign-in and accounts"]),
+                        T("Build the policy API", 7, 7, 30, after=["Build sign-in and accounts"]),
                         T("Connect the payment gateway", 10, 6, 24, priority=2),
                         T("Send SMS and email alerts", 14, 4, 12),
                     ],

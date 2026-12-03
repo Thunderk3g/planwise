@@ -1,0 +1,64 @@
+"use client";
+
+/** Shared pieces for the planning screens: the project outline, progress bars and hours. */
+import { useQuery } from "@tanstack/react-query";
+
+import { apiGet } from "@/lib/api";
+import { formatDueDate } from "@/lib/format";
+import type { CustomField, Outline } from "@/lib/types";
+import { cn } from "@/lib/utils";
+
+export function outlineKey(key: string) {
+  return ["project", key, "outline"] as const;
+}
+
+export function useOutline(key: string, enabled = true) {
+  return useQuery({
+    queryKey: outlineKey(key),
+    queryFn: () => apiGet<Outline>(`/projects/${key}/outline`),
+    enabled,
+  });
+}
+
+export function useFields(key: string, enabled = true) {
+  return useQuery({
+    queryKey: ["project", key, "fields"],
+    queryFn: () => apiGet<CustomField[]>(`/projects/${key}/fields`),
+    enabled,
+    staleTime: 60_000,
+  });
+}
+
+/** 12.5 -> "12.5 h", 8 -> "8 h" */
+export function hours(value: number | null | undefined): string {
+  if (value === null || value === undefined) return "–";
+  return `${Math.round(value * 100) / 100} h`;
+}
+
+export function dateRange(start: string | null, end: string | null): string {
+  if (!start && !end) return "No dates";
+  if (start && end) return `${formatDueDate(start, false)} – ${formatDueDate(end)}`;
+  return start ? `From ${formatDueDate(start)}` : `Until ${formatDueDate(end)}`;
+}
+
+export function Progress({
+  percent,
+  className,
+  label = true,
+}: {
+  percent: number;
+  className?: string;
+  label?: boolean;
+}) {
+  return (
+    <span className={cn("inline-flex items-center gap-2", className)}>
+      <span className="h-2 w-24 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${percent}% complete`}>
+        <span
+          className={cn("block h-2 rounded-full", percent >= 100 ? "bg-green-600" : "bg-primary")}
+          style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
+        />
+      </span>
+      {label ? <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">{percent}%</span> : null}
+    </span>
+  );
+}

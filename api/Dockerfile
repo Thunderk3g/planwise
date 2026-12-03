@@ -26,8 +26,12 @@ ENV PATH=/app/.venv/bin:$PATH
 CMD ["pytest"]
 
 FROM base AS runtime
+# A new attachments volume takes its owner from /data/attachments, so uploads work on a
+# fresh install.
 RUN groupadd --gid 10001 taskhub \
- && useradd --uid 10001 --gid taskhub --no-create-home --shell /usr/sbin/nologin taskhub
+ && useradd --uid 10001 --gid taskhub --no-create-home --shell /usr/sbin/nologin taskhub \
+ && mkdir -p /data/attachments \
+ && chown 10001:10001 /data/attachments
 COPY --from=build /app /app
 ENV PATH=/app/.venv/bin:$PATH
 ARG TASKHUB_VERSION=dev

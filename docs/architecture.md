@@ -59,6 +59,8 @@ No telemetry leaves the VM.
 * **Admin limits:** no protection of data from global Admins beyond the audit trail.
 * **Email:** delivered at least once, not exactly once.
 
+**Demo branch (`demo-zoho`):** the demo brief (`concepts_brief_zoho_features.md`) overrides three of the non-goals above on that branch only. It adds sub-tasks (one level), "waits for" links between tasks, time logs with a weekly timesheet and approval, per-project custom fields, simple rules that act when a task is created or changes status, and following a task. It also adds phases and task lists, project groups, owners and dates, a project gallery, a read-only Gantt chart, pages, teams and a home dashboard. The list of what was built and what was left out is in `docs/zoho-feature-list.md` and the brief.
+
 ## 3. Architecture
 
 ### 3.1 Runtime layout (Docker Compose on one VM)

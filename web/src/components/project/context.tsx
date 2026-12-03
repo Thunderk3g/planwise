@@ -9,7 +9,7 @@ import { ErrorState, Loading } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { apiGet } from "@/lib/api";
-import type { Project } from "@/lib/types";
+import type { ModuleKey, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type ProjectContextValue = {
@@ -37,13 +37,33 @@ export function projectQueryKey(key: string) {
 
 type Tab = { href: string; label: string; show?: (p: Project) => boolean };
 
+/** Tabs a project admin can switch off in Settings, with the name shown to people. */
+export const MODULE_LABEL: Record<ModuleKey, string> = {
+  dashboard: "Dashboard",
+  tasks: "Tasks",
+  list: "List",
+  gantt: "Gantt",
+  calendar: "Calendar",
+  bugs: "Bugs",
+  timesheet: "Time",
+  documents: "Documents",
+  pages: "Pages",
+};
+
 function tabs(key: string): Tab[] {
+  const on = (name: ModuleKey) => (p: Project) => p.modules?.[name] !== false;
   return [
+    { href: `/p/${key}/dashboard`, label: "Dashboard", show: on("dashboard") },
+    { href: `/p/${key}/tasks`, label: "Tasks", show: on("tasks") },
     { href: `/p/${key}`, label: "Board" },
-    { href: `/p/${key}/list`, label: "List" },
-    { href: `/p/${key}/calendar`, label: "Calendar" },
+    { href: `/p/${key}/list`, label: "List", show: on("list") },
+    { href: `/p/${key}/gantt`, label: "Gantt", show: on("gantt") },
+    { href: `/p/${key}/calendar`, label: "Calendar", show: on("calendar") },
+    { href: `/p/${key}/bugs`, label: "Bugs", show: on("bugs") },
     { href: `/p/${key}/sprints`, label: "Sprints", show: (p) => p.sprints_enabled },
-    { href: `/p/${key}/dashboard`, label: "Dashboard" },
+    { href: `/p/${key}/time`, label: "Time", show: on("timesheet") },
+    { href: `/p/${key}/documents`, label: "Documents", show: on("documents") },
+    { href: `/p/${key}/pages`, label: "Pages", show: on("pages") },
     { href: `/p/${key}/about`, label: "About" },
     { href: `/p/${key}/settings`, label: "Settings", show: (p) => p.role === "admin" },
   ];
@@ -70,6 +90,13 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
           <span className="font-mono text-sm text-muted-foreground">{project.key}</span>
           <h1 className="text-2xl font-bold tracking-tight">{project.name}</h1>
           {project.role === "viewer" ? <Badge>View only</Badge> : null}
+          {project.is_strict ? <Badge tone="warn">Strict dates</Badge> : null}
+          {project.task_count ? (
+            <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
+              <progress value={project.percent_complete ?? 0} max={100} className="h-2 w-28" aria-label="Complete" />
+              {project.percent_complete ?? 0}% complete
+            </span>
+          ) : null}
         </div>
         {project.is_archived ? (
           <Alert tone="warn">

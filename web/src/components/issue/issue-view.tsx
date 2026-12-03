@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 import { Attachments } from "@/components/issue/attachments";
 import { Comments } from "@/components/issue/comments";
 import { History } from "@/components/issue/history";
+import { DependenciesPanel, FollowButton, PlanningDetails, SubtasksPanel, TimePanel } from "@/components/issue/planning-panels";
 import { useUploader } from "@/components/issue/uploads";
 import { DueDate, IssueLink, LabelChip, Markdown, Person, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import {
@@ -88,8 +89,14 @@ export function IssueView({ issueKey }: { issueKey: string }) {
   const canWrite = (role === "member" || role === "admin") && !archived && !hidden;
   const isAdmin = role === "admin";
   const people = activePeople(members.data);
+  const reload = () => void queryClient.invalidateQueries({ queryKey: issueQueryKey(issueKey) });
   const tabs = [
     { id: "comments", label: "Comments", content: <Comments issue={issue} canWrite={canWrite} people={people} /> },
+    {
+      id: "time",
+      label: `Time${issue.logged_hours ? ` (${issue.logged_hours} h)` : ""}`,
+      content: <TimePanel issue={issue} canWrite={canWrite} isAdmin={isAdmin} onChanged={reload} />,
+    },
     { id: "history", label: "History", content: <History issueKey={issue.key} version={issue.updated_at} /> },
   ];
 
@@ -105,6 +112,21 @@ export function IssueView({ issueKey }: { issueKey: string }) {
             <IssueLink issueKey={issue.parent.key}>{issue.parent.key}</IssueLink>
           </>
         ) : null}
+        {issue.task_list ? (
+          <>
+            {" / "}
+            <Link href={`/p/${issue.project.key}/tasks`} className="hover:underline">
+              {issue.task_list.phase ? `${issue.task_list.phase.name} / ` : ""}
+              {issue.task_list.name}
+            </Link>
+          </>
+        ) : null}
+        {issue.parent_task ? (
+          <>
+            {" / "}
+            <IssueLink issueKey={issue.parent_task.key}>{`${issue.parent_task.key} ${issue.parent_task.title}`}</IssueLink>
+          </>
+        ) : null}
         {" / "}
         <span>{issue.key}</span>
       </nav>
@@ -117,9 +139,12 @@ export function IssueView({ issueKey }: { issueKey: string }) {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="flex min-w-0 flex-col gap-6">
           <TitleEditor issue={issue} canWrite={canWrite} onSaved={setIssue} />
+          {hidden ? null : <FollowButton issue={issue} canWrite={canWrite} onSaved={setIssue} />}
           <DescriptionEditor issue={issue} canWrite={canWrite} people={people} onSaved={setIssue} onUpload={uploader} />
           <Attachments issue={issue} canWrite={canWrite} isAdmin={isAdmin} />
           {issue.children ? <Children issue={issue} /> : null}
+          <SubtasksPanel issue={issue} canWrite={canWrite} onChanged={reload} />
+          <DependenciesPanel issue={issue} canWrite={canWrite} onSaved={setIssue} />
           <ActivityTabs tabs={tabs} />
         </div>
         <aside className="flex flex-col gap-4 rounded-lg border p-4 lg:self-start" aria-label="Details">
@@ -155,6 +180,7 @@ export function IssueView({ issueKey }: { issueKey: string }) {
               <span className="text-muted-foreground">None</span>
             )}
           </Detail>
+          <PlanningDetails issue={issue} canWrite={canWrite} patch={(changes) => patch.mutate(changes)} Detail={Detail} />
           <Detail label="Labels" group>
             {canWrite ? (
               <LabelPicker labels={labels.data ?? []} value={issue.labels.map((l) => l.id)} onChange={(ids) => patch.mutate({ label_ids: ids })} />

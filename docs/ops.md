@@ -112,4 +112,14 @@ docker compose up -d --wait
 docker compose exec api python -m app.cli seed-demo
 ```
 
-Creates demo people (password `demo password 1`), Marketing and Operations projects and sample items. It refuses to run when `TASKHUB_ENV=production`.
+Creates demo people (password `demo password 1`), project groups and teams, the Marketing and Operations projects, a flagship project part-way through its plan (`APP`, "Mobile app launch": phases, task lists, sub-tasks, links, time logs, bugs, pages, documents, custom fields and rules) and two projects built from the gallery (`WEB`, `EVT`). It refuses to run when `TASKHUB_ENV=production`. Running it again adds only what is missing.
+
+Every date in the demo is relative to the day it is seeded. To start again from an empty database on the day of a demo:
+
+```
+scripts/demo-reset.sh --yes
+```
+
+This removes the Postgres and attachments volumes of the local stack (the certificate and backups volumes are kept), rebuilds, migrates and seeds. On Windows it moves plain HTTP to port 8088 when port 80 is not set, because Windows usually keeps port 80 for itself. Sign in at https://localhost as `demo-admin@example.com`.
+
+`scripts/web-check.sh` type-checks and lints the web app inside the build image, so no local `node_modules` is needed.

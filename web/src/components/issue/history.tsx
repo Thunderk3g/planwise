@@ -20,13 +20,24 @@ const FIELD_LABEL: Record<string, string> = {
   parent: "the epic",
   sprint: "the sprint",
   story_points: "the story points",
+  start_date: "the start date",
+  estimate_hours: "the estimate (hours)",
+  task_list: "the task list",
+  parent_task: "the parent task",
+  repeat: "the repeat",
+  dependency: "a dependency",
 };
 
 function show(field: string | null, value: unknown): string {
   if (value === null || value === undefined || (Array.isArray(value) && value.length === 0)) return "none";
   if (field === "priority") return PRIORITY_LABEL[value as number] ?? String(value);
   if (field === "type") return TYPE_LABEL[value as IssueType] ?? String(value);
-  if (field === "due_date") return formatDueDate(value as string);
+  if (field === "due_date" || field === "start_date") return formatDueDate(value as string);
+  if (field === "repeat") {
+    const v = value as { unit?: string; interval?: number; repeats?: string };
+    if (v.repeats) return `repeat of ${v.repeats}`;
+    return `every ${v.interval === 1 ? "" : `${v.interval} `}${v.unit}${v.interval === 1 ? "" : "s"}`;
+  }
   if (Array.isArray(value)) return value.join(", ");
   if (typeof value === "object") {
     const v = value as { name?: string; key?: string; title?: string };
@@ -60,6 +71,9 @@ export function describe(event: HistoryEvent): string {
       const label = FIELD_LABEL[event.field ?? ""] ?? event.field ?? "a field";
       if (event.field === "description") return "updated the description";
       if (event.field === "title") return `renamed this from “${show("title", event.old)}” to “${show("title", event.new)}”`;
+      if (event.field === "dependency") {
+        return event.new ? `made this wait for ${show(null, event.new)}` : `removed the wait for ${show(null, event.old)}`;
+      }
       return `changed ${label} from ${show(event.field, event.old)} to ${show(event.field, event.new)}`;
     }
     default:

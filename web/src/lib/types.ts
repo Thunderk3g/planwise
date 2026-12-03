@@ -25,7 +25,31 @@ export type Project = {
   role: Role | null;
   created_at: string;
   open_issues?: number;
+  owner_id: string | null;
+  group_id: string | null;
+  start_date: string | null;
+  end_date: string | null;
+  is_strict: boolean;
+  modules: Record<ModuleKey, boolean>;
+  template_key: string | null;
+  owner?: UserBrief | null;
+  group?: { id: string; name: string } | null;
+  task_count?: number;
+  done_count?: number;
+  percent_complete?: number;
+  phase_count?: number;
 };
+
+export type ModuleKey =
+  | "tasks"
+  | "list"
+  | "gantt"
+  | "calendar"
+  | "timesheet"
+  | "bugs"
+  | "documents"
+  | "pages"
+  | "dashboard";
 
 export type Member = {
   user: { id: string; display_name: string; email: string; is_active: boolean; is_admin: boolean };
@@ -91,11 +115,31 @@ export type Issue = {
   labels: Label[];
   parent: { id: string; key: string; title: string } | null;
   sprint_id: string | null;
+  start_date: string | null;
+  estimate_hours: number | null;
+  logged_hours: number;
+  task_list: { id: string; name: string; phase: { id: string; name: string } | null } | null;
+  parent_task: { id: string; key: string; title: string } | null;
+  subtasks: { total: number; done: number };
+  percent_complete: number;
+  custom_fields: Record<string, string | number>;
+  recurrence: Recurrence | null;
   rank: string;
   created_at: string;
   updated_at: string;
   resolved_at: string | null;
   deleted_at: string | null;
+};
+
+export type Recurrence = { unit: "day" | "week" | "month"; interval: number; remaining: number | null };
+
+export type LinkedIssue = {
+  id: string;
+  key: string;
+  title: string;
+  status: StatusRef;
+  start_date: string | null;
+  due_date: string | null;
 };
 
 export type IssueDetail = Issue & {
@@ -106,7 +150,138 @@ export type IssueDetail = Issue & {
   deleted_by: UserBrief | null;
   children?: Issue[];
   role?: Role;
+  subtask_items: Issue[];
+  blocked_by: LinkedIssue[];
+  blocks: LinkedIssue[];
+  followers: UserBrief[];
+  is_following: boolean;
 };
+
+export type Rollup = {
+  task_count: number;
+  done_count: number;
+  percent_complete: number;
+  estimate_hours: number;
+  logged_hours: number;
+  start_date: string | null;
+  end_date: string | null;
+};
+
+export type Phase = {
+  id: string;
+  name: string;
+  owner: UserBrief | null;
+  start_date: string | null;
+  end_date: string | null;
+  position: number;
+  rollup: Rollup;
+};
+
+export type TaskList = { id: string; name: string; phase_id: string | null; position: number; rollup: Rollup };
+
+export type Outline = {
+  project: { key: string; start_date: string | null; end_date: string | null; rollup: Rollup };
+  phases: Phase[];
+  task_lists: TaskList[];
+  tasks: Issue[];
+  dependencies: { predecessor_id: string; successor_id: string }[];
+  truncated: boolean;
+};
+
+export type TimeLog = {
+  id: string;
+  issue_id: string;
+  user: UserBrief;
+  log_date: string;
+  hours: number;
+  is_billable: boolean;
+  note: string;
+  approval: "pending" | "approved" | "rejected";
+  decided_at: string | null;
+  created_at: string;
+  issue?: IssueBrief;
+};
+
+export type IssueBrief = {
+  id: string;
+  key: string;
+  title: string;
+  project: { key: string; name: string };
+  status: StatusRef;
+};
+
+export type Timesheet = {
+  week_start: string;
+  days: string[];
+  rows: {
+    issue: IssueBrief;
+    can_log: boolean;
+    cells: Record<string, { hours: number; approval: TimeLog["approval"] }>;
+    total: number;
+  }[];
+  day_totals: Record<string, number>;
+  total: number;
+};
+
+export type ProjectTemplate = {
+  key: string;
+  name: string;
+  summary: string;
+  days: number;
+  phases: { name: string; days: number; task_lists: string[]; task_count: number }[];
+};
+
+export type ProjectGroup = { id: string; name: string; project_count: number };
+export type Team = { id: string; name: string; description: string; members: UserBrief[] };
+
+export type WikiPage = {
+  id: string;
+  title: string;
+  created_by: UserBrief | null;
+  updated_by: UserBrief | null;
+  created_at: string;
+  updated_at: string;
+  body_md?: string;
+  body_html?: string;
+};
+
+export type CustomField = {
+  id: string;
+  name: string;
+  kind: "text" | "number" | "date" | "select";
+  options: string[];
+  position: number;
+};
+
+export type WorkflowRule = {
+  id: string;
+  name: string;
+  trigger: "created" | "status_changed";
+  to_status: { id: string; name: string } | null;
+  action: "notify_user" | "assign_user" | "set_priority";
+  action_user: UserBrief | null;
+  action_priority: number | null;
+  is_active: boolean;
+};
+
+export type HomeData = {
+  today: string;
+  counts: { open: number; overdue: number; due_this_week: number; projects: number; pending_approvals: number };
+  my_tasks: Issue[];
+  projects: Project[];
+  week: { start: string; days: { date: string; hours: number }[]; total: number };
+  upcoming_phases: { id: string; name: string; end_date: string; project: { key: string; name: string } }[];
+  recent: {
+    id: string;
+    kind: string;
+    field: string | null;
+    created_at: string;
+    actor: string | null;
+    issue: { key: string; title: string };
+  }[];
+};
+
+export type ProjectDocument = Attachment & { issue: { key: string; title: string } };
 
 export type IssuePage = { items: Issue[]; next_cursor: string | null };
 

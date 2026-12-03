@@ -15,14 +15,17 @@ import { cn } from "@/lib/utils";
 export type NavItem = { href: string; label: string; adminOnly?: boolean };
 
 export const NAV: NavItem[] = [
+  { href: "/", label: "Home" },
   { href: "/my-work", label: "My work" },
   { href: "/projects", label: "Projects" },
+  { href: "/timesheet", label: "Timesheet" },
   { href: "/calendar", label: "Calendar" },
   { href: "/search", label: "Search" },
   { href: "/admin", label: "Admin", adminOnly: true },
 ];
 
 function isActive(pathname: string, href: string) {
+  if (href === "/") return pathname === "/";
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
