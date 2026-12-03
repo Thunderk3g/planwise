@@ -36,7 +36,7 @@ from app.models import (
 )
 from app.services.common import audit, check_email, field_error, find_user_by_email, utcnow
 
-logger = logging.getLogger("taskhub.auth")
+logger = logging.getLogger("planwise.auth")
 
 INVITE_TTL = timedelta(hours=72)
 
@@ -141,7 +141,7 @@ def _locked_error(settings: Settings, retry_at_epoch: int | None) -> AppError:
         "account_locked",
         message=(
             f"Too many failed sign-ins for this account. Try again{when}, "
-            "or ask a TaskHub admin to clear the lock."
+            "or ask a Planwise admin to clear the lock."
         ),
         details={"retry_at_epoch": retry_at_epoch},
     )
@@ -166,9 +166,9 @@ def me(db: Session, settings: Settings, actor: Actor) -> dict[str, Any]:
             "display_name": user.display_name,
             "is_admin": user.is_admin,
         },
-        "csrf_token": csrf_token(settings.taskhub_secret_key.get_secret_value(), actor.session_id),
-        "build": settings.taskhub_version,
-        "time_zone": settings.taskhub_tz,
+        "csrf_token": csrf_token(settings.planwise_secret_key.get_secret_value(), actor.session_id),
+        "build": settings.planwise_version,
+        "time_zone": settings.planwise_tz,
         "smtp_configured": settings.smtp_configured,
         "session": session_deadlines(actor),
     }

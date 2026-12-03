@@ -1,10 +1,10 @@
-# TaskHub
+# Planwise
 * **Author:** Diwakar Adhikari
 * **Date:** 2026-12-01
 
 ## Overview
 
-TaskHub is a self-hosted Jira replacement for 20–30 technical and non-technical users. Teams start fresh, with no Jira import. It runs as one Docker Compose stack (Caddy, Next.js, FastAPI, RQ worker, Postgres 16, Redis, backup) on one 2 vCPU / 4 GB VM. One backend policy layer makes every permission decision. Search covers English, Nepali in Devanagari, and Nepali typed in Latin letters. Encrypted nightly database dumps and weekly attachment archives go to a separate private GitHub repo as release assets. The owner's success test is whether each team's use cases are solved, measured from TaskHub's own data.
+Planwise is a self-hosted Jira replacement for 20–30 technical and non-technical users. Teams start fresh, with no Jira import. It runs as one Docker Compose stack (Caddy, Next.js, FastAPI, RQ worker, Postgres 16, Redis, backup) on one 2 vCPU / 4 GB VM. One backend policy layer makes every permission decision. Search covers English, Nepali in Devanagari, and Nepali typed in Latin letters. Encrypted nightly database dumps and weekly attachment archives go to a separate private GitHub repo as release assets. The owner's success test is whether each team's use cases are solved, measured from Planwise's own data.
 
 Seven reviewers each read `docs/architecture.md` (round 3) and `docs/requirements.md` from a different angle. There is no code yet. The owner's fixed constraints were taken as given: the stack, Compose on one 2 vCPU / 4 GB VM, no runtime SaaS except GitHub, no microservices, GraphQL or Kubernetes, and the 8-phase plan. Every recommendation below stays within them.
 
@@ -161,9 +161,9 @@ Findings that several lenses raised are merged into one entry. When lenses gave 
     * **One transaction per run.**
     * **No `alembic downgrade` in production.**
     * **Rollback** means `upgrade.sh <previous>` with `migrate` skipped. A release that breaks the additive rule is marked "rollback = restore".
-  * `release.yml` attaches a deploy bundle to each release: the compose file with digests filled in, the Caddyfile and the scripts. A `TASKHUB_VERSION` value in `.env` chooses the images.
+  * `release.yml` attaches a deploy bundle to each release: the compose file with digests filled in, the Caddyfile and the scripts. A `PLANWISE_VERSION` value in `.env` chooses the images.
   * Keep the images of the last two versions and the last three safety dumps on the VM.
-  * `/auth/me` returns a build ID. When it changes, the UI shows "TaskHub was updated. Reload; your unsaved text is kept."
+  * `/auth/me` returns a build ID. When it changes, the UI shows "Planwise was updated. Reload; your unsaved text is kept."
   * Add `scripts/preflight.sh` to check the minimum Docker and Compose versions.
 
 ### Major
@@ -173,7 +173,7 @@ Findings that several lenses raised are merged into one entry. When lenses gave 
 * **Affects:** A23, Q10, Q6, section 5, ERD `users.last_login_at`, `sessions`
 * **Problem:**
   * Q10 asks whether each team's use cases are solved, but nothing records what those use cases are.
-  * Once Jira is switched off, people have to use TaskHub. Weekly active users and issues created then measure that obligation, not whether TaskHub fits.
+  * Once Jira is switched off, people have to use Planwise. Weekly active users and issues created then measure that obligation, not whether Planwise fits.
   * "Team" is not in the data model, and a user can belong to several projects.
   * `last_login_at` keeps only the latest login, and sessions will be cleaned up, so past weeks can't be rebuilt.
   * Missing-feature requests have nowhere to be recorded, so they will arrive outside the app.
@@ -183,7 +183,7 @@ Findings that several lenses raised are merged into one entry. When lenses gave 
 * **Recommendation:**
   * Define team = project.
   * Before Phase 2 fixes the issue model, record for each team the 3–5 things it does in Jira today and the Jira features each depends on. Map each to an MVP feature or to an explicit "no" in section 5.
-  * At install, seed a "TaskHub feedback" project with two templates, "Our use case" and "Something's missing", and one label per team. Before rollout, team leads file their use cases there; they later close each one as "Works in TaskHub". Add a "Something missing?" link to the user menu.
+  * At install, seed a "Planwise feedback" project with two templates, "Our use case" and "Something's missing", and one label per team. Before rollout, team leads file their use cases there; they later close each one as "Works in Planwise". Add a "Something missing?" link to the user menu.
   * In Phase 1, add `user_activity_days(user_id, day)`. Insert a row with `ON CONFLICT DO NOTHING` on each user's first non-background request of the day.
   * Before Jira is switched off, take baseline counts from it: issues created and resolved per project per week over 3 months. This is a count, not an import.
   * The owner sets numeric targets and review dates, for example 30, 60 and 90 days after each team's cutover.
@@ -241,7 +241,7 @@ Findings that several lenses raised are merged into one entry. When lenses gave 
   * The README plan leaves out Linux and Firefox, which can keep its own certificate store. iOS needs a second trust step.
   * Caddy's root key lives in its data volume, which is not backed up. A restore onto a new VM creates a new root.
   * Browsers that already received the one-year HSTS header then offer no way to proceed. Every user is locked out until each device trusts the new root.
-  * If `TASKHUB_DOMAIN` is a bare IP, links and the certificate break when the IP changes.
+  * If `PLANWISE_DOMAIN` is a bare IP, links and the certificate break when the IP changes.
 * **Recommendation:**
   * Add Caddy's `/data/caddy/pki`, encrypted, to the backup set. `restore.sh` restores it before Caddy starts and checks the root fingerprint.
   * Serve the root certificate and a one-page device guide at a fixed plain-HTTP path such as `http://<host>/trust`. This is the only exception to the :80 redirect. The guide covers Windows, macOS, iOS (both steps), Android, Linux and Firefox, and shows the fingerprint.
@@ -401,11 +401,11 @@ Findings that several lenses raised are merged into one entry. When lenses gave 
   * An admin who creates a reset link can sign in as that user, and nothing shows that this happened.
 * **Recommendation:**
   * The Phase 0 init SQL creates three roles:
-    * `taskhub_owner` owns the schema and is used only by `migrate`;
-    * `taskhub_app` reads and writes data only, with just `INSERT` and `SELECT` on `issue_events` and `audit_events` (no `UPDATE`, `DELETE` or `TRUNCATE`);
+    * `planwise_owner` owns the schema and is used only by `migrate`;
+    * `planwise_app` reads and writes data only, with just `INSERT` and `SELECT` on `issue_events` and `audit_events` (no `UPDATE`, `DELETE` or `TRUNCATE`);
     * a backup role with `pg_read_all_data`.
   * Add `ALTER DEFAULT PRIVILEGES` and a statement-level `BEFORE TRUNCATE` trigger.
-  * Ship the same SQL in the backup image, and restore with `--no-owner --role=taskhub_owner`.
+  * Ship the same SQL in the backup image, and restore with `--no-owner --role=planwise_owner`.
   * Add an append-only `audit_events` table (actor, action, target, IP, details, created_at), written in the same transaction as each admin action.
   * When a reset link is used, notify the user and revoke all their sessions.
 
@@ -524,11 +524,11 @@ Findings that several lenses raised are merged into one entry. When lenses gave 
   * It is not stated whether the API's `message` field is meant to be shown to users.
 * **Recommendation:**
   * In Phase 1, write one error catalogue (code, HTTP status, plain-English text, next action). The API and the UI both use it.
-  * Not found and no access share one text, so it doesn't reveal whether the issue exists: "We can't show MKT-42. It may not exist, or you may not be a member of this project. Ask the person who shared the link, or a TaskHub admin, to add you."
+  * Not found and no access share one text, so it doesn't reveal whether the issue exists: "We can't show MKT-42. It may not exist, or you may not be a member of this project. Ask the person who shared the link, or a Planwise admin, to add you."
   * Members see a hidden issue as "Deleted by <name> on <date>". Project admins get a Restore button and a "Deleted issues" list.
   * Viewers see a "View only" badge, with write controls hidden. Archived projects show a read-only banner.
   * Upload rejections name the 25 MB limit and the allowed types.
-  * A Caddy `handle_errors` page for 502 and 503 says "TaskHub is restarting. Try again in a minute."
+  * A Caddy `handle_errors` page for 502 and 503 says "Planwise is restarting. Try again in a minute."
   * The Playwright permission-denial test checks the text shown, not just the status code.
 
 #### M18. Login rate limits can lock out the whole company
@@ -644,7 +644,7 @@ Findings that several lenses raised are merged into one entry. When lenses gave 
     * the non-member tests for comments and attachments can't exist in Phase 1;
     * `issues.sprint_id` points to a Phase 6 table;
     * the backup container and `restore.sh` belong to no phase, yet Phase 0's `migrate` already needs `pg_dump`.
-  * Teams first use TaskHub after Phase 7, when nothing is left to adjust.
+  * Teams first use Planwise after Phase 7, when nothing is left to adjust.
   * The point after which migrations can no longer be edited is not set.
 * **Recommendation:**
   * Add a table with one row per phase: tables and migrations, API routes, screens, new permission-matrix rows, and Playwright flows.
@@ -743,7 +743,7 @@ Findings that several lenses raised are merged into one entry. When lenses gave 
   * Lenses: implementation-readiness, codebase-details. Affects: A18, 2.2, A17.
   * 2.2 relies on Next.js 16's `proxy.ts`; Next.js 15 calls it `middleware.ts`. Name Next.js 16.x and the Node major version.
   * Redis 7.4 and later are licensed under RSAL/SSPL, and 8.x adds AGPLv3. The owner should confirm which counts as "fully free".
-  * Slim images may lack time-zone data. Add `tzdata`, and use `TASKHUB_TZ` for the digest, due-soon, overdue and "today".
+  * Slim images may lack time-zone data. Add `tzdata`, and use `PLANWISE_TZ` for the digest, due-soon, overdue and "today".
 * **N8. Two nonce CSP details are missing.**
   * Lenses: codebase-details. Affects: 2.2, 2.8.
   * The nonce must be set on the forwarded request headers as well as on the response. A nonce CSP also makes every page render dynamically. State both.
@@ -777,7 +777,7 @@ Each row is a trade-off that the design treats as unavoidable, and a way to remo
 | 5 | No stemming, to protect Nepali, versus matching English word forms | Partial: trigrams | Separation in space: a `simple || english` vector, ranked by one query | M14 |
 | 6 | The VM must write off-site versus a compromised VM must not be able to destroy off-site copies | Not addressed | Intermediary: an inbox repo plus a vault repo copied by Actions | M3 |
 | 7 | Private key kept off the VM versus backups that can be recovered | Compromise: one key, two holders, never tested | Segmentation: one recipient per holder plus an offline key; quarterly drill | M3 |
-| 8 | Success measured from TaskHub's own data versus "use case solved" being a judgement | Compromise: usage proxies | Self-service: use cases filed as issues and closed by team leads | M1 |
+| 8 | Success measured from Planwise's own data versus "use case solved" being a judgement | Compromise: usage proxies | Self-service: use cases filed as issues and closed by team leads | M1 |
 | 9 | History nobody can change versus removing a password pasted by mistake | Not addressed | Segmentation: history records facts, not content | M20 |
 | 10 | Simple UI versus Jira's feature set | Partial: per-project switches | Separation by condition: the template decides which fields show; the rest sit under "More details" | M21 |
 | 11 | Recipients chosen at write time versus permissions that change later | Partial | Separation in time: create at write, check permission at read and send | M19 |
@@ -785,19 +785,19 @@ Each row is a trade-off that the design treats as unavoidable, and a way to remo
 
 ### Ideal Final Result
 
-Each team's agreed use cases work in TaskHub on one 2 vCPU / 4 GB VM. The system, not the users or the admin, carries the cost of every safety rule:
+Each team's agreed use cases work in Planwise on one 2 vCPU / 4 GB VM. The system, not the users or the admin, carries the cost of every safety rule:
 
 * a timeout never costs typed text;
 * files stay download-only and still show on the page;
 * a word is found within its script however it was spelled;
 * backups prove they can be restored;
-* teams record TaskHub's success by closing their own use-case issues inside it.
+* teams record Planwise's success by closing their own use-case issues inside it.
 
 ## Goals vs. Non-Goals
 
 **Goals**
 
-* **Success.** Each team's 3–5 listed use cases work in TaskHub. This is checked from TaskHub's own data at owner-set review dates (for example 30, 60 and 90 days after cutover) against owner-set targets. Recording starts in Phase 1.
+* **Success.** Each team's 3–5 listed use cases work in Planwise. This is checked from Planwise's own data at owner-set review dates (for example 30, 60 and 90 days after cutover) against owner-set targets. Recording starts in Phase 1.
 * **Non-technical users.** Without training, a non-technical user can:
   * sign in;
   * create an issue from a template;
@@ -908,7 +908,7 @@ The owner can override any of these.
 * **D11.** Search runs as one SQL query with a single ranking expression and NFC normalisation, and matches within the same script by default. (M14)
 * **D12.** Images display through plain `<img>` tags on the attachment endpoint, provided the Phase 3 browser test passes. Uploads are staged before the issue exists. (M15)
 * **D13.** Markdown is the stored source and is rendered on read. History records facts, not content. (M20)
-* **D14.** Team = project. A "TaskHub feedback" project is seeded at install, and `user_activity_days` starts in Phase 1. (M1)
+* **D14.** Team = project. A "Planwise feedback" project is seeded at install, and `user_activity_days` starts in Phase 1. (M1)
 
 ### Decisions the owner must make
 

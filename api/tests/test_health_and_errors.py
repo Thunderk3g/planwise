@@ -105,5 +105,5 @@ def test_docs_hidden_outside_development(app: FastAPI, authed) -> None:
 
 
 def test_docs_available_in_development() -> None:
-    with TestClient(create_app(make_settings(taskhub_env="development"))) as client:
+    with TestClient(create_app(make_settings(planwise_env="development"))) as client:
         assert client.get("/api/v1/openapi.json").status_code == 200

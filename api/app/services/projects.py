@@ -148,7 +148,7 @@ def _owner(db: Session, user_id: uuid.UUID | None) -> uuid.UUID | None:
         return None
     user = db.get(User, user_id)
     if user is None or not user.is_active:
-        raise field_error("owner_id", "Choose an active TaskHub user.")
+        raise field_error("owner_id", "Choose an active Planwise user.")
     return user.id
 
 
@@ -368,7 +368,7 @@ def set_member(ctx: Ctx, user_id: uuid.UUID, role: str) -> dict[str, Any]:
     assert project is not None
     user = ctx.db.get(User, user_id)
     if user is None or not user.is_active:
-        raise field_error("user_id", "Choose an active TaskHub user.")
+        raise field_error("user_id", "Choose an active Planwise user.")
     previous = ctx.db.scalar(
         select(ProjectMember.role).where(
             ProjectMember.project_id == project.id, ProjectMember.user_id == user_id

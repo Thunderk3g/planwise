@@ -42,7 +42,7 @@ from app.models import (
     WorkflowRule,
 )
 
-logger = logging.getLogger("taskhub.authz")
+logger = logging.getLogger("planwise.authz")
 
 
 def get_db(request: Request) -> Iterator[Session]:
@@ -235,5 +235,5 @@ def require(name: str) -> Any:
         return authorize(db, getattr(request.state, "actor", None), action, request)
 
     dependency.__name__ = "require_" + name.replace(".", "_")
-    dependency.taskhub_action = action  # type: ignore[attr-defined]  # read by the route walk
+    dependency.planwise_action = action  # type: ignore[attr-defined]  # read by the route walk
     return Depends(dependency, scope="function")

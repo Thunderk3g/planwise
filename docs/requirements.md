@@ -1,10 +1,10 @@
-# TaskHub: original requirements
+# Planwise: original requirements
 
 Recorded verbatim from the project owner's brief on 2026-12-01. Answers to clarifying questions and resulting design decisions are in `docs/architecture.md` (sections 4 and 6).
 
 ---
 
-Build "TaskHub", a self-hosted, simplified Jira-like work tracker for 20–30 users (mix of technical and non-technical people). Fully free and self-contained: no third-party SaaS, no SSO providers, no CDNs, no telemetry. Optimise for simplicity and maintainability over feature count.
+Build "Planwise", a self-hosted, simplified Jira-like work tracker for 20–30 users (mix of technical and non-technical people). Fully free and self-contained: no third-party SaaS, no SSO providers, no CDNs, no telemetry. Optimise for simplicity and maintainability over feature count.
 
 ## Stack
 - Frontend: Next.js (App Router, TypeScript), Tailwind, shadcn/ui, TanStack Query, dnd-kit for drag-and-drop. Self-host all fonts/assets.

@@ -6,7 +6,7 @@
  * - a warning 2 minutes before the idle limit, with "Stay signed in";
  * - a warning 10 minutes before the 8-hour limit (cannot be extended);
  * - a sign-in dialog when the session ends, after which a failed write is sent again;
- * - a "TaskHub was updated" banner when the server's build changes.
+ * - a "Planwise was updated" banner when the server's build changes.
  */
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
@@ -103,7 +103,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           </Alert>
         ) : (
           <p className="text-muted-foreground" role="status">
-            Loading TaskHub…
+            Loading Planwise…
           </p>
         )}
       </main>
@@ -114,7 +114,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     <SessionContext.Provider value={{ me, signOut }}>
       {updated ? (
         <div className="flex flex-wrap items-center justify-center gap-3 bg-primary px-4 py-2 text-sm text-primary-foreground">
-          TaskHub was updated. Reload to get the new version; your unsaved text is kept.
+          Planwise was updated. Reload to get the new version; your unsaved text is kept.
           <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>
             Reload
           </Button>
@@ -182,7 +182,7 @@ function SessionWatch({ me }: { me: Me }) {
       if (signIn) return;
       const now = Date.now();
       if (now >= absoluteDeadline) {
-        setSignIn({ message: "For security, TaskHub signs you out after 8 hours. Sign in again; your unsaved text is kept." });
+        setSignIn({ message: "For security, Planwise signs you out after 8 hours. Sign in again; your unsaved text is kept." });
         return;
       }
       if (now >= idleDeadline) {
@@ -214,7 +214,7 @@ function SessionWatch({ me }: { me: Me }) {
         open={idleWarning && !signIn}
         onClose={() => setIdleWarning(false)}
         title="Are you still there?"
-        description={`To keep your work safe, TaskHub will sign you out at ${formatTime(new Date(idleDeadline).toISOString())} unless you continue.`}
+        description={`To keep your work safe, Planwise will sign you out at ${formatTime(new Date(idleDeadline).toISOString())} unless you continue.`}
       >
         <div className="flex justify-end">
           <Button

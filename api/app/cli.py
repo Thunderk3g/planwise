@@ -2,13 +2,13 @@
 
 docker compose exec api python -m app.cli invite-admin you@example.com
     Prints a one-time link (valid 72 hours) to create the first admin account.
-    Also creates the "TaskHub feedback" project (architecture.md 1) if it is missing.
+    Also creates the "Planwise feedback" project (architecture.md 1) if it is missing.
 
 docker compose exec api python -m app.cli create-user EMAIL NAME [--admin]
-    Creates an account directly; the password is read from TASKHUB_NEW_PASSWORD.
+    Creates an account directly; the password is read from PLANWISE_NEW_PASSWORD.
 
 docker compose exec api python -m app.cli seed-demo
-    Development only: demo people, projects and items (password from TASKHUB_NEW_PASSWORD,
+    Development only: demo people, projects and items (password from PLANWISE_NEW_PASSWORD,
     default "demo password 1"). seed-e2e prepares the end-to-end test accounts and
     seed-load the accounts for scripts/load-test.sh.
 """
@@ -39,9 +39,9 @@ def ensure_feedback_project(db: Database) -> None:
                 session,
                 None,
                 FEEDBACK_KEY,
-                "TaskHub feedback",
+                "Planwise feedback",
                 "Team leads file their use cases here before rollout and close each one when it "
-                "works in TaskHub. Use 'Something's missing' for anything TaskHub can't do yet.",
+                "works in Planwise. Use 'Something's missing' for anything Planwise can't do yet.",
             )
 
 
@@ -144,31 +144,31 @@ def main(argv: list[str] | None = None) -> int:
             link = invite_admin(settings, db, args.email)
             print(f"Open this link within 72 hours to create the admin account:\n\n  {link}\n")
         elif args.command == "create-user":
-            password = os.environ.get("TASKHUB_NEW_PASSWORD", "")
+            password = os.environ.get("PLANWISE_NEW_PASSWORD", "")
             if not password:
-                print("Set TASKHUB_NEW_PASSWORD to the new account's password.", file=sys.stderr)
+                print("Set PLANWISE_NEW_PASSWORD to the new account's password.", file=sys.stderr)
                 return 2
             create_user(db, args.email, args.name, password, admin=args.admin)
             print(f"Created {args.email}")
         elif args.command == "seed-e2e":
-            if settings.taskhub_env == "production":
-                print("seed-e2e only runs with TASKHUB_ENV=development.", file=sys.stderr)
+            if settings.planwise_env == "production":
+                print("seed-e2e only runs with PLANWISE_ENV=development.", file=sys.stderr)
                 return 2
             seed_e2e(db)
             print("End-to-end test people and the E2E project are ready.")
         elif args.command == "seed-load":
-            if settings.taskhub_env == "production":
-                print("seed-load only runs with TASKHUB_ENV=development.", file=sys.stderr)
+            if settings.planwise_env == "production":
+                print("seed-load only runs with PLANWISE_ENV=development.", file=sys.stderr)
                 return 2
             seed_load(db, args.people)
             print(f"{args.people} load test people are ready.")
         elif args.command == "seed-demo":
-            if settings.taskhub_env == "production":
-                print("seed-demo only runs with TASKHUB_ENV=development.", file=sys.stderr)
+            if settings.planwise_env == "production":
+                print("seed-demo only runs with PLANWISE_ENV=development.", file=sys.stderr)
                 return 2
             from app.demo import seed_demo
 
-            password = os.environ.get("TASKHUB_NEW_PASSWORD", "demo password 1")
+            password = os.environ.get("PLANWISE_NEW_PASSWORD", "demo password 1")
             print(seed_demo(settings, db, password))
     finally:
         db.dispose()

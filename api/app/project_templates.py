@@ -289,7 +289,7 @@ TEMPLATES: dict[str, dict[str, Any]] = {
                             T("Send the offer letter and contract", 0, 1, 1, priority=2),
                             T("Order the laptop", 0, 3, 1),
                             T(
-                                "Create email and TaskHub accounts",
+                                "Create email and Planwise accounts",
                                 3,
                                 1,
                                 1,

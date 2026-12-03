@@ -38,7 +38,7 @@ function NotificationSettings() {
       <CardHeader>
         <CardTitle>Notifications</CardTitle>
         <p className="text-sm text-muted-foreground">
-          You always see notifications under the bell in TaskHub. Choose whether TaskHub also emails you.
+          You always see notifications under the bell in Planwise. Choose whether Planwise also emails you.
           {me.smtp_configured ? "" : " (Email isn't set up on this server yet, so this applies once it is.)"}
         </p>
       </CardHeader>

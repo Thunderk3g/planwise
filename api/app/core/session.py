@@ -32,9 +32,9 @@ from app.core.security import csrf_matches, hash_token
 from app.db import Database
 from app.models import User, UserActivityDay, UserSession
 
-logger = logging.getLogger("taskhub.auth")
+logger = logging.getLogger("planwise.auth")
 
-COOKIE_NAME = "__Host-taskhub_session"
+COOKIE_NAME = "__Host-planwise_session"
 IDLE_TIMEOUT = timedelta(minutes=30)
 ABSOLUTE_TIMEOUT = timedelta(hours=8)
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -99,9 +99,9 @@ class SessionMiddleware:
         self.settings = settings
         self.db = db
         self.limiter = limiter
-        self.secret = settings.taskhub_secret_key.get_secret_value()
-        self.allow_docs = settings.taskhub_env == "development"
-        self.allow_http_origin = settings.taskhub_env in ("development", "test")
+        self.secret = settings.planwise_secret_key.get_secret_value()
+        self.allow_docs = settings.planwise_env == "development"
+        self.allow_http_origin = settings.planwise_env in ("development", "test")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not scope.get("path", "").startswith(API_PREFIX):

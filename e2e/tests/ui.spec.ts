@@ -20,7 +20,7 @@ test("the sign-in page loads, shows a working system status, and stays on this s
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.getByTestId("system-status")).toHaveText("Everything is working.");
 
-  // No CDNs, fonts, analytics or link previews: every request goes to TaskHub itself.
+  // No CDNs, fonts, analytics or link previews: every request goes to Planwise itself.
   expect(outside).toEqual([]);
   // Scripts run under the CSP nonce, so the browser blocks nothing.
   expect(problems.filter((text) => /Content Security Policy|Refused to/i.test(text))).toEqual([]);

@@ -15,7 +15,7 @@ from typing import Any
 from app.core.errors import CATALOGUE, AppError, error_body
 from app.logging import request_id_var
 
-logger = logging.getLogger("taskhub.errors")
+logger = logging.getLogger("planwise.errors")
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]

@@ -1,7 +1,7 @@
-# TaskHub production stack (architecture.md 3.1). Settings come from .env (see .env.example).
+# Planwise production stack (architecture.md 3.1). Settings come from .env (see .env.example).
 # Development: docker compose -f docker-compose.yml -f compose.dev.yml up --build
 # Compatible with Docker Compose 2.7+ (checked in CI).
-name: taskhub
+name: planwise
 
 x-logging: &logging
   driver: local
@@ -10,16 +10,16 @@ x-logging: &logging
     max-file: "5"
 
 x-app-env: &app-env
-  TASKHUB_ENV: production
-  TASKHUB_VERSION: ${TASKHUB_VERSION:-dev}
-  TASKHUB_TZ: ${TASKHUB_TZ:-UTC}
+  PLANWISE_ENV: production
+  PLANWISE_VERSION: ${PLANWISE_VERSION:-dev}
+  PLANWISE_TZ: ${PLANWISE_TZ:-UTC}
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   POSTGRES_HOST: postgres
-  POSTGRES_DB: taskhub
-  TASKHUB_APP_PASSWORD: ${TASKHUB_APP_PASSWORD:?TASKHUB_APP_PASSWORD must be set in .env}
-  TASKHUB_SECRET_KEY: ${TASKHUB_SECRET_KEY:?TASKHUB_SECRET_KEY must be set in .env (scripts/init-env.sh --add-missing)}
-  TASKHUB_DOMAIN: ${TASKHUB_DOMAIN:-localhost}
-  TASKHUB_HTTPS_PORT: ${TASKHUB_HTTPS_PORT:-443}
+  POSTGRES_DB: planwise
+  PLANWISE_APP_PASSWORD: ${PLANWISE_APP_PASSWORD:?PLANWISE_APP_PASSWORD must be set in .env}
+  PLANWISE_SECRET_KEY: ${PLANWISE_SECRET_KEY:?PLANWISE_SECRET_KEY must be set in .env (scripts/init-env.sh --add-missing)}
+  PLANWISE_DOMAIN: ${PLANWISE_DOMAIN:-localhost}
+  PLANWISE_HTTPS_PORT: ${PLANWISE_HTTPS_PORT:-443}
   VALKEY_URL: redis://valkey:6379/0
   SMTP_HOST: ${SMTP_HOST:-}
   SMTP_PORT: ${SMTP_PORT:-587}
@@ -45,17 +45,17 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?POSTGRES_SUPERUSER_PASSWORD must be set in .env}
-      POSTGRES_DB: taskhub
+      POSTGRES_DB: planwise
       POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=en_US.utf8
-      TASKHUB_OWNER_PASSWORD: ${TASKHUB_OWNER_PASSWORD:?TASKHUB_OWNER_PASSWORD must be set in .env}
-      TASKHUB_APP_PASSWORD: ${TASKHUB_APP_PASSWORD:?TASKHUB_APP_PASSWORD must be set in .env}
-      TASKHUB_BACKUP_PASSWORD: ${TASKHUB_BACKUP_PASSWORD:?TASKHUB_BACKUP_PASSWORD must be set in .env}
+      PLANWISE_OWNER_PASSWORD: ${PLANWISE_OWNER_PASSWORD:?PLANWISE_OWNER_PASSWORD must be set in .env}
+      PLANWISE_APP_PASSWORD: ${PLANWISE_APP_PASSWORD:?PLANWISE_APP_PASSWORD must be set in .env}
+      PLANWISE_BACKUP_PASSWORD: ${PLANWISE_BACKUP_PASSWORD:?PLANWISE_BACKUP_PASSWORD must be set in .env}
     volumes:
       - pgdata:/var/lib/postgresql
       - ./deploy/postgres/initdb:/docker-entrypoint-initdb.d:ro
-      - ./deploy/postgres:/taskhub-sql:ro
+      - ./deploy/postgres:/planwise-sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d taskhub -q"]
+      test: ["CMD-SHELL", "pg_isready -U postgres -d planwise -q"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -85,11 +85,11 @@ services:
     logging: *logging
 
   migrate:
-    image: ${TASKHUB_IMAGE_PREFIX:-ghcr.io/thunderk3g/taskhub}-api:${TASKHUB_VERSION:-dev}
+    image: ${PLANWISE_IMAGE_PREFIX:-ghcr.io/thunderk3g/planwise}-api:${PLANWISE_VERSION:-dev}
     command: ["python", "-m", "app.migrate"]
     environment:
       <<: *app-env
-      TASKHUB_OWNER_PASSWORD: ${TASKHUB_OWNER_PASSWORD:?TASKHUB_OWNER_PASSWORD must be set in .env}
+      PLANWISE_OWNER_PASSWORD: ${PLANWISE_OWNER_PASSWORD:?PLANWISE_OWNER_PASSWORD must be set in .env}
     depends_on:
       postgres:
         condition: service_healthy
@@ -100,11 +100,11 @@ services:
     logging: *logging
 
   api:
-    image: ${TASKHUB_IMAGE_PREFIX:-ghcr.io/thunderk3g/taskhub}-api:${TASKHUB_VERSION:-dev}
+    image: ${PLANWISE_IMAGE_PREFIX:-ghcr.io/thunderk3g/planwise}-api:${PLANWISE_VERSION:-dev}
     environment:
       <<: *app-env
       # uvicorn trusts X-Forwarded-For only from Caddy (architecture.md 4.3).
-      FORWARDED_ALLOW_IPS: ${TASKHUB_CADDY_IP:-172.28.84.10}
+      FORWARDED_ALLOW_IPS: ${PLANWISE_CADDY_IP:-172.28.84.10}
     volumes:
       - attachments:/data/attachments
     depends_on:
@@ -127,7 +127,7 @@ services:
     logging: *logging
 
   worker:
-    image: ${TASKHUB_IMAGE_PREFIX:-ghcr.io/thunderk3g/taskhub}-api:${TASKHUB_VERSION:-dev}
+    image: ${PLANWISE_IMAGE_PREFIX:-ghcr.io/thunderk3g/planwise}-api:${PLANWISE_VERSION:-dev}
     command: ["python", "-m", "app.jobs.worker"]
     environment:
       <<: *app-env
@@ -153,9 +153,9 @@ services:
     logging: *logging
 
   web:
-    image: ${TASKHUB_IMAGE_PREFIX:-ghcr.io/thunderk3g/taskhub}-web:${TASKHUB_VERSION:-dev}
+    image: ${PLANWISE_IMAGE_PREFIX:-ghcr.io/thunderk3g/planwise}-web:${PLANWISE_VERSION:-dev}
     environment:
-      TASKHUB_VERSION: ${TASKHUB_VERSION:-dev}
+      PLANWISE_VERSION: ${PLANWISE_VERSION:-dev}
     depends_on:
       api:
         condition: service_healthy
@@ -173,15 +173,15 @@ services:
     logging: *logging
 
   caddy:
-    image: ${TASKHUB_IMAGE_PREFIX:-ghcr.io/thunderk3g/taskhub}-caddy:${TASKHUB_VERSION:-dev}
+    image: ${PLANWISE_IMAGE_PREFIX:-ghcr.io/thunderk3g/planwise}-caddy:${PLANWISE_VERSION:-dev}
     environment:
-      TASKHUB_DOMAIN: ${TASKHUB_DOMAIN:?TASKHUB_DOMAIN must be set in .env}
+      PLANWISE_DOMAIN: ${PLANWISE_DOMAIN:?PLANWISE_DOMAIN must be set in .env}
       CADDY_TLS: ${CADDY_TLS:-internal}
-      TASKHUB_HTTPS_PORT: ${TASKHUB_HTTPS_PORT:-443}
+      PLANWISE_HTTPS_PORT: ${PLANWISE_HTTPS_PORT:-443}
     ports:
-      - "${TASKHUB_HTTP_PORT:-80}:80"
-      - "${TASKHUB_HTTPS_PORT:-443}:443"
-      - "${TASKHUB_HTTPS_PORT:-443}:443/udp"
+      - "${PLANWISE_HTTP_PORT:-80}:80"
+      - "${PLANWISE_HTTPS_PORT:-443}:443"
+      - "${PLANWISE_HTTPS_PORT:-443}:443/udp"
     volumes:
       - caddy_data:/data
       - caddy_config:/config
@@ -200,7 +200,7 @@ services:
       retries: 5
     networks:
       default:
-        ipv4_address: ${TASKHUB_CADDY_IP:-172.28.84.10}
+        ipv4_address: ${PLANWISE_CADDY_IP:-172.28.84.10}
     mem_limit: 128m
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
@@ -208,16 +208,16 @@ services:
     logging: *logging
 
   backup:
-    image: ${TASKHUB_IMAGE_PREFIX:-ghcr.io/thunderk3g/taskhub}-backup:${TASKHUB_VERSION:-dev}
+    image: ${PLANWISE_IMAGE_PREFIX:-ghcr.io/thunderk3g/planwise}-backup:${PLANWISE_VERSION:-dev}
     environment:
-      TASKHUB_VERSION: ${TASKHUB_VERSION:-dev}
-      TASKHUB_TZ: ${TASKHUB_TZ:-UTC}
-      TZ: ${TASKHUB_TZ:-UTC}
+      PLANWISE_VERSION: ${PLANWISE_VERSION:-dev}
+      PLANWISE_TZ: ${PLANWISE_TZ:-UTC}
+      TZ: ${PLANWISE_TZ:-UTC}
       BACKUP_TIME: ${BACKUP_TIME:-02:00}
       PGHOST: postgres
-      PGDATABASE: taskhub
-      PGUSER: taskhub_backup
-      PGPASSWORD: ${TASKHUB_BACKUP_PASSWORD:?TASKHUB_BACKUP_PASSWORD must be set in .env}
+      PGDATABASE: planwise
+      PGUSER: planwise_backup
+      PGPASSWORD: ${PLANWISE_BACKUP_PASSWORD:?PLANWISE_BACKUP_PASSWORD must be set in .env}
       BACKUP_AGE_RECIPIENTS: ${BACKUP_AGE_RECIPIENTS:-}
       BACKUP_GITHUB_REPO: ${BACKUP_GITHUB_REPO:-}
       BACKUP_GITHUB_TOKEN: ${BACKUP_GITHUB_TOKEN:-}
@@ -225,12 +225,12 @@ services:
       - backups:/backups
       - attachments:/data/attachments:ro
       - caddy_data:/caddy-data:ro
-      - ./.env:/config/taskhub.env:ro
+      - ./.env:/config/planwise.env:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
     healthcheck:
-      test: ["CMD", "taskhub-backup", "healthcheck"]
+      test: ["CMD", "planwise-backup", "healthcheck"]
       # Cheap check (reads a timestamp file); a short interval keeps `up --wait` quick.
       interval: 1m
       timeout: 10s
@@ -246,17 +246,17 @@ services:
   # role passwords, and root to put back file ownership.
   restore:
     profiles: ["restore"]
-    image: ${TASKHUB_IMAGE_PREFIX:-ghcr.io/thunderk3g/taskhub}-backup:${TASKHUB_VERSION:-dev}
+    image: ${PLANWISE_IMAGE_PREFIX:-ghcr.io/thunderk3g/planwise}-backup:${PLANWISE_VERSION:-dev}
     environment:
-      TZ: ${TASKHUB_TZ:-UTC}
+      TZ: ${PLANWISE_TZ:-UTC}
       PGHOST: postgres
-      PGDATABASE: taskhub
-      PGUSER: taskhub_backup
-      PGPASSWORD: ${TASKHUB_BACKUP_PASSWORD:?TASKHUB_BACKUP_PASSWORD must be set in .env}
+      PGDATABASE: planwise
+      PGUSER: planwise_backup
+      PGPASSWORD: ${PLANWISE_BACKUP_PASSWORD:?PLANWISE_BACKUP_PASSWORD must be set in .env}
       POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?POSTGRES_SUPERUSER_PASSWORD must be set in .env}
-      TASKHUB_OWNER_PASSWORD: ${TASKHUB_OWNER_PASSWORD:?TASKHUB_OWNER_PASSWORD must be set in .env}
-      TASKHUB_APP_PASSWORD: ${TASKHUB_APP_PASSWORD:?TASKHUB_APP_PASSWORD must be set in .env}
-      TASKHUB_BACKUP_PASSWORD: ${TASKHUB_BACKUP_PASSWORD:?TASKHUB_BACKUP_PASSWORD must be set in .env}
+      PLANWISE_OWNER_PASSWORD: ${PLANWISE_OWNER_PASSWORD:?PLANWISE_OWNER_PASSWORD must be set in .env}
+      PLANWISE_APP_PASSWORD: ${PLANWISE_APP_PASSWORD:?PLANWISE_APP_PASSWORD must be set in .env}
+      PLANWISE_BACKUP_PASSWORD: ${PLANWISE_BACKUP_PASSWORD:?PLANWISE_BACKUP_PASSWORD must be set in .env}
       BACKUP_GITHUB_REPO: ${BACKUP_GITHUB_REPO:-}
       BACKUP_GITHUB_TOKEN: ${BACKUP_GITHUB_TOKEN:-}
     volumes:
@@ -282,4 +282,4 @@ networks:
   default:
     ipam:
       config:
-        - subnet: ${TASKHUB_SUBNET:-172.28.84.0/24}
+        - subnet: ${PLANWISE_SUBNET:-172.28.84.0/24}

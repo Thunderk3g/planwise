@@ -21,10 +21,10 @@ from app.db import Database
 from app.jobs import runner
 from app.logging import configure_logging
 
-logger = logging.getLogger("taskhub.worker")
+logger = logging.getLogger("planwise.worker")
 
 QUEUE_NAME = "default"
-TICK_JOB_ID = "taskhub-tick"
+TICK_JOB_ID = "planwise-tick"
 TICK_INTERVAL_SECONDS = 60
 FAILURE_TTL = int(timedelta(days=7).total_seconds())
 _FINAL_STATES = {JobStatus.FINISHED, JobStatus.FAILED, JobStatus.STOPPED, JobStatus.CANCELED}
@@ -85,7 +85,7 @@ def run(settings: Settings) -> None:
 def main() -> None:  # pragma: no cover - process entry point, exercised by the compose stack
     settings = get_settings()
     configure_logging(settings.log_level)
-    logger.info("worker starting", extra={"version": settings.taskhub_version})
+    logger.info("worker starting", extra={"version": settings.planwise_version})
     run(settings)
 
 

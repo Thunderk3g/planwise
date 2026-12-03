@@ -17,7 +17,7 @@ class Database:
             max_overflow=settings.db_max_overflow,
             pool_pre_ping=True,
             pool_recycle=1800,
-            connect_args={"connect_timeout": 5, "application_name": "taskhub"},
+            connect_args={"connect_timeout": 5, "application_name": "planwise"},
         )
         self._sessions = sessionmaker(bind=self.engine, expire_on_commit=False)
 

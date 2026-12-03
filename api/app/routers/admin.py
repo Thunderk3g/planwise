@@ -113,8 +113,8 @@ def create_invite(
             send_one,
             settings,
             invite.email,
-            "You're invited to TaskHub",
-            f"{ctx.actor.display_name} invited you to TaskHub{where}, the team's work tracker.\n\n"
+            "You're invited to Planwise",
+            f"{ctx.actor.display_name} invited you to Planwise{where}, the team's work tracker.\n\n"
             f"Open this link within 72 hours to choose your password:\n\n{link}",
         )
     return {
@@ -137,7 +137,11 @@ def status(request: Request, ctx: Ctx = require("admin.status.read")) -> dict[st
     for check in checks:
         if check["level"] == "critical" or (check["level"] == "warn" and worst == "ok"):
             worst = check["level"]
-    return {"level": worst, "checks": checks, "version": request.app.state.settings.taskhub_version}
+    return {
+        "level": worst,
+        "checks": checks,
+        "version": request.app.state.settings.planwise_version,
+    }
 
 
 @router.post("/status/test-email")
@@ -148,8 +152,8 @@ def test_email(request: Request, ctx: Ctx = require("admin.status.test_email")) 
     message = build_message(
         settings,
         ctx.actor.email,
-        "TaskHub test email",
-        "This is a test email from TaskHub. If you can read it, email works.",
+        "Planwise test email",
+        "This is a test email from Planwise. If you can read it, email works.",
     )
     try:
         with Mailer(settings) as mailer:

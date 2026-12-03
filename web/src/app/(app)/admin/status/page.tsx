@@ -33,7 +33,7 @@ export default function StatusPage() {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">TaskHub version {status.data.version}. Checks refresh every minute.</p>
+      <p className="text-sm text-muted-foreground">Planwise version {status.data.version}. Checks refresh every minute.</p>
       {status.data.checks.map((check) => (
         <Card key={check.key}>
           <CardContent className="flex flex-col gap-2 pt-6">

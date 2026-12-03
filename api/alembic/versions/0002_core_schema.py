@@ -814,8 +814,8 @@ def upgrade() -> None:
     )
 
     # History and the audit trail are append-only for the application (architecture.md 5).
-    op.execute("REVOKE UPDATE, DELETE, TRUNCATE ON issue_events, audit_events FROM taskhub_app")
+    op.execute("REVOKE UPDATE, DELETE, TRUNCATE ON issue_events, audit_events FROM planwise_app")
 
 
 def downgrade() -> None:
-    raise NotImplementedError("TaskHub rolls forward only (architecture.md 9.3)")
+    raise NotImplementedError("Planwise rolls forward only (architecture.md 9.3)")

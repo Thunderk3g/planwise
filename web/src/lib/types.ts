@@ -1,4 +1,4 @@
-/** Shapes returned by the TaskHub API. */
+/** Shapes returned by the Planwise API. */
 export type Role = "viewer" | "member" | "admin";
 
 export type Me = {

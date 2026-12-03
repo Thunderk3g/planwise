@@ -90,7 +90,7 @@ def _csv(request: Request, ctx: Ctx, project_id: uuid.UUID | None, name: str) ->
         ip=ctx.ip,
     )
     ctx.db.commit()
-    filename = f"taskhub-{name}-{utcnow():%Y%m%d}.csv"
+    filename = f"planwise-{name}-{utcnow():%Y%m%d}.csv"
     return StreamingResponse(
         reports.export_rows(request.app.state.db, project_id),
         media_type="text/csv; charset=utf-8",

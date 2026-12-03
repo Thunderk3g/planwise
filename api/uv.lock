@@ -895,7 +895,7 @@ wheels = [
 ]
 
 [[package]]
-name = "taskhub-api"
+name = "planwise-api"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

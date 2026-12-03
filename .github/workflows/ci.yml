@@ -78,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
-        run: shellcheck -s bash scripts/*.sh deploy/backup/bin/taskhub-backup deploy/backup/tests/*.sh deploy/postgres/initdb/*.sh
+        run: shellcheck -s bash scripts/*.sh deploy/backup/bin/planwise-backup deploy/backup/tests/*.sh deploy/postgres/initdb/*.sh
       - name: Backup retention tests
         run: bash deploy/backup/tests/test_retention.sh
       - name: Validate compose file with Docker Compose 2.7.0 (oldest supported)

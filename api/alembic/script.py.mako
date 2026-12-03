@@ -25,4 +25,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("TaskHub rolls forward only (architecture.md 9.3)")
+    raise NotImplementedError("Planwise rolls forward only (architecture.md 9.3)")

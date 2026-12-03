@@ -17,7 +17,7 @@ from app.config import Settings, get_settings
 from app.db import Database
 from app.jobs.tasks import TASKS, PeriodicTask
 
-logger = logging.getLogger("taskhub.jobs")
+logger = logging.getLogger("planwise.jobs")
 
 MAX_ATTEMPTS = 3
 RETRY_AFTER_SECONDS = 300

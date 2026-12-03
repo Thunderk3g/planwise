@@ -22,11 +22,11 @@ jobs:
           newest="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=20" \
             --jq '[.[] | select(.tag_name | startswith("backup-"))][0].created_at')"
           if [[ -z "$newest" || "$newest" == "null" ]]; then
-            echo "::error::No TaskHub backups found in this repository."; exit 1
+            echo "::error::No Planwise backups found in this repository."; exit 1
           fi
           age=$(( $(date +%s) - $(date -d "$newest" +%s) ))
           echo "Newest backup: $newest ($((age / 3600)) hours ago)"
           if (( age > 26 * 3600 )); then
-            echo "::error::The newest TaskHub backup is $((age / 3600)) hours old. Check the backup container and its GitHub token."
+            echo "::error::The newest Planwise backup is $((age / 3600)) hours old. Check the backup container and its GitHub token."
             exit 1
           fi

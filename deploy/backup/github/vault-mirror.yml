@@ -7,11 +7,11 @@
 #
 # Set up once, in the vault repository:
 #   - Secret INBOX_TOKEN: a fine-grained token with "Contents: read" on the inbox repo only.
-#   - Variable INBOX_REPO: the inbox repo, for example your-org/taskhub-backups.
+#   - Variable INBOX_REPO: the inbox repo, for example your-org/planwise-backups.
 #   - Variable KEEP_DAYS (optional, default 120): vault releases older than this are removed.
 #     Keep at least 62 days so every kept dump has its full monthly attachment archive.
 # The files stay age-encrypted; the vault never sees a private key.
-name: Mirror TaskHub backups into the vault
+name: Mirror Planwise backups into the vault
 
 on:
   schedule:

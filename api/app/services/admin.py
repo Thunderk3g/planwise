@@ -126,7 +126,7 @@ def audit_log(db: Session, limit: int = 200) -> list[dict[str, Any]]:
         {
             "id": e.id,
             "created_at": e.created_at,
-            "actor": names.get(e.actor_id) if e.actor_id else "TaskHub",
+            "actor": names.get(e.actor_id) if e.actor_id else "Planwise",
             "action": e.action,
             "target_type": e.target_type,
             "target_id": e.target_id,
@@ -271,7 +271,7 @@ def email_check(db: Session, settings: Settings) -> dict[str, Any]:
             "email",
             "Email",
             "ok",
-            "Email is not set up (optional). People see notifications in TaskHub only.",
+            "Email is not set up (optional). People see notifications in Planwise only.",
             fix,
             configured=False,
         )

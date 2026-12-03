@@ -1,7 +1,7 @@
 [project]
-name = "taskhub-api"
+name = "planwise-api"
 version = "0.1.0"
-description = "TaskHub API, worker and migrations"
+description = "Planwise API, worker and migrations"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "fastapi>=0.165,<0.166",

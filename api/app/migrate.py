@@ -2,7 +2,7 @@
 
 1. Refuse to run if the OS collation library changed since the database was created (B2),
    because text indexes may then be silently wrong.
-2. `alembic upgrade head`, in one transaction, as taskhub_owner.
+2. `alembic upgrade head`, in one transaction, as planwise_owner.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from alembic import command
 from app.config import get_settings
 from app.logging import configure_logging
 
-logger = logging.getLogger("taskhub.migrate")
+logger = logging.getLogger("planwise.migrate")
 
 ALEMBIC_INI = Path(__file__).resolve().parent.parent / "alembic.ini"
 

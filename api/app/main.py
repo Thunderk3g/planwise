@@ -23,8 +23,8 @@ API_PREFIX = "/api/v1"
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings.log_level)
-    use_fast_hashing(settings.fast_password_hashing and settings.taskhub_env == "test")
-    show_docs = settings.taskhub_env == "development"
+    use_fast_hashing(settings.fast_password_hashing and settings.planwise_env == "test")
+    show_docs = settings.planwise_env == "development"
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
@@ -33,8 +33,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.state.limiter.close()
 
     app = FastAPI(
-        title="TaskHub API",
-        version=settings.taskhub_version,
+        title="Planwise API",
+        version=settings.planwise_version,
         docs_url=f"{API_PREFIX}/docs" if show_docs else None,
         redoc_url=None,
         openapi_url=f"{API_PREFIX}/openapi.json" if show_docs else None,

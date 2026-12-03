@@ -66,7 +66,7 @@ function InviteCard() {
         <CardTitle>Invite someone</CardTitle>
         <p className="text-sm text-muted-foreground">
           {me.smtp_configured
-            ? "TaskHub emails them a link. You'll also see the link here."
+            ? "Planwise emails them a link. You'll also see the link here."
             : "Email isn't set up, so send them the link yourself (for example in chat). It works once, for 72 hours."}
         </p>
       </CardHeader>
@@ -109,7 +109,7 @@ function InviteCard() {
           </Button>
           <label className="flex items-center gap-2 text-sm md:col-span-4">
             <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
-            Make them a TaskHub admin (they can see every project and manage people)
+            Make them a Planwise admin (they can see every project and manage people)
           </label>
         </form>
         {invite.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(invite.error)}</Alert> : null}

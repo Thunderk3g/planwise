@@ -1,20 +1,20 @@
-# TaskHub operations guide
+# Planwise operations guide
 
-For the person who keeps TaskHub running. Every command runs in the TaskHub folder on the VM. The admin **Status** page (Admin → Status) links to the sections below.
+For the person who keeps Planwise running. Every command runs in the Planwise folder on the VM. The admin **Status** page (Admin → Status) links to the sections below.
 
 ## Daily: nothing
 
-TaskHub runs its own jobs: email, reminders, the daily digest, clean-up and the nightly backup. Global admins see a banner and a bell notification when something needs attention.
+Planwise runs its own jobs: email, reminders, the daily digest, clean-up and the nightly backup. Global admins see a banner and a bell notification when something needs attention.
 
 ## Install on a new VM
 
 1. Prepare a Linux VM (amd64, 2 vCPU, 4 GB RAM, 20 GB+ disk) with Docker Engine 20.10.10+ and Docker Compose 2.7+. Add a 2 GB swap file.
-2. Download `taskhub-deploy-<version>.tar.gz` from the GitHub release and unpack it into a folder such as `/opt/taskhub`.
+2. Download `planwise-deploy-<version>.tar.gz` from the GitHub release and unpack it into a folder such as `/opt/planwise`.
 3. Run `scripts/init-env.sh`. It creates `.env` with random passwords and secret keys.
 4. Edit `.env`:
-   * `TASKHUB_DOMAIN`: the name people type in the browser.
+   * `PLANWISE_DOMAIN`: the name people type in the browser.
    * `CADDY_TLS`: `internal`, an admin email (Let's Encrypt), or `/certs/cert.pem /certs/key.pem`.
-   * `TASKHUB_TZ`: your time zone, for example `Asia/Kathmandu`.
+   * `PLANWISE_TZ`: your time zone, for example `Asia/Kathmandu`.
    * Email (optional): `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`.
    * Backups: see [Backups](#backups).
 5. Sign Docker in to GHCR with the machine account's read-only token: `docker login ghcr.io`.
@@ -23,7 +23,7 @@ TaskHub runs its own jobs: email, reminders, the daily digest, clean-up and the 
    ```
    docker compose exec api python -m app.cli invite-admin you@example.com
    ```
-   This also creates the **TaskHub feedback** project, where team leads file their use cases.
+   This also creates the **Planwise feedback** project, where team leads file their use cases.
 8. In internal-CA mode, open `http://<host>/trust` on each device once and follow the steps there.
 
 ## Backups
@@ -37,16 +37,16 @@ TaskHub runs its own jobs: email, reminders, the daily digest, clean-up and the 
    * `BACKUP_AGE_RECIPIENTS` is empty: add the key holders' public keys and run `docker compose up -d backup`.
    * The GitHub token expired: create a new fine-grained token (Contents: read and write on the backup repo only), put it in `BACKUP_GITHUB_TOKEN`, then `docker compose up -d backup`.
    * Low disk: see [Disk space](#disk-space).
-3. Run a backup now: `docker compose exec backup taskhub-backup run`.
+3. Run a backup now: `docker compose exec backup planwise-backup run`.
 
 **Vault copy (recommended):** the VM's token can delete releases in the backup repo, so a compromised VM could remove the off-site copies. Create a second private repo (the vault), copy `deploy/backup/github/vault-mirror.yml` into its `.github/workflows/`, and give it a read-only token for the backup repo (secret `INBOX_TOKEN`, variable `INBOX_REPO`). It copies each new backup daily, keeps 120 days, and fails (emailing the repo owner) when the newest copy is over 26 hours old. To restore from the vault, set `BACKUP_GITHUB_REPO` to the vault and `BACKUP_GITHUB_TOKEN` to a token that can read it, then run the restore.
 
 **Restore** (replaces the database and attachments, signs everyone out):
 
 ```
-scripts/restore.sh --release backup-20261201-0200 --identity /path/to/taskhub-backup.key   # from GitHub
-scripts/restore.sh --local   backup-20261201-0200 --identity /path/to/taskhub-backup.key   # from the VM
-docker compose exec backup taskhub-backup list                                             # what exists
+scripts/restore.sh --release backup-20261201-0200 --identity /path/to/planwise-backup.key   # from GitHub
+scripts/restore.sh --local   backup-20261201-0200 --identity /path/to/planwise-backup.key   # from the VM
+docker compose exec backup planwise-backup list                                             # what exists
 ```
 
 **Quarterly drill:** a key holder restores the newest GitHub backup onto a spare machine, signs in and opens a few items and attachments. Record the date in the feedback project.
@@ -101,8 +101,8 @@ The script adds any new settings to `.env`, checks the machine and the last back
 `migrate` refuses to run when the Postgres image's OS library changed how text sorts, because text indexes could be wrong. Fix it once:
 
 ```
-docker compose run --rm --entrypoint psql postgres -h postgres -U postgres -d taskhub \
-  -c 'REINDEX DATABASE taskhub;' -c 'ALTER DATABASE taskhub REFRESH COLLATION VERSION;'
+docker compose run --rm --entrypoint psql postgres -h postgres -U postgres -d planwise \
+  -c 'REINDEX DATABASE planwise;' -c 'ALTER DATABASE planwise REFRESH COLLATION VERSION;'
 docker compose up -d --wait
 ```
 
@@ -112,7 +112,7 @@ docker compose up -d --wait
 docker compose exec api python -m app.cli seed-demo
 ```
 
-Creates demo people (password `demo password 1`), project groups and teams, the Marketing and Operations projects, a flagship project part-way through its plan (`APP`, "Mobile app launch": phases, task lists, sub-tasks, links, time logs, bugs, pages, documents, custom fields and rules) and two projects built from the gallery (`WEB`, `EVT`). It refuses to run when `TASKHUB_ENV=production`. Running it again adds only what is missing.
+Creates demo people (password `demo password 1`), project groups and teams, the Marketing and Operations projects, a flagship project part-way through its plan (`APP`, "Mobile app launch": phases, task lists, sub-tasks, links, time logs, bugs, pages, documents, custom fields and rules) and two projects built from the gallery (`WEB`, `EVT`). It refuses to run when `PLANWISE_ENV=production`. Running it again adds only what is missing.
 
 Every date in the demo is relative to the day it is seeded. To start again from an empty database on the day of a demo:
 

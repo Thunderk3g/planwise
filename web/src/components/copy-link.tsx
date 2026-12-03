@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/** A one-time link an admin passes on (chat, email) when TaskHub can't email it. */
+/** A one-time link an admin passes on (chat, email) when Planwise can't email it. */
 export function CopyLink({ link, label }: { link: string; label: string }) {
   const [copied, setCopied] = useState(false);
   return (

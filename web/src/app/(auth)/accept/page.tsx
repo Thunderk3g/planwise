@@ -66,7 +66,7 @@ export default function AcceptInvitePage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle as="h1">Welcome to TaskHub</CardTitle>
+        <CardTitle as="h1">Welcome to Planwise</CardTitle>
         <p className="text-sm text-muted-foreground">
           {invite.data.invited_by ? `${invite.data.invited_by} invited you. ` : ""}Choose your name
           and a password for <strong>{invite.data.email}</strong>. This invite works until{" "}

@@ -18,7 +18,7 @@ from app.models import Notification, NotificationPref, ProjectMember
 from tests.conftest import make_settings
 from tests.helpers import make_project, make_user, signed_in
 
-SMTP = {"smtp_host": "smtp.example.com", "smtp_from": "taskhub@example.com"}
+SMTP = {"smtp_host": "smtp.example.com", "smtp_from": "planwise@example.com"}
 
 
 class FakeSMTP:

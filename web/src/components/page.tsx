@@ -58,7 +58,7 @@ export function ErrorState({ error, what }: { error: unknown; what?: string }) {
     return (
       <Alert tone="danger">
         We can&apos;t show {what}. It may not exist, or you may not be a member of this project. Ask
-        the person who shared the link, or a TaskHub admin, to add you.
+        the person who shared the link, or a Planwise admin, to add you.
       </Alert>
     );
   }

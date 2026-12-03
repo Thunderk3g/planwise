@@ -77,7 +77,7 @@ export default function ProjectsPage() {
         >
           {me.user.is_admin
             ? "Create a project for each team. You can then invite people and add them as members."
-            : "You're not a member of any project yet. Ask your team lead or a TaskHub admin to add you."}
+            : "You're not a member of any project yet. Ask your team lead or a Planwise admin to add you."}
         </EmptyState>
       ) : shown.length === 0 ? (
         <p className="text-muted-foreground">No project in this group.</p>

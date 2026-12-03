@@ -272,7 +272,7 @@ function MembersSettings() {
         <CardHeader>
           <CardTitle>Add people</CardTitle>
           <p className="text-sm text-muted-foreground">
-            People need a TaskHub account first. A TaskHub admin can invite new people.
+            People need a Planwise account first. A Planwise admin can invite new people.
           </p>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">

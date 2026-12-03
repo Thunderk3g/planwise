@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Restore TaskHub from a backup (architecture.md 9.4).
+# Restore Planwise from a backup (architecture.md 9.4).
 #
 # Usage:
 #   scripts/restore.sh --release backup-20261201-0200 --identity /path/to/key.txt
@@ -38,7 +38,7 @@ case "$source_kind" in
 esac
 
 if ((!assume_yes)); then
-  echo "This REPLACES the TaskHub database and attachments with backup $name."
+  echo "This REPLACES the Planwise database and attachments with backup $name."
   echo "Everyone will be signed out. Changes made after that backup are lost."
   read -r -p "Type RESTORE to continue: " answer
   [[ "$answer" == "RESTORE" ]] || { echo "Cancelled."; exit 1; }
@@ -47,7 +47,7 @@ fi
 restore_run() { docker compose --profile restore run --rm "$@"; }
 key_mount=(-v "$identity_abs:/keys/identity:ro")
 
-echo "1/6 Stopping TaskHub (the database keeps running)"
+echo "1/6 Stopping Planwise (the database keeps running)"
 docker compose stop caddy web api worker backup
 
 if [[ "$source_kind" == release ]]; then
@@ -62,7 +62,7 @@ restore_run "${key_mount[@]}" restore restore-db "$dir" /keys/identity
 
 echo "4/6 Bringing the database up to this version's schema"
 if ! docker compose run --rm migrate; then
-  echo "Migrations failed. If the backup is from a newer TaskHub version, deploy that version"
+  echo "Migrations failed. If the backup is from a newer Planwise version, deploy that version"
   echo "first (scripts/upgrade.sh VERSION), then run this restore again."
   exit 1
 fi
@@ -71,6 +71,6 @@ echo "5/6 Signing everyone out and restoring files"
 restore_run restore post-restore
 restore_run --user 0 "${key_mount[@]}" restore restore-files "$dir" /keys/identity
 
-echo "6/6 Starting TaskHub"
+echo "6/6 Starting Planwise"
 docker compose up -d --wait
 echo "Restore of $name finished."

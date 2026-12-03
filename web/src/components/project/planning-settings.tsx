@@ -86,7 +86,7 @@ export function PlanSettings() {
                 </Select>
               )}
             </Field>
-            <Field label="Group" hint="A TaskHub admin creates groups." error={errors.group_id}>
+            <Field label="Group" hint="A Planwise admin creates groups." error={errors.group_id}>
               {(props) => (
                 <Select {...props} value={form.group_id} disabled={project.is_archived} onChange={(e) => set({ group_id: e.target.value })}>
                   <option value="">No group</option>

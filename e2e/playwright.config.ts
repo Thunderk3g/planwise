@@ -10,7 +10,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
   use: {
-    baseURL: process.env.BASE_URL ?? "https://taskhub.test",
+    baseURL: process.env.BASE_URL ?? "https://planwise.test",
     // Caddy's internal CA in test stacks.
     ignoreHTTPSErrors: true,
     trace: "retain-on-failure",

@@ -18,7 +18,7 @@ def test_invite_admin_creates_the_feedback_project(
 ) -> None:
     link = cli.invite_admin(settings, database, "first@example.com")
     assert "/accept#token=" in link
-    assert db.scalar(select(Project.name).where(Project.key == "FEED")) == "TaskHub feedback"
+    assert db.scalar(select(Project.name).where(Project.key == "FEED")) == "Planwise feedback"
     assert db.scalar(select(Invite.make_admin)) is True
 
 
@@ -79,7 +79,7 @@ def test_the_demo_flagship_project_is_part_way_through(
 
 
 def test_main_refuses_demo_data_in_production(monkeypatch: pytest.MonkeyPatch, settings) -> None:
-    production = settings.model_copy(update={"taskhub_env": "production"})
+    production = settings.model_copy(update={"planwise_env": "production"})
     monkeypatch.setattr(cli, "get_settings", lambda: production)
     assert cli.main(["seed-demo"]) == 2
     assert cli.main(["seed-e2e"]) == 2

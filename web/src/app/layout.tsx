@@ -8,7 +8,7 @@ import type { ReactNode } from "react";
 import { Providers } from "./providers";
 
 export const metadata: Metadata = {
-  title: "TaskHub",
+  title: "Planwise",
   description: "Your team's work tracker",
   robots: { index: false, follow: false },
 };

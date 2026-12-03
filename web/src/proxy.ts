@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { buildCsp } from "@/lib/csp";
 
-const SESSION_COOKIE = "__Host-taskhub_session";
+const SESSION_COOKIE = "__Host-planwise_session";
 // Pages that work without signing in.
 const PUBLIC_PAGES = ["/login", "/accept", "/reset"];
 

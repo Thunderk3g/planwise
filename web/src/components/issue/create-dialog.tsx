@@ -101,7 +101,7 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
         <p role="status">Loading…</p>
       ) : !project ? (
         <Alert tone="info">
-          You can&apos;t create items yet: you need to be a member of a project. Ask your team lead or a TaskHub admin.
+          You can&apos;t create items yet: you need to be a member of a project. Ask your team lead or a Planwise admin.
         </Alert>
       ) : (
         <>

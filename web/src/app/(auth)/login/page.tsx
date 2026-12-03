@@ -77,7 +77,7 @@ export default function LoginPage() {
         </CardContent>
       </Card>
       <p className="text-center text-sm text-muted-foreground">
-        New here? Ask a TaskHub admin to invite you.
+        New here? Ask a Planwise admin to invite you.
       </p>
       <SystemStatus />
     </div>

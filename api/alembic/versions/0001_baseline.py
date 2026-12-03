@@ -54,8 +54,8 @@ def upgrade() -> None:
     op.create_index(op.f("ix_job_runs_job_finished_at"), "job_runs", ["job", "finished_at"])
 
     # The backup container records its runs here (architecture.md 9.4).
-    op.execute("GRANT INSERT, UPDATE ON job_runs TO taskhub_backup")
+    op.execute("GRANT INSERT, UPDATE ON job_runs TO planwise_backup")
 
 
 def downgrade() -> None:
-    raise NotImplementedError("TaskHub rolls forward only (architecture.md 9.3)")
+    raise NotImplementedError("Planwise rolls forward only (architecture.md 9.3)")

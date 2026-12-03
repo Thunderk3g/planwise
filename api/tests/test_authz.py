@@ -32,7 +32,7 @@ from tests.helpers import Api, RouteInfo, iter_routes, make_project, make_user, 
 
 def route_action(route: RouteInfo) -> Action | None:
     for dependency in route.dependant.dependencies:
-        action = getattr(dependency.call, "taskhub_action", None)
+        action = getattr(dependency.call, "planwise_action", None)
         if action is not None:
             return action
     return None

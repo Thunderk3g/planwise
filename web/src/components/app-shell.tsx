@@ -75,7 +75,7 @@ export function AppShell({
             </span>
           </Button>
           <Link href="/" className="font-bold tracking-tight">
-            TaskHub
+            Planwise
           </Link>
           <nav aria-label="Main" className="hidden items-center gap-1 md:flex">
             {items.map((item) => (

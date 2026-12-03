@@ -155,7 +155,7 @@ export default function Home() {
                 {data.recent.map((event) => (
                   <li key={event.id} className="flex flex-wrap items-baseline gap-x-2">
                     <span>
-                      <strong>{event.actor ?? "TaskHub"}</strong>{" "}
+                      <strong>{event.actor ?? "Planwise"}</strong>{" "}
                       {activity(event.kind, event.field)}{" "}
                       <IssueLink issueKey={event.issue.key} className="font-medium">
                         {event.issue.key} {event.issue.title}

@@ -130,7 +130,7 @@ def test_history_and_audit_are_append_only_for_the_app_role(db: Session) -> None
     make_project(db, "OPS")
     db.add(AuditEvent(actor_id=admin.id, action="x"))
     db.commit()
-    with psycopg.connect(role_conninfo("taskhub_app", APP_PASSWORD), autocommit=True) as conn:
+    with psycopg.connect(role_conninfo("planwise_app", APP_PASSWORD), autocommit=True) as conn:
         for statement in (
             "UPDATE audit_events SET action = 'y'",
             "DELETE FROM audit_events",

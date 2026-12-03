@@ -26,11 +26,11 @@ class ErrorSpec:
 
 NOT_FOUND_MESSAGE = (
     "We can't show this. It may not exist, or you may not be a member of this project. "
-    "Ask the person who shared the link, or a TaskHub admin, to add you."
+    "Ask the person who shared the link, or a Planwise admin, to add you."
 )
 
 CATALOGUE: dict[str, ErrorSpec] = {
-    "bad_request": ErrorSpec(400, "TaskHub couldn't understand that request."),
+    "bad_request": ErrorSpec(400, "Planwise couldn't understand that request."),
     "unauthenticated": ErrorSpec(401, "Please sign in to continue."),
     "session_expired_idle": ErrorSpec(
         401,
@@ -39,7 +39,7 @@ CATALOGUE: dict[str, ErrorSpec] = {
     ),
     "session_expired_absolute": ErrorSpec(
         401,
-        "For security, TaskHub signs you out after 8 hours. "
+        "For security, Planwise signs you out after 8 hours. "
         "Sign in again; your unsaved text is kept.",
     ),
     "invalid_credentials": ErrorSpec(
@@ -61,10 +61,10 @@ CATALOGUE: dict[str, ErrorSpec] = {
         409, "This project is archived, so it can't be changed. A project admin can unarchive it."
     ),
     "smtp_not_configured": ErrorSpec(
-        409, "Email isn't set up on this server. Ask your TaskHub admin to add SMTP settings."
+        409, "Email isn't set up on this server. Ask your Planwise admin to add SMTP settings."
     ),
     "invite_invalid": ErrorSpec(
-        410, "This invite link has expired or was already used. Ask a TaskHub admin for a new one."
+        410, "This invite link has expired or was already used. Ask a Planwise admin for a new one."
     ),
     "reset_invalid": ErrorSpec(
         410, "This password reset link has expired or was already used. Request a new one."
@@ -77,7 +77,7 @@ CATALOGUE: dict[str, ErrorSpec] = {
     ),
     "unsupported_file_type": ErrorSpec(
         415,
-        "TaskHub can't accept this kind of file. Allowed: images (PNG, JPEG, GIF, WebP), PDF, "
+        "Planwise can't accept this kind of file. Allowed: images (PNG, JPEG, GIF, WebP), PDF, "
         "text, CSV, Word, Excel, PowerPoint, and OpenDocument text or spreadsheets.",
     ),
     "validation_failed": ErrorSpec(
@@ -86,22 +86,22 @@ CATALOGUE: dict[str, ErrorSpec] = {
     "account_locked": ErrorSpec(
         429,
         "Too many failed sign-ins for this account. Try again later, "
-        "or ask a TaskHub admin to clear the lock.",
+        "or ask a Planwise admin to clear the lock.",
     ),
     "rate_limited": ErrorSpec(429, "You're doing that too often. Wait a moment and try again."),
     "upload_cap": ErrorSpec(
-        429, "You've reached today's upload limit. Try again tomorrow, or ask a TaskHub admin."
+        429, "You've reached today's upload limit. Try again tomorrow, or ask a Planwise admin."
     ),
     "internal_error": ErrorSpec(
         500,
         "Something went wrong on our side. Try again; if it keeps happening, "
-        "tell your TaskHub admin and quote the reference.",
+        "tell your Planwise admin and quote the reference.",
     ),
     "service_unavailable": ErrorSpec(
-        503, "TaskHub is having trouble right now. Try again in a minute."
+        503, "Planwise is having trouble right now. Try again in a minute."
     ),
     "disk_full": ErrorSpec(
-        507, "The server is running out of space, so uploads are paused. Tell your TaskHub admin."
+        507, "The server is running out of space, so uploads are paused. Tell your Planwise admin."
     ),
 }
 

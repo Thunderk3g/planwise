@@ -122,7 +122,7 @@ def seed_demo(settings: Settings, db: Database, password: str) -> str:
                 session,
                 admin_user.id,
                 "FEED",
-                "TaskHub feedback",
+                "Planwise feedback",
                 "Team leads file their use cases here before rollout.",
             )
         created = 0
