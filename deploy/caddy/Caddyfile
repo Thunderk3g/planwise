@@ -45,8 +45,13 @@ http://{$TASKHUB_DOMAIN} {
 		header Content-Disposition "attachment; filename=taskhub-root.crt"
 		file_server
 	}
+	# Keep a non-standard HTTPS port (TASKHUB_HTTPS_PORT) in the redirect.
+	map {$TASKHUB_HTTPS_PORT:443} {https_port} {
+		443 ""
+		default ":{$TASKHUB_HTTPS_PORT:443}"
+	}
 	handle {
-		redir https://{host}{uri} 308
+		redir https://{host}{https_port}{uri} 308
 	}
 }
 

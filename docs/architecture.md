@@ -820,3 +820,20 @@ The owner settled these on 2026-12-01: O2 (cross-script search is a non-goal), O
 * **Staged upload:** a file uploaded before its issue or comment is saved. It is visible only to the uploader until it is claimed.
 * **`visible_project_ids`:** the one subquery that lists the projects a user may see. Every read query starts from it.
 * **Goldfish review:** a review by separate reviewer agents that read only the documents, not the conversation behind them.
+
+## 17. Implementation notes
+
+Where the built system differs from, or adds detail to, the sections above:
+
+| Topic | Design | As built, and why |
+|---|---|---|
+| Upload type detection (4.4) | libmagic | Signature checks in `app/core/filetypes.py` for the 12 allowed types, opening ZIPs for OOXML and ODF. The allowlist is short, so this rejects the same things (HTML, SVG, scripts, executables, other archives) without a native library. Text that starts like markup is refused even with a `.txt` name. |
+| Upload request (4.4) | raw `Request` | Raw body with the URL-encoded file name in `X-Filename`; the browser uses `XMLHttpRequest` for a progress bar. |
+| Search fallback (7) | `ILIKE` and trigram index on `description_md` | On `search_body`: the description with unchanged template lines removed, NFC, no zero-width joiners. Otherwise the `ILIKE` fallback would find every item made from a template by its prompt text. |
+| Worker heartbeat (9.6) | heartbeat file | The file stays (container healthcheck) and every tick also updates a `job_runs` row, so the API's status page can see the worker. |
+| TLS check (9.6) | read by the API | The backup job records the certificate expiry and root fingerprint in its `job_runs` detail; the API container cannot read Caddy's data. |
+| Email health (9.6) | — | The sweep records its last result in `job_runs` (`email_health`), shown on the status page. |
+| Calendar (2, 4) | list endpoint with a due range | A `/calendar` endpoint (at most two months per request) used by the global and project calendars. |
+| UI components (3.4) | shadcn/ui via its CLI | The same shadcn style, written by hand: the CLI's registry is blocked on the build network. Dialogs and selects use native `<dialog>` and `<select>` for built-in accessibility. |
+| FastAPI 0.165 | — | Its built-in OpenTelemetry hooks are switched off explicitly (no telemetry). |
+| Sign-in page | — | Shows the system status line that the Phase 0 home page had. |

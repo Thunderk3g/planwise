@@ -58,7 +58,9 @@ test("plain HTTP redirects to HTTPS, except the certificate trust page", async (
   const host = new URL(baseURL!).host;
   const redirect = await request.get(`http://${host}/some/page`, { maxRedirects: 0 });
   expect(redirect.status()).toBe(308);
-  expect(redirect.headers()["location"]).toBe(`https://${host}/some/page`);
+  // The redirect keeps a non-standard published HTTPS port (TASKHUB_HTTPS_PORT).
+  const location = redirect.headers()["location"].replace(/^(https:\/\/[^/:]+):\d+/, "$1");
+  expect(location).toBe(`https://${host}/some/page`);
 
   const trust = await request.get(`http://${host}/trust`, { maxRedirects: 0 });
   expect(trust.status()).toBe(200);

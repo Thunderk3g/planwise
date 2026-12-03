@@ -17,5 +17,13 @@ export function useFragmentToken(): string | null {
 /** Only same-site paths, so a crafted link can't send people elsewhere after signing in. */
 export function safeNext(value: string | null): string {
   if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return "/";
-  return value;
+  // Browsers drop tabs and line breaks from URLs, which would turn "/\t/host" into "//host".
+  if ([...value].some((ch) => ch < " " || ch === "\u007f")) return "/";
+  try {
+    const resolved = new URL(value, window.location.origin);
+    if (resolved.origin !== window.location.origin) return "/";
+    return resolved.pathname + resolved.search + resolved.hash;
+  } catch {
+    return "/";
+  }
 }

@@ -6,6 +6,11 @@ docker compose exec api python -m app.cli invite-admin you@example.com
 
 docker compose exec api python -m app.cli create-user EMAIL NAME [--admin]
     Creates an account directly; the password is read from TASKHUB_NEW_PASSWORD.
+
+docker compose exec api python -m app.cli seed-demo
+    Development only: demo people, projects and items (password from TASKHUB_NEW_PASSWORD,
+    default "demo password 1"). seed-e2e prepares the end-to-end test accounts and
+    seed-load the accounts for scripts/load-test.sh.
 """
 
 from __future__ import annotations
@@ -96,6 +101,27 @@ def seed_e2e(db: Database) -> None:
                 session.add(ProjectMember(project_id=project.id, user_id=user.id, role=role))
 
 
+def seed_load(db: Database, people: int = 30) -> None:
+    """Development and CI only: one account per simulated person for scripts/load-test.sh."""
+    from app.models import ProjectMember
+
+    seed_e2e(db)
+    with db.session() as session, session.begin():
+        project = session.scalar(select(Project).where(Project.key == "E2E"))
+        for number in range(1, people + 1):
+            email = f"load-{number:02d}@example.com"
+            if find_user_by_email(session, email) is None:
+                user = User(
+                    email=email,
+                    display_name=f"Load Tester {number:02d}",
+                    password_hash=hash_password(E2E_PASSWORD),
+                )
+                session.add(user)
+                session.flush()
+                session.add(NotificationPref(user_id=user.id))
+                session.add(ProjectMember(project_id=project.id, user_id=user.id, role="member"))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -106,6 +132,9 @@ def main(argv: list[str] | None = None) -> int:
     create.add_argument("name")
     create.add_argument("--admin", action="store_true")
     commands.add_parser("seed-e2e", help="development only: people for the end-to-end tests")
+    load = commands.add_parser("seed-load", help="development only: people for the load test")
+    load.add_argument("people", nargs="?", type=int, default=30)
+    commands.add_parser("seed-demo", help="development or pilot: demo people, projects and items")
     args = parser.parse_args(argv)
 
     settings = get_settings()
@@ -127,6 +156,20 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             seed_e2e(db)
             print("End-to-end test people and the E2E project are ready.")
+        elif args.command == "seed-load":
+            if settings.taskhub_env == "production":
+                print("seed-load only runs with TASKHUB_ENV=development.", file=sys.stderr)
+                return 2
+            seed_load(db, args.people)
+            print(f"{args.people} load test people are ready.")
+        elif args.command == "seed-demo":
+            if settings.taskhub_env == "production":
+                print("seed-demo only runs with TASKHUB_ENV=development.", file=sys.stderr)
+                return 2
+            from app.demo import seed_demo
+
+            password = os.environ.get("TASKHUB_NEW_PASSWORD", "demo password 1")
+            print(seed_demo(settings, db, password))
     finally:
         db.dispose()
     return 0

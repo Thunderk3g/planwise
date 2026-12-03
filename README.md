@@ -2,11 +2,22 @@
 
 TaskHub is a self-hosted work tracker for small teams (20–30 people), built to replace Jira. It runs as one Docker Compose stack on a single 2 vCPU / 4 GB VM. It uses no outside services at runtime: no SaaS, no CDNs, no telemetry.
 
-**Status:** Phase 0 of 8 (scaffold, Compose, CI, migrations, health checks, backups). Sign-in and projects arrive in Phase 1.
+**Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, CSV export, admin screens, and verified encrypted backups. The operations guide is [`docs/ops.md`](docs/ops.md).
 
 * What the owner asked for: [`docs/requirements.md`](docs/requirements.md)
 * How it is built and why: [`docs/architecture.md`](docs/architecture.md)
 * Design review findings: [`concepts_brief.md`](concepts_brief.md)
+* Running it day to day (install, email, backups, restore, upgrades, problems): [`docs/ops.md`](docs/ops.md)
+
+## Using TaskHub (for everyone)
+
+* **Your home page is My work:** what is overdue, due this week, assigned to you, and what you asked others for.
+* **Create** (top right, or press `c`) starts from a template: Request, Bug, Content task or Blank. Only the title is needed; more fields are under *More details*. What you type is kept as a draft if you close the page or get signed out.
+* **Board:** drag cards between columns (on a phone, press and hold first, or use *Move to…* on the card).
+* **Mention someone** by typing `@` in a description or comment. They get a notification under the bell (and an email, if they chose that in *Your settings*).
+* **Attach files** by pasting or dropping them into the editor, or with *Attach files*. Up to 25 MB: images, PDF, text, CSV, Word, Excel, PowerPoint, OpenDocument.
+* **Find things** with the search box: words in English or Nepali (either script), or an item key like `MKT-42` to jump straight to it. Save searches you use often.
+* **View only** members can read everything but not change anything. Ask a project admin if you need more.
 
 ## What runs
 
@@ -15,7 +26,7 @@ TaskHub is a self-hosted work tracker for small teams (20–30 people), built to
 | `caddy` | HTTPS, security headers, request size limits, the "restarting" page |
 | `web` | Next.js pages (no data access; the browser calls the API) |
 | `api` | FastAPI REST API under `/api/v1` |
-| `worker` | Background jobs (emails and digests from Phase 5); runs a periodic tick every 60 s |
+| `worker` | Background jobs: email, daily digest, due-soon reminders, status alerts, clean-up; a tick every 60 s |
 | `migrate` | Runs database migrations, then exits |
 | `postgres` | PostgreSQL 16, the only system of record |
 | `valkey` | Job wake-ups and rate-limit counters; holds nothing that must survive a restart |
@@ -42,7 +53,7 @@ export COMPOSE_FILE="docker-compose.yml:compose.dev.yml"   # Git Bash on Windows
 docker compose up -d --wait
 ```
 
-Open https://localhost and accept the development certificate. If ports 80 or 443 are already in use, set `TASKHUB_HTTP_PORT=8080` and `TASKHUB_HTTPS_PORT=8443` before `docker compose up`, then open https://localhost:8443.
+Create an admin with `docker compose exec api python -m app.cli invite-admin you@example.com` and open the printed link, or load demo data with `docker compose exec api python -m app.cli seed-demo` (sign in as `demo-admin@example.com`, password `demo password 1`). Open https://localhost and accept the development certificate. If ports 80 or 443 are already in use, set `TASKHUB_HTTP_PORT=8080` and `TASKHUB_HTTPS_PORT=8443` before `docker compose up`, then open https://localhost:8443.
 
 **Tests**
 
@@ -58,11 +69,11 @@ The web `package-lock.json` must be generated on Linux, for example inside `node
 
 **CI** (GitHub Actions):
 
-* **Every push:** API lint, tests with an 80 % coverage gate, `pip-audit`; web lint, typecheck, build, `npm audit`; shellcheck; backup retention tests; a compose file check with Docker Compose 2.7.0.
+* **Every push:** API lint, tests with an 80 % coverage gate (overall, and on `services/` and `authz/`), `pip-audit`; web lint, typecheck, build, `npm audit`; shellcheck; backup retention tests; a compose file check with Docker Compose 2.7.0.
 * **Pull requests:** additionally build the full stack and run the end-to-end tests, the backup round trip and the memory check.
 * **Version tags** (`v1.2.3`): publish the images to GHCR and attach a deploy bundle to a GitHub release.
 
-## Install on a VM (summary; Phase 7 adds the full guide)
+## Install on a VM (summary; the full guide is in [`docs/ops.md`](docs/ops.md#install-on-a-new-vm))
 
 1. Download `taskhub-deploy-<version>.tar.gz` from the GitHub release and unpack it.
 2. Run `scripts/init-env.sh`, then edit `.env`:
@@ -74,6 +85,7 @@ The web `package-lock.json` must be generated on Linux, for example inside `node
    * The backup settings (next section).
 3. Sign Docker in to GHCR with a read-only token (`read:packages`) from a machine account: `docker login ghcr.io`.
 4. Run `scripts/preflight.sh`, then `docker compose up -d --wait`.
+5. Create the first admin: `docker compose exec api python -m app.cli invite-admin you@example.com`, and open the link it prints. Then invite everyone else from Admin → People.
 
 ## Backups
 
@@ -92,7 +104,8 @@ Old copies are deleted only after a newer backup has been checked. GitHub keeps 
 1. **Key holders.** Each key holder runs `age-keygen -o taskhub-backup.key` on their own computer and keeps that file safe. They send only the public key (`age1…`). Also make one extra key for offline storage, such as in a safe. Put all the public keys in `BACKUP_AGE_RECIPIENTS`, separated by spaces. The VM never holds a private key, so the VM alone can't read the backups.
 2. **Backup repo.** Create a private GitHub repo for backups and add one commit, such as a README. Create a fine-grained token, preferably from a machine account, with **Contents: read and write** on that repo only. Set `BACKUP_GITHUB_REPO` and `BACKUP_GITHUB_TOKEN`.
 3. **Off-VM check.** Copy `deploy/backup/github/backup-age-check.yml` into that repo's `.github/workflows/`. It runs on GitHub, so it can still email you when the whole VM is down and no backup arrives.
-4. **Test.** Each key holder decrypts one backup to confirm their key works.
+4. **Vault (recommended).** Set up a second private repo with `deploy/backup/github/vault-mirror.yml`, so copies survive even if the VM is compromised (see [`docs/ops.md`](docs/ops.md#backups)).
+5. **Test.** Each key holder decrypts one backup to confirm their key works.
 
 **Restore:**
 
@@ -111,7 +124,7 @@ A restore:
 
 ## Upgrades and rollback
 
-1. Unpack the new release's deploy bundle over the old one. Your `.env` stays.
+1. Unpack the new release's deploy bundle over the old one. Your `.env` stays; new settings are added to it with their defaults.
 2. Run `scripts/upgrade.sh <version>`.
 
 The script:

@@ -1,0 +1,80 @@
+# Copy this file to .github/workflows/ in a SECOND private repository (the "vault").
+#
+# Why (architecture.md 9.4, M3): the VM holds a token that can write, and so delete, releases
+# in the backup ("inbox") repository. A compromised VM could remove every off-site copy.
+# This workflow runs on GitHub, pulls each new backup release from the inbox with a READ-ONLY
+# token, and stores it in the vault. The VM never holds a token for the vault.
+#
+# Set up once, in the vault repository:
+#   - Secret INBOX_TOKEN: a fine-grained token with "Contents: read" on the inbox repo only.
+#   - Variable INBOX_REPO: the inbox repo, for example your-org/taskhub-backups.
+#   - Variable KEEP_DAYS (optional, default 120): vault releases older than this are removed.
+#     Keep at least 62 days so every kept dump has its full monthly attachment archive.
+# The files stay age-encrypted; the vault never sees a private key.
+name: Mirror TaskHub backups into the vault
+
+on:
+  schedule:
+    - cron: "30 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: vault-mirror
+  cancel-in-progress: false
+
+jobs:
+  mirror:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Copy new backup releases from the inbox
+        env:
+          INBOX_REPO: ${{ vars.INBOX_REPO }}
+          INBOX_TOKEN: ${{ secrets.INBOX_TOKEN }}
+          VAULT_REPO: ${{ github.repository }}
+          VAULT_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test -n "$INBOX_REPO" || { echo "::error::Set the INBOX_REPO variable"; exit 1; }
+          have="$(GH_TOKEN="$VAULT_TOKEN" gh release list -R "$VAULT_REPO" --limit 1000 --json tagName -q '.[].tagName')"
+          copied=0
+          for tag in $(GH_TOKEN="$INBOX_TOKEN" gh release list -R "$INBOX_REPO" --limit 200 --json tagName -q '.[].tagName'); do
+            if grep -qx "$tag" <<<"$have"; then continue; fi
+            dir="$(mktemp -d)"
+            GH_TOKEN="$INBOX_TOKEN" gh release download "$tag" -R "$INBOX_REPO" -D "$dir"
+            GH_TOKEN="$VAULT_TOKEN" gh release create "$tag" -R "$VAULT_REPO" \
+              --title "$tag" --notes "Copied from $INBOX_REPO on $(date -u +%F)." "$dir"/*
+            rm -rf "$dir"
+            copied=$((copied + 1))
+          done
+          echo "Copied $copied release(s)."
+
+      - name: Remove vault copies older than KEEP_DAYS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_DAYS: ${{ vars.KEEP_DAYS || '120' }}
+        run: |
+          set -euo pipefail
+          cutoff="$(date -u -d "-${KEEP_DAYS} days" +%s)"
+          gh release list -R "$GITHUB_REPOSITORY" --limit 1000 --json tagName,createdAt \
+            | jq -r --argjson cutoff "$cutoff" '.[] | select((.createdAt | fromdateiso8601) < $cutoff) | .tagName' \
+            | while read -r tag; do
+                gh release delete "$tag" -R "$GITHUB_REPOSITORY" --yes --cleanup-tag
+                echo "Removed $tag"
+              done
+
+      - name: Fail (and email the repo owner) if the newest copy is over 26 hours old
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          newest="$(gh release list -R "$GITHUB_REPOSITORY" --limit 1 --json createdAt -q '.[0].createdAt')"
+          test -n "$newest" || { echo "::error::The vault has no backups yet"; exit 1; }
+          age=$(( $(date -u +%s) - $(date -u -d "$newest" +%s) ))
+          if (( age > 26 * 3600 )); then
+            echo "::error::Newest vault backup is $((age / 3600)) hours old"
+            exit 1
+          fi

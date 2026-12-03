@@ -42,6 +42,8 @@ jobs:
           set -a; . ../.env; set +a
           export TEST_PG_HOST=localhost TEST_PG_PORT=55432 VALKEY_URL=redis://localhost:56379/15
           uv run pytest --cov=app --cov-report=term --cov-fail-under=80
+          # The design's gate: at least 80 % on the business logic and the policy layer.
+          uv run coverage report --include='app/services/*,app/authz/*' --fail-under=80
       - name: Dependency audit (pip-audit)
         working-directory: api
         run: |

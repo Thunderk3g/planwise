@@ -30,8 +30,8 @@ jobs:
         run: scripts/e2e.sh
       - name: Backup and restore round trip
         run: scripts/test-backup-roundtrip.sh
-      - name: Memory budget (architecture.md 3.2)
-        run: scripts/check-memory.sh 2200
+      - name: Load test, 30 people during a backup (also checks the memory budget)
+        run: scripts/load-test.sh --with-backup
       - name: Logs on failure
         if: failure()
         run: docker compose logs --no-color > "$RUNNER_TEMP/compose.log" 2>&1 || true
