@@ -32,3 +32,8 @@ e2e/blob-report/
 Thumbs.db
 .idea/
 .vscode/
+
+# Recorded feature tour (large; made by demo-video/record.sh)
+demo-video/*.mp4
+demo-video/*.webm
+demo-video/raw/
