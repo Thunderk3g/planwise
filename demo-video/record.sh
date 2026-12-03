@@ -9,6 +9,8 @@
 # caption then stays up for as long as its line, and the result is
 # demo-video/planwise-feature-tour-English.mp4 with a matching .srt. Audio already in
 # demo-video/tts is reused, so the key is only needed for new or changed lines.
+# TOUR_TAIL is the pause in seconds after each spoken line (default 0.45); the ten-minute
+# cut was recorded with TOUR_TAIL=1.2.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
@@ -22,7 +24,7 @@ fi
 rm -rf demo-video/raw
 # Sharing Caddy's network makes https://localhost inside the container the demo site.
 docker run --rm --ipc=host --network container:planwise-caddy-1 \
-  -e NODE_PATH=/e2e/node_modules -e TOUR_KEY="${1:-CPL}" -e DEMO_PASSWORD="${DEMO_PASSWORD:-demo password 1}" \
+  -e NODE_PATH=/e2e/node_modules -e TOUR_KEY="${1:-CPL}" -e TOUR_TAIL="${TOUR_TAIL:-0.45}" -e DEMO_PASSWORD="${DEMO_PASSWORD:-demo password 1}" \
   -v "$repo/e2e:/e2e:ro" -v "$repo/demo-video:/out" -w /out \
   "$image" node /out/feature-tour.cjs
 
