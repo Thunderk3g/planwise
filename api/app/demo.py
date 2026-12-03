@@ -1,7 +1,9 @@
 """Demo data for development and pilots: `python -m app.cli seed-demo` (refused in production).
 
 Creates a few people, two team projects plus the feedback project, labels, a sprint and a
-spread of items in English, Nepali and Nepali written in Latin letters. Safe to run twice:
+spread of items in English, Nepali and Nepali written in Latin letters, then the planning
+demo (app/demo_plan.py): groups, teams, a flagship project with phases, task lists, time
+logs and the rest, and two projects built from the template gallery. Safe to run twice:
 existing people and projects are kept.
 """
 
@@ -37,6 +39,8 @@ PEOPLE = (
     ("bikash@example.com", "Bikash Shrestha", False),
     ("chandra@example.com", "Chandra Rai", False),
     ("deepa@example.com", "Deepa Thapa", False),
+    ("esha@example.com", "Esha Karki", False),
+    ("firoz@example.com", "Firoz Ansari", False),
 )
 
 PROJECTS = {
@@ -216,6 +220,9 @@ def seed_demo(settings: Settings, db: Database, password: str) -> str:
                         "please use the new brand colours.",
                     )
                 )
+        from app.demo_plan import seed_plan
+
+        created += seed_plan(session, settings, users, today)
     return (
         f"Demo data ready ({created} new items). "
         "Sign in as demo-admin@example.com with the password you chose."
