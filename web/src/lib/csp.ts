@@ -10,6 +10,8 @@ export function buildCsp(nonce: string, isDev: boolean): string {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
     "font-src 'self'",
+    // Meeting recordings are played from this server only.
+    "media-src 'self'",
     `connect-src 'self'${isDev ? " ws:" : ""}`,
     "frame-ancestors 'none'",
     "base-uri 'none'",

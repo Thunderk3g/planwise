@@ -60,6 +60,11 @@ CATALOGUE: dict[str, ErrorSpec] = {
     "project_archived": ErrorSpec(
         409, "This project is archived, so it can't be changed. A project admin can unarchive it."
     ),
+    "feature_off": ErrorSpec(
+        409,
+        "Meetings and AI isn't set up on this server. A Planwise admin can add the keys "
+        "in Admin, Meetings and AI.",
+    ),
     "smtp_not_configured": ErrorSpec(
         409, "Email isn't set up on this server. Ask your Planwise admin to add SMTP settings."
     ),
@@ -92,10 +97,16 @@ CATALOGUE: dict[str, ErrorSpec] = {
     "upload_cap": ErrorSpec(
         429, "You've reached today's upload limit. Try again tomorrow, or ask a Planwise admin."
     ),
+    "ai_limit": ErrorSpec(
+        429, "The limit for Meetings and AI is used up. Ask a Planwise admin to raise it."
+    ),
     "internal_error": ErrorSpec(
         500,
         "Something went wrong on our side. Try again; if it keeps happening, "
         "tell your Planwise admin and quote the reference.",
+    ),
+    "provider_error": ErrorSpec(
+        502, "The outside service Planwise uses for this returned an error. Try again."
     ),
     "service_unavailable": ErrorSpec(
         503, "Planwise is having trouble right now. Try again in a minute."

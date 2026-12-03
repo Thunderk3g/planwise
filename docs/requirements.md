@@ -54,3 +54,11 @@ Security headers (CSP, HSTS, X-Frame-Options DENY, nosniff), no link previews/un
 7. Hardening, seed/demo data, README with install/upgrade/backup/restore.
 
 Quality: pytest for backend (≥80% on services/authz), Playwright e2e for login, create issue, drag on board, comment, permission denial. No microservices, no GraphQL, no Kubernetes.
+
+---
+
+## Amendment, 2026-12-04
+
+The owner asked for meeting recording with AI-written minutes and tasks, to be used inside the company, and agreed that the "no third-party SaaS" rule above no longer holds for that feature: "remove that part then this can be an optional feature". It is off by default and limited to admins and people an admin names. See `docs/meetings.md`.
+
+The owner also asked for the interface to look as close as possible to Jira; section 3.4 of `docs/architecture.md` describes the current look.

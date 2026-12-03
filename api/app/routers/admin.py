@@ -30,6 +30,7 @@ class UserPatch(BaseModel):
     display_name: str | None = Field(default=None, max_length=80)
     is_admin: bool | None = None
     is_active: bool | None = None
+    ai_access: bool | None = None
 
 
 @router.get("/users")

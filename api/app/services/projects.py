@@ -42,6 +42,7 @@ MODULES = (
     "documents",
     "pages",
     "dashboard",
+    "meetings",
 )
 
 

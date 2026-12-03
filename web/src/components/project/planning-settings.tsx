@@ -134,6 +134,7 @@ const MODULE_HINT: Record<ModuleKey, string> = {
   timesheet: "Hours planned and logged in this project.",
   documents: "Every file attached to a task.",
   pages: "Written pages such as the plan or meeting notes.",
+  meetings: "Recorded meetings turned into minutes and proposed tasks. Shown only to people allowed to use Meetings and AI.",
 };
 
 /** Switch project tabs on and off. The board and settings always stay. */

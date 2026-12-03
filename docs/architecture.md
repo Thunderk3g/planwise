@@ -145,7 +145,7 @@ The backend uses sync FastAPI endpoints with sync SQLAlchemy and psycopg 3. Thir
 * Next.js 16 (App Router, `output: "standalone"`), TypeScript, Tailwind 4, shadcn/ui, TanStack Query, and dnd-kit for the board (Phase 3).
 * The browser fetches all data from `/api/v1` through Caddy. The Next.js server never calls the API.
 * `proxy.ts` does two things. It creates a nonce for each request and sets it both on the forwarded request headers and in the response CSP; the nonce means every page renders dynamically. It also redirects to `/login` when there is no session cookie (it only checks that the cookie exists).
-* Fonts are self-hosted and bundled by Next.js, so no page asks another site for one: Noto Sans for Latin text, Noto Sans Mono for keys and code, and Noto Sans Devanagari (`@fontsource-variable/noto-sans`, `-noto-sans-mono`, `-noto-sans-devanagari`).
+* Fonts are self-hosted and bundled by Next.js, so no page asks another site for one: Inter for Latin text, Noto Sans Mono for keys and code, and Noto Sans Devanagari (`@fontsource-variable/inter`, `-noto-sans-mono`, `-noto-sans-devanagari`).
 * **Layout and look.** Every signed-in page uses one frame (`components/app-shell.tsx`): a fixed menu on the left with the main places and the reader's projects, and a top bar with search, Create, the bell and the account menu. On a phone the menu folds behind a button. Colours, radius and fonts are tokens in `app/globals.css`, with a light and a dark set; there is one accent colour, used for actions, links, the current place and progress. Status colours are fixed per meaning and always come with a word or icon. Pages sit on a light grey canvas and content sits in white cards without shadows. Summary figures use `StatStrip` (`components/page.tsx`). `NEXT_TELEMETRY_DISABLED=1` is set at build time and at run time.
 * The package lockfile is generated inside the Linux Node container, so it includes the Linux-only native packages (M26).
 
@@ -233,12 +233,12 @@ People who only file requests join as Members (O5). History records every change
 
 | Where | Headers |
 |---|---|
-| Caddy, every response | `Strict-Transport-Security: max-age=31536000`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `X-Robots-Tag: noindex`, `X-Request-ID` |
-| Pages (`proxy.ts`) | `Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-…' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'` |
+| Caddy, every response | `Strict-Transport-Security: max-age=31536000`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(self), display-capture=(self), geolocation=()` (the microphone and tab capture are for recording meetings, section 18), `X-Robots-Tag: noindex`, `X-Request-ID` |
+| Pages (`proxy.ts`) | `Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-…' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'` |
 | API, every response | `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Cache-Control: no-store` |
 | Attachment content | The headers above, plus those listed in 4.4 |
 
-There are no Open Graph tags and the server never fetches URLs, so links never get previews and there is no server-side request forgery.
+There are no Open Graph tags and the server never fetches a URL that a person typed, so links never get previews and there is no server-side request forgery. The optional Meetings and AI feature (section 18) calls outside services, but only at addresses fixed in the code.
 
 ## 5. Data model
 
@@ -850,3 +850,24 @@ Where the built system differs from, or adds detail to, the sections above:
 | UI components (3.4) | shadcn/ui via its CLI | The same shadcn style, written by hand: the CLI's registry is blocked on the build network. Dialogs and selects use native `<dialog>` and `<select>` for built-in accessibility. |
 | FastAPI 0.165 | — | Its built-in OpenTelemetry hooks are switched off explicitly (no telemetry). |
 | Sign-in page | — | Shows the system status line that the Phase 0 home page had. |
+
+## 18. Meetings and AI (optional, added 2026-12-04)
+
+The owner asked for meeting recording with AI-written minutes and tasks, and accepted that this ends the "no outside services" rule for the people who switch it on. The feature is off until a Planwise admin enters keys. The guide for admins and users is [`docs/meetings.md`](meetings.md); the design review is [`concepts_brief_meetings.md`](../concepts_brief_meetings.md). This section records how it is built.
+
+| Concern | Decision |
+|---|---|
+| Outside calls | Only from `app/integrations/`. The service addresses are constants; an admin picks from a list and cannot enter a URL. Redirects are not followed. The model is never given tools. |
+| Services | Speech to text: Sarvam, OpenAI, Groq. AI: Claude through the `anthropic` SDK; OpenAI, Gemini, Grok and Sarvam through the chat-completions format. |
+| Keys | Table `integration_settings`. The key is encrypted with Fernet under a key derived from `PLANWISE_SECRET_KEY` (`core/secretbox.py`) and never returned by the API. A key that cannot be decrypted switches the feature off. |
+| Access | Registry actions carry `capability="ai"`. `authorize()` requires a Planwise admin or `users.ai_access`, on top of the member role in the project. The permission tests cover every such route. |
+| Upload | The browser sends the recording as numbered parts under 1 MB (`POST …/meetings/{id}/parts/{seq}`), so the request-size limits in 4.4 did not change. A repeated part is acknowledged; a gap is refused with the number the server expects. |
+| Storage | Volume `meetings` at `/data/meetings`, mounted in `api` and `worker` only. It is not mounted in the backup container, so recordings are never in backups. |
+| Conversion | `ffmpeg` from the `imageio-ffmpeg` package, with `-protocol_whitelist file`: one run writes a 32 kbit/s Opus copy for playback and 29-second 16 kHz WAV pieces for the speech service. |
+| Processing | A state machine in Postgres (`meetings.status`, `stage`, one `meeting_pieces` row per piece). The worker runs slices of at most 150 seconds, queued every 15 seconds by the ticker. No database transaction is held across `ffmpeg` or an outside call. A meeting whose heartbeat is older than 20 minutes is picked up again. |
+| Model output | Minutes, decisions and tasks come back as one JSON object, checked with Pydantic, with one retry. Mention and attachment tokens are stripped from model text. Owners and task lists are used only on an exact, single match; otherwise the spoken words are kept beside an empty field. |
+| Proposals | Table `meeting_proposals`. Each is accepted one at a time through `create_issue`, under the accepting person's own permissions. |
+| Limits | Audio hours per month and AI drafts per person per day (`integration_settings`, kind `meetings`); every outside call writes an `ai_usage` row. |
+| Deletion | Deleting a meeting removes its rows and files. A daily job deletes recordings past the retention period and uploads abandoned for 7 days. |
+
+Not done: speaker separation, live captions, video, and Claude's server-side refusal fallbacks (the model is chosen by the admin, and a refusal is reported to the user instead).

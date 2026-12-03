@@ -14,8 +14,12 @@ resource:
   status        path parameters `key` and `status_id`
   label         path parameters `key` and `label_id`
   sprint        path parameters `key` and `sprint_id`
-  phase, task_list, time_log, page, field, rule
+  phase, task_list, time_log, page, field, rule, meeting
                 path parameter `key` and the matching `<name>_id`
+
+capability:
+  "ai"          the optional Meetings and AI feature. On top of the role, the person must
+                be a global Admin or have been named by one on the People screen.
 """
 
 from __future__ import annotations
@@ -25,14 +29,15 @@ from typing import Literal
 
 Resource = Literal[
     "user", "global_admin", "project", "issue", "comment", "attachment", "status", "label",
-    "sprint", "phase", "task_list", "time_log", "page", "field", "rule",
+    "sprint", "phase", "task_list", "time_log", "page", "field", "rule", "meeting",
 ]  # fmt: skip
+Capability = Literal["ai"]
 Role = Literal["viewer", "member", "admin"]
 ROLE_RANK: dict[str, int] = {"viewer": 1, "member": 2, "admin": 3}
 PROJECT_RESOURCES = frozenset(
     {
         "project", "issue", "comment", "attachment", "status", "label", "sprint",
-        "phase", "task_list", "time_log", "page", "field", "rule",
+        "phase", "task_list", "time_log", "page", "field", "rule", "meeting",
     }
 )  # fmt: skip
 
@@ -44,6 +49,7 @@ class Action:
     min_role: Role | None = None
     write: bool = False
     allow_archived: bool = False  # only for "unarchive"
+    capability: Capability | None = None
 
 
 def _user(name: str, *, write: bool = False) -> Action:
@@ -64,6 +70,11 @@ def _member(name: str, resource: Resource) -> Action:
 
 def _project_admin(name: str, resource: Resource, *, write: bool = True) -> Action:
     return Action(name, resource, "admin", write)
+
+
+def _ai(name: str, resource: Resource, *, write: bool = True) -> Action:
+    """A project member who may also use Meetings and AI."""
+    return Action(name, resource, "member", write, capability="ai")
 
 
 _ALL: tuple[Action, ...] = (
@@ -115,6 +126,11 @@ _ALL: tuple[Action, ...] = (
     _admin("teams.create", write=True),
     _admin("teams.update", write=True),
     _admin("teams.delete", write=True),
+    _admin("admin.integrations.read"),
+    _admin("admin.integrations.update", write=True),
+    _admin("admin.integrations.limits", write=True),
+    _admin("admin.integrations.remove", write=True),
+    _admin("admin.integrations.test", write=True),
     # Project
     _read("project.read", "project"),
     _project_admin("project.update", "project"),
@@ -168,6 +184,21 @@ _ALL: tuple[Action, ...] = (
     _project_admin("rules.update", "rule"),
     _project_admin("rules.delete", "rule"),
     _project_admin("members.add_team", "project"),
+    # Meetings and AI (optional feature; every action needs the "ai" capability)
+    _ai("meetings.list", "project", write=False),
+    _ai("meetings.create", "project"),
+    _ai("meeting.read", "meeting", write=False),
+    _ai("meeting.audio", "meeting", write=False),
+    _ai("meeting.upload", "meeting"),
+    _ai("meeting.finish", "meeting"),
+    _ai("meeting.retry", "meeting"),
+    _ai("meeting.delete", "meeting"),
+    _ai("meeting.proposal_update", "meeting"),
+    _ai("meeting.proposal_accept", "meeting"),
+    _ai("meeting.proposal_drop", "meeting"),
+    _ai("meeting.proposal_restore", "meeting"),
+    _ai("issue.ai_description", "issue"),
+    _ai("issue.ai_subtasks", "issue"),
     # Time logs (owner rules in services: people change their own until approved)
     _member("time_logs.update", "time_log"),
     _member("time_logs.delete", "time_log"),

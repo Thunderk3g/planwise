@@ -53,6 +53,7 @@ export function FollowButton({ issue, canWrite, onSaved }: { issue: IssueDetail;
 
 export function SubtasksPanel({ issue, canWrite, onChanged }: { issue: IssueDetail; canWrite: boolean; onChanged: () => void }) {
   const refreshPlan = useRefreshPlan(issue.project.key);
+  const me = useMe();
   const [title, setTitle] = useState("");
   const add = useMutation({
     mutationFn: () => apiPost(`/projects/${issue.project.key}/issues`, { title, parent_task_id: issue.id }),
@@ -62,6 +63,21 @@ export function SubtasksPanel({ issue, canWrite, onChanged }: { issue: IssueDeta
       refreshPlan();
     },
   });
+  // Meetings and AI (optional): suggestions only. A person adds the ones they want.
+  const [ideas, setIdeas] = useState<string[] | null>(null);
+  const suggest = useMutation({
+    mutationFn: () => apiPost<{ items: string[] }>(`/issues/${issue.key}/ai/subtasks`),
+    onSuccess: (data) => setIdeas(data.items),
+  });
+  const addIdea = useMutation({
+    mutationFn: (idea: string) => apiPost(`/projects/${issue.project.key}/issues`, { title: idea, parent_task_id: issue.id }),
+    onSuccess: (_created, idea) => {
+      setIdeas((current) => current?.filter((item) => item !== idea) ?? null);
+      onChanged();
+      refreshPlan();
+    },
+  });
+  const canSuggest = canWrite && me.ai.access && me.ai.ai_ready;
   if (issue.parent_task || issue.type === "epic") return null;
   const items = issue.subtask_items;
   return (
@@ -103,9 +119,36 @@ export function SubtasksPanel({ issue, canWrite, onChanged }: { issue: IssueDeta
           <Button type="submit" size="sm" variant="outline" disabled={add.isPending || !title.trim()}>
             Add sub-task
           </Button>
+          {canSuggest ? (
+            <Button size="sm" variant="ghost" disabled={suggest.isPending} title="Sends this task's title and description to the AI service." onClick={() => suggest.mutate()}>
+              {suggest.isPending ? "Thinking…" : "Suggest with AI"}
+            </Button>
+          ) : null}
         </form>
       ) : null}
-      {add.error ? <Alert tone="danger">{errorText(add.error)}</Alert> : null}
+      {ideas ? (
+        <div className="rounded-md border bg-muted p-3 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-medium">{ideas.length ? "Suggested by AI. Add the ones you want." : "AI has nothing more to suggest for this task."}</p>
+            <Button size="sm" variant="ghost" onClick={() => setIdeas(null)}>
+              Close
+            </Button>
+          </div>
+          {ideas.length ? (
+            <ul className="mt-2 flex flex-col divide-y rounded-md border bg-card">
+              {ideas.map((idea) => (
+                <li key={idea} className="flex items-center gap-2 px-3 py-1.5">
+                  <span className="min-w-0 flex-1">{idea}</span>
+                  <Button size="sm" variant="outline" disabled={addIdea.isPending} onClick={() => addIdea.mutate(idea)}>
+                    Add
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+      {add.error ?? suggest.error ?? addIdea.error ? <Alert tone="danger">{errorText(add.error ?? suggest.error ?? addIdea.error)}</Alert> : null}
     </section>
   );
 }

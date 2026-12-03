@@ -5,6 +5,10 @@
 *.agekey
 backups/
 
+# Certificate authorities added on one server (deploy/ca/README.md)
+deploy/ca/*
+!deploy/ca/README.md
+
 # Python
 __pycache__/
 *.pyc

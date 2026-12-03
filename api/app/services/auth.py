@@ -34,6 +34,7 @@ from app.models import (
     User,
     UserSession,
 )
+from app.services import integrations
 from app.services.common import audit, check_email, field_error, find_user_by_email, utcnow
 
 logger = logging.getLogger("planwise.auth")
@@ -79,6 +80,7 @@ def actor_for(sign_in: SignIn) -> Actor:
         is_admin=u.is_admin,
         idle_deadline=min(s.last_activity_at + IDLE_TIMEOUT, s.expires_at),
         absolute_deadline=s.expires_at,
+        ai_access=u.ai_access,
     )
 
 
@@ -170,6 +172,7 @@ def me(db: Session, settings: Settings, actor: Actor) -> dict[str, Any]:
         "build": settings.planwise_version,
         "time_zone": settings.planwise_tz,
         "smtp_configured": settings.smtp_configured,
+        "ai": integrations.public_state(db, settings, actor),
         "session": session_deadlines(actor),
     }
 

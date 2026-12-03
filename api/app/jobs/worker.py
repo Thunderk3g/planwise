@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
+from collections.abc import Callable
 from datetime import timedelta
 
 from redis import Redis
@@ -18,7 +20,7 @@ from rq.job import Job, JobStatus
 
 from app.config import Settings, get_settings
 from app.db import Database
-from app.jobs import runner
+from app.jobs import meetings, runner
 from app.logging import configure_logging
 
 logger = logging.getLogger("planwise.worker")
@@ -26,26 +28,28 @@ logger = logging.getLogger("planwise.worker")
 QUEUE_NAME = "default"
 TICK_JOB_ID = "planwise-tick"
 TICK_INTERVAL_SECONDS = 60
+MEETINGS_JOB_ID = "planwise-meetings"
+MEETINGS_INTERVAL_SECONDS = 15
 FAILURE_TTL = int(timedelta(days=7).total_seconds())
 _FINAL_STATES = {JobStatus.FINISHED, JobStatus.FAILED, JobStatus.STOPPED, JobStatus.CANCELED}
 
 
-def enqueue_tick(queue: Queue) -> bool:
-    """Queue one tick unless one is already waiting or running. Returns True if queued."""
+def enqueue_once(queue: Queue, func: Callable[[], None], job_id: str, timeout: int) -> bool:
+    """Queue one run of `func` unless one is already waiting or running. True if queued."""
     for _ in range(2):
         try:
             queue.enqueue(
-                runner.tick,
-                job_id=TICK_JOB_ID,
+                func,
+                job_id=job_id,
                 unique=True,
                 result_ttl=0,
                 failure_ttl=FAILURE_TTL,
-                job_timeout=600,
+                job_timeout=timeout,
             )
             return True
         except DuplicateJobError:
             try:
-                job = Job.fetch(TICK_JOB_ID, connection=queue.connection)
+                job = Job.fetch(job_id, connection=queue.connection)
             except NoSuchJobError:
                 continue  # expired between the two calls; try again
             if job.get_status(refresh=True) in _FINAL_STATES:
@@ -55,15 +59,34 @@ def enqueue_tick(queue: Queue) -> bool:
     return False
 
 
+def enqueue_tick(queue: Queue) -> bool:
+    return enqueue_once(queue, runner.tick, TICK_JOB_ID, 600)
+
+
+def enqueue_meetings(queue: Queue) -> bool:
+    """A short run of meeting work (app/jobs/meetings.py). With no meeting waiting it is
+    one query. The timeout covers converting a three-hour recording."""
+    return enqueue_once(queue, meetings.work, MEETINGS_JOB_ID, 1500)
+
+
 def ticker_loop(
-    queue: Queue, stop: threading.Event, interval: float = TICK_INTERVAL_SECONDS
+    queue: Queue,
+    stop: threading.Event,
+    interval: float = TICK_INTERVAL_SECONDS,
+    meetings_interval: float = MEETINGS_INTERVAL_SECONDS,
 ) -> None:
+    """Queues a tick every `interval` seconds and meeting work every `meetings_interval`."""
+    next_tick = 0.0
     while not stop.is_set():
+        now = time.monotonic()
         try:
-            enqueue_tick(queue)
+            if now >= next_tick:
+                next_tick = now + interval
+                enqueue_tick(queue)
+            enqueue_meetings(queue)
         except Exception:
-            logger.exception("could not queue tick")
-        stop.wait(interval)
+            logger.exception("could not queue work")
+        stop.wait(min(interval, meetings_interval))
 
 
 def run(settings: Settings) -> None:

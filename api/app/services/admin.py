@@ -45,6 +45,7 @@ def list_users(db: Session, limiter: RateLimiter) -> dict[str, Any]:
             "display_name": u.display_name,
             "is_admin": u.is_admin,
             "is_active": u.is_active,
+            "ai_access": u.ai_access,
             "last_login_at": u.last_login_at,
             "created_at": u.created_at,
             "deactivated_at": u.deactivated_at,
@@ -97,6 +98,16 @@ def update_user(
             target_id=user.id,
             ip=ip,
         )
+    if "ai_access" in changes and bool(changes["ai_access"]) != user.ai_access:
+        user.ai_access = bool(changes["ai_access"])
+        audit(
+            db,
+            actor.user_id,
+            "user.ai_access_granted" if user.ai_access else "user.ai_access_removed",
+            target_type="user",
+            target_id=user.id,
+            ip=ip,
+        )
     if "is_active" in changes and changes["is_active"] != user.is_active:
         user.is_active = bool(changes["is_active"])
         user.deactivated_at = None if user.is_active else utcnow()
@@ -117,6 +128,7 @@ def update_user(
         "display_name": user.display_name,
         "is_admin": user.is_admin,
         "is_active": user.is_active,
+        "ai_access": user.ai_access,
     }
 
 

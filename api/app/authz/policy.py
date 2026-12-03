@@ -4,6 +4,7 @@
 joins to its project, then the caller's membership:
   no membership              -> 404 (the same answer as "does not exist")
   role too low               -> 403
+  capability missing         -> 403 (the optional Meetings and AI feature)
   archived project + write   -> 409 project_archived
 Every denial is logged with its real reason.
 """
@@ -31,6 +32,7 @@ from app.models import (
     CustomField,
     Issue,
     Label,
+    Meeting,
     Page,
     Phase,
     Project,
@@ -198,6 +200,7 @@ LOOKUPS: dict[str, Lookup] = {
     "page": _child(Page, "page_id"),
     "field": _child(CustomField, "field_id"),
     "rule": _child(WorkflowRule, "rule_id"),
+    "meeting": _child(Meeting, "meeting_id"),
 }
 
 
@@ -222,6 +225,8 @@ def authorize(db: Session, actor: Actor | None, action: Action, request: Request
     assert action.min_role is not None
     if ROLE_RANK[role] < ROLE_RANK[action.min_role]:
         raise ctx.deny(403, "role_too_low")
+    if action.capability == "ai" and not (actor.is_admin or actor.ai_access):
+        raise ctx.deny(403, "no_ai_access")
     if action.write and project.is_archived and not action.allow_archived:
         raise ctx.deny(409, "archived")
     ctx.project, ctx.role, ctx.resource = project, role, resource

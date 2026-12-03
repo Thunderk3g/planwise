@@ -27,6 +27,10 @@ x-app-env: &app-env
   SMTP_USERNAME: ${SMTP_USERNAME:-}
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   SMTP_FROM: ${SMTP_FROM:-}
+  # Only for the optional Meetings and AI feature, and only if the server reaches the
+  # internet through a proxy (docs/meetings.md).
+  HTTPS_PROXY: ${HTTPS_PROXY:-}
+  NO_PROXY: ${NO_PROXY:-postgres,valkey,localhost,127.0.0.1}
 
 services:
   postgres:
@@ -107,6 +111,10 @@ services:
       FORWARDED_ALLOW_IPS: ${PLANWISE_CADDY_IP:-172.28.84.10}
     volumes:
       - attachments:/data/attachments
+      # Meeting recordings: deliberately not mounted in the backup service (docs/meetings.md).
+      - meetings:/data/meetings
+      # Extra certificate authorities for the optional outside calls (deploy/ca/README.md).
+      - ./deploy/ca:/etc/planwise/ca:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -133,6 +141,10 @@ services:
       <<: *app-env
     volumes:
       - attachments:/data/attachments
+      # Meeting recordings: deliberately not mounted in the backup service (docs/meetings.md).
+      - meetings:/data/meetings
+      # Extra certificate authorities for the optional outside calls (deploy/ca/README.md).
+      - ./deploy/ca:/etc/planwise/ca:ro
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -274,6 +286,7 @@ services:
 volumes:
   pgdata:
   attachments:
+  meetings:
   backups:
   caddy_data:
   caddy_config:

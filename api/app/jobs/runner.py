@@ -130,13 +130,18 @@ def set_worker_database(db: Database) -> None:
     _worker_db = db
 
 
-def tick() -> None:
-    """RQ job queued by the worker's ticker thread every 60 seconds."""
-    settings = get_settings()
+def worker_database(settings: Settings) -> Database:
     db = _worker_db
     if db is None:
         db = Database(settings, pool_size=2)
         set_worker_database(db)
+    return db
+
+
+def tick() -> None:
+    """RQ job queued by the worker's ticker thread every 60 seconds."""
+    settings = get_settings()
+    db = worker_database(settings)
     try:
         # Every tick, outside job_runs: claiming rows makes it safe to run twice.
         from app.jobs.email import sweep_email

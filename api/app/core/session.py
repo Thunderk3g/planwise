@@ -64,6 +64,7 @@ class Actor:
     is_admin: bool
     idle_deadline: datetime
     absolute_deadline: datetime
+    ai_access: bool = False  # named by an admin to use Meetings and AI
 
 
 def iso(value: datetime) -> str:
@@ -211,6 +212,7 @@ class SessionMiddleware:
                 is_admin=user.is_admin,
                 idle_deadline=min(last_activity + IDLE_TIMEOUT, user_session.expires_at),
                 absolute_deadline=user_session.expires_at,
+                ai_access=user.ai_access,
             )
 
 

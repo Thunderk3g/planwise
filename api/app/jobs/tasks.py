@@ -95,10 +95,18 @@ def status_alerts(session: Session, settings: Settings) -> dict[str, Any]:
     return watch_status(session, settings)
 
 
+def sweep_meeting_audio(session: Session, settings: Settings) -> dict[str, Any]:
+    """Recordings past the time an admin chose to keep them (docs/meetings.md)."""
+    from app.jobs.meetings import sweep_audio
+
+    return {"deleted": sweep_audio(session, settings)}
+
+
 TASKS: tuple[PeriodicTask, ...] = (
     PeriodicTask("prune_job_runs", daily_at(3, 30), prune_job_runs),
     PeriodicTask("cleanup_auth", daily_at(3, 40), cleanup_auth),
     PeriodicTask("sweep_uploads", daily_at(3, 50), sweep_uploads),
+    PeriodicTask("sweep_meeting_audio", daily_at(4, 0), sweep_meeting_audio),
     PeriodicTask("due_soon", daily_at(7, 0), due_soon_reminders),
     PeriodicTask("email_digest", daily_at(8, 0), email_digest),
     PeriodicTask("status_alerts", hourly, status_alerts),

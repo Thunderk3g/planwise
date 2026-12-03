@@ -67,6 +67,17 @@ Email is optional. Without `SMTP_HOST`, people see notifications only under the 
 * **Set up:** fill in the `SMTP_*` settings, run `docker compose up -d`, then use **Send a test email to me** on the Status page.
 * **"Email isn't sending":** the Status page shows the server's last error. Check the host, port, security mode (`starttls` for 587, `tls` for 465) and password. Messages wait and are retried after 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours, then marked failed.
 
+## Meetings and AI (optional)
+
+Off until an admin enters keys under **Admin, Meetings and AI**. The full guide, including what leaves the server, is [`meetings.md`](meetings.md).
+
+* **Keys** are entered in the admin screen and stored encrypted in the database, not in `.env`. After restoring a database onto a server with a different `PLANWISE_SECRET_KEY`, enter them again.
+* **Proxy:** if the server reaches the internet through a proxy, set `HTTPS_PROXY` in `.env` and run `docker compose up -d`.
+* **"The connection to the service is not trusted":** the network inspects HTTPS traffic. Put its root certificate in `deploy/ca` (see the README there) and run `docker compose restart api worker`.
+* **Recordings** live in the `meetings` volume and are not backed up. They are deleted 14 days after the minutes are ready (changeable in the admin screen).
+* **"The minutes never arrive":** open the meeting; a failed one says why and offers Try again. If it stays on Waiting, check the worker on the Status page and `docker compose logs worker`.
+* **Switching it off:** remove both keys in the admin screen. Existing minutes stay readable.
+
 ## Disk space
 
 The Status page warns at 80 % full and is critical at 90 %. Uploads stop when less than 5 GB or 10 % is free.
@@ -74,6 +85,7 @@ The Status page warns at 80 % full and is critical at 90 %. Uploads stop when le
 * See what uses space: `docker system df` and `du -sh /var/lib/docker/volumes/*`.
 * Remove old images: `docker image prune -a` (keeps images in use).
 * Old local backups are removed automatically (the last 2 are kept). Safety dumps from upgrades: the last 3 are kept.
+* Meeting recordings (if that feature is on): about 15 MB per hour kept, and about 115 MB per hour while a meeting is being processed.
 * Growth: roughly the database plus attachments plus 2 GB, and about 15 GB a year of attachments at 30 people.
 
 ## HTTPS certificate

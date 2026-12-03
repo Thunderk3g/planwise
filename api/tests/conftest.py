@@ -42,6 +42,7 @@ APP_PASSWORD = os.environ.get("PLANWISE_APP_PASSWORD", "dev-app")
 BACKUP_PASSWORD = os.environ.get("PLANWISE_BACKUP_PASSWORD", "dev-backup")
 VALKEY_URL = os.environ.get("VALKEY_URL", "redis://valkey:6379/15")
 ATTACHMENTS_DIR = os.environ.get("TEST_ATTACHMENTS_DIR", "/tmp/planwise-test-attachments")
+MEETINGS_DIR = os.environ.get("TEST_MEETINGS_DIR", "/tmp/planwise-test-meetings")
 # TRUNCATE ... CASCADE empties everything else
 APP_TABLES = "users, projects, job_runs, project_groups, teams"
 
@@ -71,6 +72,7 @@ def make_settings(**overrides: object) -> Settings:
         "planwise_secret_key": "test-secret-key-0123456789",
         "fast_password_hashing": True,
         "attachments_dir": ATTACHMENTS_DIR,
+        "meetings_dir": MEETINGS_DIR,
         "disk_min_free_bytes": 1024,
         "disk_min_free_ratio": 0.0,
     }

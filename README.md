@@ -1,13 +1,14 @@
 # Planwise
 
-Planwise is a self-hosted work tracker for small teams (20–30 people), built to replace Jira. It runs as one Docker Compose stack on a single 2 vCPU / 4 GB VM. It uses no outside services at runtime: no SaaS, no CDNs, no telemetry.
+Planwise is a self-hosted work tracker for small teams (20–30 people), built to replace Jira. It runs as one Docker Compose stack on a single 2 vCPU / 4 GB VM. By default it uses no outside services at runtime: no SaaS, no CDNs, no telemetry. One optional feature, Meetings and AI, sends meeting recordings and text to services an admin chooses; it is off until an admin enters keys ([`docs/meetings.md`](docs/meetings.md)).
 
-**Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, printable reports (project status, time by person, all projects), CSV export, admin screens, and verified encrypted backups. The operations guide is [`docs/ops.md`](docs/ops.md).
+**Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, printable reports (project status, time by person, all projects), CSV export, admin screens, and verified encrypted backups. Added since: optional meeting recording with AI-written minutes and proposed tasks, and AI drafts for task descriptions and sub-tasks. The operations guide is [`docs/ops.md`](docs/ops.md).
 
 * What the owner asked for: [`docs/requirements.md`](docs/requirements.md)
 * How it is built and why: [`docs/architecture.md`](docs/architecture.md)
 * Design review findings: [`concepts_brief.md`](concepts_brief.md)
 * Running it day to day (install, email, backups, restore, upgrades, problems): [`docs/ops.md`](docs/ops.md)
+* Meetings and AI, the optional feature that uses outside services: [`docs/meetings.md`](docs/meetings.md)
 
 ## Using Planwise (for everyone)
 
@@ -138,7 +139,8 @@ To roll back, unpack the previous bundle and run `scripts/upgrade.sh <previous-v
 
 ## Security notes
 
-* **No outside contact at runtime:** Planwise talks only to GitHub (for backups), to SMTP if configured, and to Let's Encrypt in that TLS mode.
+* **No outside contact at runtime by default:** Planwise talks only to GitHub (for backups), to SMTP if configured, and to Let's Encrypt in that TLS mode.
+* **Meetings and AI (optional, off by default):** once an admin enters keys, meeting recordings go to the chosen speech-to-text service and meeting text to the chosen AI service. The keys are stored encrypted, only named people can use the feature, and recordings are never in backups. [`docs/meetings.md`](docs/meetings.md) lists exactly what is sent.
 * **Secrets:** they live only in `.env`, which is backed up encrypted.
 * **Containers:** every container runs as a non-root user, with all Linux capabilities dropped.
 * **Database access:** the API's database user can't change the schema or truncate tables.

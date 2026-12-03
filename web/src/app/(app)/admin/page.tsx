@@ -209,6 +209,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                     <div className="font-medium">
                       {user.display_name}{" "}
                       {user.is_admin ? <Badge>Admin</Badge> : null}{" "}
+                      {user.ai_access && !user.is_admin ? <Badge tone="in_progress">Meetings and AI</Badge> : null}{" "}
                       {!user.is_active ? <Badge tone="warn">Deactivated</Badge> : null}{" "}
                       {user.sign_in_locked ? <Badge tone="danger">Sign-in locked</Badge> : null}
                     </div>
@@ -237,6 +238,16 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                           >
                             {user.is_admin ? "Remove admin" : "Make admin"}
                           </Button>
+                          {user.is_admin || !user.is_active ? null : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              title="Meetings and AI send recordings and text to outside services. Admins always have access."
+                              onClick={() => update.mutate({ id: user.id, changes: { ai_access: !user.ai_access } })}
+                            >
+                              {user.ai_access ? "Remove Meetings and AI" : "Allow Meetings and AI"}
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="ghost"

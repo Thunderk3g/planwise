@@ -431,11 +431,22 @@ function DescriptionEditor({
   const draft = useDraft<{ text: string; baseHash: string } | null>(me.user.id, `issue:${issue.id}:description`, null);
   const editing = draft.value !== null;
   const [theirs, setTheirs] = useState<{ text: string; hash: string } | null>(null);
+  // Meetings and AI (optional): a draft to read and change. Nothing is saved until Save.
+  const [fromAi, setFromAi] = useState(false);
+  const aiDraft = useMutation({
+    mutationFn: () => apiPost<{ text: string }>(`/issues/${issue.key}/ai/description`),
+    onSuccess: (data) => {
+      setFromAi(true);
+      draft.setValue({ text: data.text, baseHash: issue.description_hash });
+    },
+  });
+  const canDraft = canWrite && me.ai.access && me.ai.ai_ready;
   const save = useMutation({
     mutationFn: (body: { description_md: string; description_base_hash: string }) => apiPatch<IssueDetail>(`/issues/${issue.key}`, body),
     onSuccess: (data) => {
       draft.clear();
       draft.reset(null);
+      setFromAi(false);
       setTheirs(null);
       onSaved(data);
     },
@@ -456,14 +467,26 @@ function DescriptionEditor({
           Description
         </h2>
         {canWrite && !editing ? (
-          <Button variant="ghost" size="sm" onClick={() => draft.setValue({ text: issue.description_md, baseHash: issue.description_hash })}>
-            Edit
-          </Button>
+          <span className="flex gap-1">
+            {canDraft ? (
+              <Button variant="ghost" size="sm" disabled={aiDraft.isPending} title="Sends this task's title and description to the AI service." onClick={() => aiDraft.mutate()}>
+                {aiDraft.isPending ? "Drafting…" : "Draft with AI"}
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={() => draft.setValue({ text: issue.description_md, baseHash: issue.description_hash })}>
+              Edit
+            </Button>
+          </span>
         ) : null}
       </div>
+      {aiDraft.error && !editing ? <Alert tone="danger">{errorText(aiDraft.error)}</Alert> : null}
       {editing ? (
         <div className="flex flex-col gap-2">
-          {draft.restored ? <Alert tone="info">We kept the changes you hadn&apos;t saved.</Alert> : null}
+          {fromAi ? (
+            <Alert tone="info">This draft was written by AI. Read it and change what is wrong; nothing is saved until you press Save. Cancel keeps the description as it was.</Alert>
+          ) : draft.restored ? (
+            <Alert tone="info">We kept the changes you hadn&apos;t saved.</Alert>
+          ) : null}
           <MarkdownEditor
             label="Description"
             value={draft.value!.text}
@@ -487,6 +510,7 @@ function DescriptionEditor({
                   onClick={() => {
                     draft.clear();
                     draft.reset(null);
+                    setFromAi(false);
                     setTheirs(null);
                   }}
                 >
@@ -507,6 +531,7 @@ function DescriptionEditor({
               onClick={() => {
                 draft.clear();
                 draft.reset(null);
+                setFromAi(false);
                 setTheirs(null);
               }}
             >

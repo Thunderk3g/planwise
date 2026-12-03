@@ -8,6 +8,7 @@ import { createContext, useContext, type ReactNode } from "react";
 import { ErrorState, Loading } from "@/components/page";
 import { ProjectAvatar } from "@/components/project/avatar";
 import { Progress } from "@/components/project/planning";
+import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { apiGet } from "@/lib/api";
@@ -50,9 +51,10 @@ export const MODULE_LABEL: Record<ModuleKey, string> = {
   timesheet: "Time",
   documents: "Documents",
   pages: "Pages",
+  meetings: "Meetings",
 };
 
-function tabs(key: string): Tab[] {
+function tabs(key: string, meetings: boolean): Tab[] {
   const on = (name: ModuleKey) => (p: Project) => p.modules?.[name] !== false;
   return [
     { href: `/p/${key}/dashboard`, label: "Dashboard", show: on("dashboard") },
@@ -66,6 +68,8 @@ function tabs(key: string): Tab[] {
     { href: `/p/${key}/time`, label: "Time", show: on("timesheet") },
     { href: `/p/${key}/documents`, label: "Documents", show: on("documents") },
     { href: `/p/${key}/pages`, label: "Pages", show: on("pages") },
+    // Only for people a Planwise admin has named for Meetings and AI.
+    { href: `/p/${key}/meetings`, label: "Meetings", show: (p) => meetings && on("meetings")(p) },
     { href: `/p/${key}/about`, label: "About" },
     { href: `/p/${key}/settings`, label: "Settings", show: (p) => p.role === "admin" },
   ];
@@ -74,6 +78,7 @@ function tabs(key: string): Tab[] {
 export function ProjectFrame({ children }: { children: ReactNode }) {
   const key = useProjectKey();
   const pathname = usePathname();
+  const me = useMe();
   const query = useQuery({
     queryKey: projectQueryKey(key),
     queryFn: () => apiGet<Project>(`/projects/${encodeURIComponent(key)}`),
@@ -83,7 +88,7 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
   if (query.error) return <ErrorState error={query.error} what={`the project ${key}`} />;
   const project = query.data;
   const canWrite = !project.is_archived && (project.role === "member" || project.role === "admin");
-  const visibleTabs = tabs(project.key).filter((tab) => !tab.show || tab.show(project));
+  const visibleTabs = tabs(project.key, me.ai.access).filter((tab) => !tab.show || tab.show(project));
 
   return (
     <ProjectContext.Provider value={{ project, canWrite, isAdmin: project.role === "admin" }}>

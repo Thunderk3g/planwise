@@ -26,12 +26,12 @@ ENV PATH=/app/.venv/bin:$PATH
 CMD ["pytest"]
 
 FROM base AS runtime
-# A new attachments volume takes its owner from /data/attachments, so uploads work on a
-# fresh install.
+# A new volume takes its owner from the folder it is mounted on, so uploads and meeting
+# recordings work on a fresh install.
 RUN groupadd --gid 10001 planwise \
  && useradd --uid 10001 --gid planwise --no-create-home --shell /usr/sbin/nologin planwise \
- && mkdir -p /data/attachments \
- && chown 10001:10001 /data/attachments
+ && mkdir -p /data/attachments /data/meetings \
+ && chown 10001:10001 /data/attachments /data/meetings
 COPY --from=build /app /app
 ENV PATH=/app/.venv/bin:$PATH
 ARG PLANWISE_VERSION=dev

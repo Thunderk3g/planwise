@@ -8,6 +8,8 @@ export type Me = {
   time_zone: string;
   smtp_configured: boolean;
   session: { idle_deadline: string; absolute_deadline: string };
+  /** Meetings and AI (optional): whether this person may use it, and whether it is set up. */
+  ai: { access: boolean; ai_ready: boolean; meetings_ready: boolean };
 };
 
 /** A report: figures and named tables. The page, the printout and the CSV read the same data. */
@@ -89,7 +91,8 @@ export type ModuleKey =
   | "bugs"
   | "documents"
   | "pages"
-  | "dashboard";
+  | "dashboard"
+  | "meetings";
 
 export type Member = {
   user: { id: string; display_name: string; email: string; is_active: boolean; is_admin: boolean };
@@ -107,6 +110,7 @@ export type AdminUser = {
   deactivated_at: string | null;
   projects: number;
   sign_in_locked: boolean;
+  ai_access: boolean;
 };
 
 export type Invite = {
@@ -396,4 +400,91 @@ export type Sprint = {
   issue_count: number;
   done_count: number;
   points: number;
+};
+
+/** Meetings and AI (optional feature, docs/meetings.md). */
+export type MeetingStatus = "uploading" | "queued" | "processing" | "ready" | "failed";
+
+export type Meeting = {
+  id: string;
+  title: string;
+  held_on: string;
+  language: string;
+  minutes_language: string;
+  source: "recording" | "upload";
+  status: MeetingStatus;
+  stage: string;
+  progress: number;
+  error_code: string | null;
+  error: string | null;
+  duration_seconds: number;
+  size_bytes: number;
+  next_seq: number;
+  summary: string;
+  open_proposals: number;
+  audio_available: boolean;
+  audio_delete_after: string | null;
+  created_by: UserBrief | null;
+  created_at: string;
+  processed_at: string | null;
+};
+
+export type MeetingProposal = {
+  id: string;
+  position: number;
+  title: string;
+  description: string;
+  assignee: UserBrief | null;
+  assignee_spoken: string;
+  due_date: string | null;
+  due_spoken: string;
+  task_list_id: string | null;
+  priority: number;
+  quote: string;
+  status: "proposed" | "accepted" | "dropped";
+  issue_key: string | null;
+};
+
+export type MeetingDetail = Meeting & {
+  minutes_html: string;
+  decisions: string[];
+  transcript: string;
+  transcript_clean: string;
+  usage: Partial<Record<"speech_calls" | "speech_seconds" | "ai_calls" | "ai_input_tokens" | "ai_output_tokens", number>>;
+  proposals: MeetingProposal[];
+};
+
+export type MeetingList = {
+  ready: boolean;
+  languages: Record<string, string>;
+  minutes_languages: Record<string, string>;
+  max_seconds: number;
+  max_bytes: number;
+  services: { speech: string; ai: string };
+  meetings: Meeting[];
+};
+
+export type OutsideService = {
+  provider: string;
+  model: string;
+  key_set: boolean;
+  key_unreadable?: boolean;
+  key_hint: string;
+  options: { mode?: string };
+  updated_at?: string;
+  updated_by?: UserBrief | null;
+};
+
+export type AiLimits = { audio_retention_days: number; monthly_audio_hours: number; daily_drafts: number };
+
+export type Integrations = {
+  speech: OutsideService;
+  ai: OutsideService;
+  limits: AiLimits;
+  usage: { since: string; audio_minutes: number; input_tokens: number; output_tokens: number; calls: number };
+  meetings_ready: boolean;
+  ai_ready: boolean;
+  speech_providers: { id: string; label: string; default_model: string; hint: string }[];
+  ai_providers: { id: string; label: string; default_model: string; host: string }[];
+  speech_modes: string[];
 };

@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     disk_min_free_bytes: int = 5 * 1024 * 1024 * 1024
     disk_min_free_ratio: float = 0.10
 
+    # Meetings and AI (optional; off until an admin enters keys on the Admin screen).
+    # Recordings live on their own volume, which is never backed up (docs/meetings.md).
+    meetings_dir: str = "/data/meetings"
+    meeting_max_bytes: int = 600 * 1024 * 1024
+    meeting_max_seconds: int = 3 * 60 * 60
+
     # Tests only: cheaper argon2 parameters. Production always uses architecture.md 4.2.
     fast_password_hashing: bool = False
 
