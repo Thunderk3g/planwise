@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, tzinfo
 from typing import Any
 
 from sqlalchemy import func, select
@@ -18,6 +18,11 @@ EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def local_today(tz: tzinfo) -> date:
+    """Today's date in the Planwise time zone (settings.tz), not the container's."""
+    return utcnow().astimezone(tz).date()
 
 
 def field_error(field: str, problem: str) -> AppError:

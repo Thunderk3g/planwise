@@ -59,6 +59,14 @@ No telemetry leaves the VM.
 * **Admin limits:** no protection of data from global Admins beyond the audit trail.
 * **Email:** delivered at least once, not exactly once.
 
+**Reports (`/reports`):** three reports, built in `api/app/services/report_pages.py`: project status, time by person, and all projects. Each is one response of named tables; the page, the printout and the CSV read that same response, so a figure is worked out once.
+
+* **Two kinds of figure.** *Position* figures (completion, overdue, open bugs, estimates, hours to date) show how things stand when the report is made. *Activity* figures (hours logged, tasks created and finished) follow the chosen period. Planwise keeps no daily history, so no report rebuilds a past day. The default period is the last 30 days in `PLANWISE_TZ`; the longest is one year.
+* **Who sees what.** The project status report is open to every member of the project. The two cross-project reports are `user` actions, so the filter lives in the service: they start from `visible_project_ids(actor)`. The time report shows everyone's hours in projects the reader administers, and only the reader's own hours elsewhere.
+* **CSV.** One file per report (`….csv` beside each report route), for project admins. Cross-project files hold only the projects the reader administers. Every download writes a `report.csv` audit event with the report name and the period. Cells pass through the same formula guard as the issue export.
+* **PDF.** There is no PDF generator. Report pages have print rules (`web/src/app/globals.css`): the app header is hidden, the light palette is pinned, table headers repeat, and the wide report prints landscape. People print to PDF from the browser.
+* **Logging.** Each report writes one log line: report name, project count, period, row count and duration.
+
 **Demo branch (`demo-zoho`):** the demo brief (`concepts_brief_zoho_features.md`) overrides three of the non-goals above on that branch only. It adds sub-tasks (one level), "waits for" links between tasks, time logs with a weekly timesheet and approval, per-project custom fields, simple rules that act when a task is created or changes status, and following a task. It also adds phases and task lists, project groups, owners and dates, a project gallery, a read-only Gantt chart, pages, teams and a home dashboard. The list of what was built and what was left out is in `docs/zoho-feature-list.md` and the brief.
 
 ## 3. Architecture
@@ -137,7 +145,8 @@ The backend uses sync FastAPI endpoints with sync SQLAlchemy and psycopg 3. Thir
 * Next.js 16 (App Router, `output: "standalone"`), TypeScript, Tailwind 4, shadcn/ui, TanStack Query, and dnd-kit for the board (Phase 3).
 * The browser fetches all data from `/api/v1` through Caddy. The Next.js server never calls the API.
 * `proxy.ts` does two things. It creates a nonce for each request and sets it both on the forwarded request headers and in the response CSP; the nonce means every page renders dynamically. It also redirects to `/login` when there is no session cookie (it only checks that the cookie exists).
-* There are no web fonts for Latin text; the system font stack is used. Noto Sans Devanagari is self-hosted from `@fontsource-variable/noto-sans-devanagari` and bundled by Next.js. `NEXT_TELEMETRY_DISABLED=1` is set at build time and at run time.
+* Fonts are self-hosted and bundled by Next.js, so no page asks another site for one: Noto Sans for Latin text, Noto Sans Mono for keys and code, and Noto Sans Devanagari (`@fontsource-variable/noto-sans`, `-noto-sans-mono`, `-noto-sans-devanagari`).
+* **Layout and look.** Every signed-in page uses one frame (`components/app-shell.tsx`): a fixed menu on the left with the main places and the reader's projects, and a top bar with search, Create, the bell and the account menu. On a phone the menu folds behind a button. Colours, radius and fonts are tokens in `app/globals.css`, with a light and a dark set; there is one accent colour, used for actions, links, the current place and progress. Status colours are fixed per meaning and always come with a word or icon. Pages sit on a light grey canvas and content sits in white cards without shadows. Summary figures use `StatStrip` (`components/page.tsx`). `NEXT_TELEMETRY_DISABLED=1` is set at build time and at run time.
 * The package lockfile is generated inside the Linux Node container, so it includes the Linux-only native packages (M26).
 
 ## 4. Security
@@ -162,7 +171,7 @@ Action("issue.update", resource="issue", lookup=issue_by_project_key_number,
   * every write action as a Viewer → 403;
   * every action as a non-member → 404;
   * every body field that holds an ID (`status_id`, `sprint_id`, `parent_id`, `label_ids`, the neighbours in a move, `comment_id`, `assignee_id`, mentions, `saved_filter.project_id`) filled with an ID from another project → 404 or 422.
-* **Read paths:** every read path starts from `visible_project_ids(actor)` and has its own non-member test. Read paths are: lists, search, My Work, calendar, bell, digest, email jobs, due-soon sweep, dashboard stats, CSV export, epic children, sprint view, and running a saved filter.
+* **Read paths:** every read path starts from `visible_project_ids(actor)` and has its own non-member test. Read paths are: lists, search, My Work, calendar, bell, digest, email jobs, due-soon sweep, dashboard stats, CSV export, epic children, sprint view, running a saved filter, and the two cross-project reports (all projects, time by person).
 * **Body IDs:** in services, the assignee and every mentioned user must be members of the project. In the schema, composite foreign keys make a cross-project reference impossible (section 5).
 
 | Action group | Viewer | Member | Project Admin | Global Admin |
@@ -172,6 +181,8 @@ Action("issue.update", resource="issue", lookup=issue_by_project_key_number,
 | Edit or delete own comments | – | ✓ | ✓ | ✓ |
 | Delete others' comments; hide and restore issues | – | – | ✓ | ✓ |
 | Statuses, labels, sprints, members, archive, project CSV export | – | – | ✓ | ✓ |
+| Reports on screen and in print: project status, all projects, own hours | ✓ | ✓ | ✓ | ✓ |
+| Reports: other people's hours in the project; report CSV (audited) | – | – | ✓ | ✓ |
 | Create projects, invite/deactivate users, reset links, full export, status page | – | – | – | ✓ |
 
 People who only file requests join as Members (O5). History records every change they make.

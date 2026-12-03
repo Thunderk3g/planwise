@@ -10,6 +10,46 @@ export type Me = {
   session: { idle_deadline: string; absolute_deadline: string };
 };
 
+/** A report: figures and named tables. The page, the printout and the CSV read the same data. */
+export type ReportBasis = "position" | "activity";
+export type ReportColumn = {
+  key: string;
+  label: string;
+  kind: "text" | "number" | "hours" | "percent" | "date" | "issue" | "project";
+};
+export type ReportRow = Record<string, string | number | null>;
+export type ReportTable = {
+  id: string;
+  title: string;
+  basis: ReportBasis;
+  columns: ReportColumn[];
+  rows: ReportRow[];
+  total: ReportRow | null;
+  note: string;
+  empty: string;
+};
+export type ReportFigure = {
+  label: string;
+  value: number;
+  kind: "number" | "hours" | "percent";
+  basis: ReportBasis;
+  detail: string;
+};
+export type Report = {
+  report: string;
+  title: string;
+  project?: { key: string; name: string } | null;
+  scope: string;
+  can_export: boolean;
+  summary: ReportFigure[];
+  tables: ReportTable[];
+  definitions: string[];
+  generated_at: string;
+  generated_by: string;
+  timezone: string;
+  period: { start_date: string; end_date: string };
+};
+
 export type UserBrief = { id: string; display_name: string; is_active?: boolean };
 export type DirectoryUser = { id: string; display_name: string; email: string };
 

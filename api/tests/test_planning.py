@@ -481,3 +481,12 @@ def test_people_see_nothing_from_projects_they_are_not_in(
         assert marker not in response.text, path
     assert error_code(outsider.get("/projects/MKT/outline")) == "not_found"
     assert marker in lead.get("/home").text
+    # The cross-project reports show project and people names, so those are the markers there.
+    for path in ("/reports/projects", "/reports/time"):
+        response = outsider.get(path)
+        assert response.status_code == 200, f"{path}: {response.text}"
+        for hidden in ("MKT", "Asha Lead"):
+            assert hidden not in response.text, path
+        assert "MKT" in lead.get(path).text, path
+    assert error_code(outsider.get("/projects/MKT/reports/status")) == "not_found"
+    assert error_code(outsider.get("/reports/time?project=MKT")) == "not_found"

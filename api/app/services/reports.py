@@ -10,7 +10,7 @@ import csv
 import io
 import uuid
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from sqlalchemy import and_, func, select
@@ -43,6 +43,7 @@ CSV_COLUMNS = (
 )  # fmt: skip
 PRIORITY = {1: "Highest", 2: "High", 3: "Medium", 4: "Low", 5: "Lowest"}
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+BOM = "\ufeff"  # so Excel reads the file as UTF-8
 
 
 def safe_cell(value: Any) -> str:
@@ -50,7 +51,7 @@ def safe_cell(value: Any) -> str:
     return "'" + text if text.startswith(_FORMULA_START) else text
 
 
-def project_stats(db: Session, project: Project) -> dict[str, Any]:
+def project_stats(db: Session, project: Project, today: date) -> dict[str, Any]:
     open_where = and_(Issue.project_id == project.id, Issue.deleted_at.is_(None))
     by_status = [
         {"id": s.id, "name": s.name, "category": s.category, "count": count}
@@ -78,7 +79,6 @@ def project_stats(db: Session, project: Project) -> dict[str, Any]:
             .order_by(func.count().desc())
         )
     ]
-    today = utcnow().astimezone().date()
     overdue = db.scalars(
         joined.where(not_done, Issue.due_date < today).order_by(Issue.due_date).limit(20)
     ).all()
@@ -125,7 +125,7 @@ def export_rows(database: Database, project_id: uuid.UUID | None) -> Iterator[st
     """CSV text, one chunk at a time, read in its own short transaction."""
     buffer = io.StringIO()
     writer = csv.writer(buffer)
-    yield "﻿"
+    yield BOM
     writer.writerow(CSV_COLUMNS)
     with database.session() as db:
         labels: dict[uuid.UUID, list[str]] = {}
