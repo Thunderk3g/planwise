@@ -1,9 +1,10 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 
 import { DueDate, IssueLink } from "@/components/issue/bits";
-import { ErrorState, Loading } from "@/components/page";
+import { ErrorState, Loading, StatStrip } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { Progress, dateRange, hours } from "@/components/project/planning";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -62,14 +63,14 @@ export default function DashboardPage() {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card className="lg:col-span-2">
-        <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2 pt-6">
+        <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2 pt-5">
           <div>
             <div className="text-3xl font-bold tabular-nums">{s.rollup.percent_complete}%</div>
             <div className="text-sm text-muted-foreground">of the project is complete</div>
           </div>
           <div className="min-w-40 flex-1">
-            <div className="h-3 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${s.rollup.percent_complete}% complete`}>
-              <div className="h-3 rounded-full bg-green-600" style={{ width: `${s.rollup.percent_complete}%` }} />
+            <div className="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${s.rollup.percent_complete}% complete`}>
+              <div className="h-2 rounded-full bg-primary" style={{ width: `${s.rollup.percent_complete}%` }} />
             </div>
             <div className="mt-1 text-sm text-muted-foreground">
               {s.rollup.done_count} of {s.rollup.task_count} tasks done · {dateRange(project.start_date ?? s.rollup.start_date, project.end_date ?? s.rollup.end_date)}
@@ -81,22 +82,19 @@ export default function DashboardPage() {
             </div>
             <div className="text-muted-foreground">of {hours(s.rollup.estimate_hours)} planned</div>
           </div>
+          <Link href={`/reports/status?project=${project.key}`} className="text-sm underline">
+            Status report (print or CSV)
+          </Link>
         </CardContent>
       </Card>
-      <div className="grid grid-cols-3 gap-3 lg:col-span-2">
-        {[
+      <StatStrip
+        className="lg:col-span-2"
+        stats={[
           { label: "Open items", value: s.open },
           { label: "Created in the last 7 days", value: s.created_last_7_days },
           { label: "Finished in the last 7 days", value: s.closed_last_7_days },
-        ].map((tile) => (
-          <Card key={tile.label}>
-            <CardContent className="pt-6">
-              <div className="text-3xl font-bold tabular-nums">{tile.value}</div>
-              <div className="text-sm text-muted-foreground">{tile.label}</div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+        ]}
+      />
       <Card>
         <CardHeader><CardTitle>By status</CardTitle></CardHeader>
         <CardContent><Bars rows={s.by_status.map((r) => ({ label: r.name, count: r.count, color: BAR[r.category] }))} /></CardContent>

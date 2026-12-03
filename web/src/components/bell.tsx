@@ -148,7 +148,7 @@ export function NotificationList() {
       ) : items.length === 0 ? (
         <p className="text-muted-foreground">Nothing here.</p>
       ) : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg border bg-card">
           {items.map((item) => (
             <BellItem
               key={item.id}

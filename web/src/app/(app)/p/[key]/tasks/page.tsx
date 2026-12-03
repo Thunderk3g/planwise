@@ -99,7 +99,7 @@ export default function TasksPage() {
         </EmptyState>
       ) : null}
       {data.phases.map((phase) => (
-        <section key={phase.id} aria-label={phase.name} className="overflow-hidden rounded-lg border">
+        <section key={phase.id} aria-label={phase.name} className="overflow-hidden rounded-lg border bg-card">
           <header className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-muted/60 px-3 py-2">
             <button type="button" className="flex items-center gap-2 text-left font-semibold" aria-expanded={!closed.has(phase.id)} onClick={() => toggle(phase.id)}>
               <span aria-hidden>{closed.has(phase.id) ? "▸" : "▾"}</span>
@@ -151,7 +151,7 @@ export default function TasksPage() {
         </section>
       ))}
       {loose.length ? (
-        <section aria-label="Task lists outside a phase" className="overflow-hidden rounded-lg border">
+        <section aria-label="Task lists outside a phase" className="overflow-hidden rounded-lg border bg-card">
           <header className="bg-muted/60 px-3 py-2 font-semibold">Not in a phase</header>
           {loose.map((list) => (
             <ListBlock
@@ -167,7 +167,7 @@ export default function TasksPage() {
         </section>
       ) : null}
       {unlisted.length ? (
-        <section aria-label="Tasks outside a list" className="overflow-hidden rounded-lg border">
+        <section aria-label="Tasks outside a list" className="overflow-hidden rounded-lg border bg-card">
           <header className="bg-muted/60 px-3 py-2 font-semibold">
             Not in a task list <span className="text-sm font-normal text-muted-foreground">({unlisted.length})</span>
           </header>

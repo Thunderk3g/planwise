@@ -107,7 +107,7 @@ export function Calendar({ project }: { project?: string }) {
       ) : items.error ? (
         <ErrorState error={items.error} />
       ) : wide ? (
-        <div className="grid grid-cols-7 overflow-hidden rounded-lg border text-sm" role="grid" aria-label={label}>
+        <div className="grid grid-cols-7 overflow-hidden rounded-lg border bg-card text-sm" role="grid" aria-label={label}>
           {WEEKDAYS.map((d) => (
             <div key={d} role="columnheader" className="border-b bg-muted/50 px-2 py-1 text-xs font-medium text-muted-foreground">
               {d}

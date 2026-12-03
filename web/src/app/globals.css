@@ -1,43 +1,47 @@
 @import "tailwindcss";
 
-/* shadcn/ui neutral theme. Fonts: the system stack for Latin text, plus the
-   self-hosted Noto Sans Devanagari for devices without a Nepali font (architecture.md 3.4). */
+/* Planwise theme: plain and quiet. Dark ink on light paper, with one accent colour for
+   actions, links, the current place and progress. Status colours (grey, blue, green, amber, red) keep one
+   meaning each everywhere and are never the only cue: every status also has words.
+   Fonts are self-hosted and from one family, so English, Nepali and Hindi text sit together
+   evenly in a task title: Noto Sans for Latin text, Noto Sans Mono for keys, and Noto Sans
+   Devanagari for devices without a Nepali or Hindi font (architecture.md 3.4). */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.45 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --success: oklch(0.52 0.14 150);
-  --danger: oklch(0.55 0.2 27);
-  --radius: 0.625rem;
+  --background: #f3f5f6;
+  --foreground: #13232b;
+  --card: #ffffff;
+  --card-foreground: #13232b;
+  --primary: #0b6676;
+  --primary-foreground: #ffffff;
+  --muted: #e9eef0;
+  --muted-foreground: #526268;
+  --accent: #e3eef0;
+  --accent-foreground: #0a4853;
+  --border: #dae1e4;
+  --input: #c3cdd1;
+  --ring: #0b6676;
+  --success: #16803c;
+  --danger: #c32a2a;
+  --radius: 0.5rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.145 0 0);
-    --foreground: oklch(0.985 0 0);
-    --card: oklch(0.205 0 0);
-    --card-foreground: oklch(0.985 0 0);
-    --primary: oklch(0.922 0 0);
-    --primary-foreground: oklch(0.205 0 0);
-    --muted: oklch(0.269 0 0);
-    --muted-foreground: oklch(0.708 0 0);
-    --accent: oklch(0.269 0 0);
-    --accent-foreground: oklch(0.985 0 0);
-    --border: oklch(1 0 0 / 12%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.556 0 0);
-    --success: oklch(0.7 0.15 150);
-    --danger: oklch(0.7 0.19 22);
+    --background: #0b1417;
+    --foreground: #e4ecee;
+    --card: #121d22;
+    --card-foreground: #e4ecee;
+    --primary: #5cc0cf;
+    --primary-foreground: #04252b;
+    --muted: #1b2a30;
+    --muted-foreground: #9bb0b6;
+    --accent: #1a3037;
+    --accent-foreground: #d5f0f4;
+    --border: #24363d;
+    --input: #34494f;
+    --ring: #5cc0cf;
+    --success: #53c57f;
+    --danger: #f17f7f;
   }
 }
 
@@ -57,10 +61,11 @@
   --color-ring: var(--ring);
   --color-success: var(--success);
   --color-danger: var(--danger);
-  --radius-lg: var(--radius);
-  --radius-md: calc(var(--radius) - 2px);
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans",
-    "Noto Sans Devanagari Variable", "Nirmala UI", sans-serif;
+  --radius-lg: calc(var(--radius) + 2px);
+  --radius-md: var(--radius);
+  --font-sans: "Noto Sans Variable", system-ui, -apple-system, "Segoe UI", Roboto,
+    "Noto Sans", "Noto Sans Devanagari Variable", "Nirmala UI", sans-serif;
+  --font-mono: "Noto Sans Mono Variable", ui-monospace, "Cascadia Code", Consolas, monospace;
 }
 
 @layer base {
@@ -71,6 +76,75 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
+  }
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.011em;
+  }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 22%, transparent);
+  }
+  /* One visible keyboard focus everywhere, in the signal colour. */
+  :focus-visible {
+    outline-color: var(--ring);
+  }
+  progress {
+    accent-color: var(--primary);
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--primary);
+  }
+}
+
+/* Printing. The app header is hidden with print:hidden; these rules pin the light palette
+   (a dark screen must not print dark), keep bar colours, and keep tables readable across
+   pages. Reports are the pages meant for print. */
+@page {
+  margin: 14mm;
+}
+@page wide {
+  size: A4 landscape;
+  margin: 12mm;
+}
+@media print {
+  :root {
+    --background: #ffffff;
+    --foreground: #13232b;
+    --card: #ffffff;
+    --card-foreground: #13232b;
+    --primary: #0b6676;
+    --primary-foreground: #ffffff;
+    --muted: #e9eef0;
+    --muted-foreground: #46555b;
+    --accent: #e3eef0;
+    --accent-foreground: #0a4853;
+    --border: #c9d2d6;
+    --input: #c3cdd1;
+    --success: #16803c;
+    --danger: #c32a2a;
+  }
+  .report-sheet {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .report-wide {
+    page: wide;
+  }
+  .report-sheet thead {
+    display: table-header-group;
+  }
+  .report-sheet tr,
+  .report-sheet li,
+  .report-block {
+    break-inside: avoid;
+  }
+  .report-sheet h2 {
+    break-after: avoid;
+  }
+  .report-sheet a {
+    text-decoration: none;
   }
 }
 
@@ -111,7 +185,7 @@
   text-underline-offset: 2px;
 }
 .markdown code {
-  font-family: ui-monospace, "Cascadia Code", Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.9em;
   background: var(--muted);
   border-radius: 4px;

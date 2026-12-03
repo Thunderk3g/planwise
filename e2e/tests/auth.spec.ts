@@ -13,7 +13,7 @@ test("signing in, landing on projects, and signing out", async ({ page }) => {
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/projects$/);
-  await expect(page.getByRole("link", { name: /E2E Team/ })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: /E2E Team/ })).toBeVisible();
 
   await page.getByRole("button", { name: /Account:/ }).click();
   await page.getByRole("menuitem", { name: "Sign out" }).click();

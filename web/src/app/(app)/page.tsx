@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 
 import { DueDate, IssueLink, StatusBadge } from "@/components/issue/bits";
-import { ErrorState, Loading, PageHeader } from "@/components/page";
+import { ErrorState, Loading, PageHeader, StatStrip } from "@/components/page";
 import { Progress } from "@/components/project/planning";
 import { useMe } from "@/components/session";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -43,14 +43,7 @@ export default function Home() {
     <>
       <PageHeader title={`Hello, ${me.user.display_name.split(" ")[0]}`} description={`Today is ${formatDueDate(data.today)}.`} />
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5 lg:col-span-3">
-          {tiles.map((tile) => (
-            <Link key={tile.label} href={tile.href} className="rounded-lg border bg-card p-4 shadow-sm transition-colors hover:border-ring">
-              <div className={cn("text-3xl font-bold tabular-nums", tile.danger && "text-danger")}>{tile.value}</div>
-              <div className="text-sm text-muted-foreground">{tile.label}</div>
-            </Link>
-          ))}
-        </div>
+        <StatStrip stats={tiles} className="lg:col-span-3" />
         <Card className="lg:col-span-2">
           <CardHeader>
             <CardTitle>My tasks</CardTitle>
@@ -87,7 +80,7 @@ export default function Home() {
               {data.week.days.map((day) => (
                 <div key={day.date} className="flex flex-1 flex-col items-center gap-1">
                   <span className="text-xs tabular-nums text-muted-foreground">{day.hours || ""}</span>
-                  <span className={cn("w-full rounded-t", day.date === data.today ? "bg-primary" : "bg-primary/50")} style={{ height: `${Math.max(2, (day.hours / maxHours) * 84)}px` }} />
+                  <span className={cn("w-full rounded-t-sm", day.date === data.today ? "bg-primary" : "bg-primary/35")} style={{ height: `${Math.max(2, (day.hours / maxHours) * 84)}px` }} />
                   <span className="text-xs text-muted-foreground">{WEEKDAY.format(new Date(`${day.date}T00:00:00Z`))}</span>
                 </div>
               ))}

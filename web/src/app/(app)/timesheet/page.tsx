@@ -68,7 +68,7 @@ export default function TimesheetPage() {
       ) : sheet.data.rows.length === 0 ? (
         <EmptyState title="No tasks to log time on">Tasks assigned to you, and tasks you logged time on this week, appear here.</EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-lg border bg-card">
           <table className="w-full text-left text-sm">
             <thead className="bg-muted/50 text-muted-foreground">
               <tr>
@@ -108,7 +108,7 @@ export default function TimesheetPage() {
                           aria-label={`Hours on ${row.issue.key} for ${formatDueDate(d)}`}
                           title={cell?.approval === "approved" ? "Approved" : cell?.approval === "rejected" ? "Rejected: change it and it goes back for approval" : undefined}
                           className={cn(
-                            "h-9 w-16 rounded-md border border-input bg-background px-1 text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                            "h-9 w-16 rounded-md border border-input bg-card px-1 text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
                             cell?.approval === "approved" && "border-green-600/60 bg-green-50 dark:bg-green-950",
                             cell?.approval === "rejected" && "border-danger bg-danger/10",
                           )}

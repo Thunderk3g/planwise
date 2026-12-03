@@ -39,7 +39,7 @@ export default function MyWorkPage() {
                   {section.title} <span className="text-sm font-normal text-muted-foreground">({work.data[section.key].length})</span>
                 </h2>
                 {section.hint ? <p className="text-sm text-muted-foreground">{section.hint}</p> : null}
-                <ul className="flex flex-col divide-y rounded-lg border">
+                <ul className="flex flex-col divide-y rounded-lg border bg-card">
                   {work.data[section.key].map((issue) => (
                     <WorkItem key={issue.id} issue={issue} />
                   ))}

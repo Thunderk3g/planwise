@@ -4,16 +4,16 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+  "inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
   {
     variants: {
       tone: {
         neutral: "border-border bg-muted text-foreground",
-        todo: "border-transparent bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100",
-        in_progress: "border-transparent bg-blue-100 text-blue-900 dark:bg-blue-900 dark:text-blue-100",
-        done: "border-transparent bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100",
-        warn: "border-transparent bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
-        danger: "border-transparent bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100",
+        todo: "border-slate-300/70 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200",
+        in_progress: "border-blue-200 bg-blue-50 text-blue-800 dark:border-blue-800 dark:bg-blue-950 dark:text-blue-200",
+        done: "border-green-200 bg-green-50 text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-200",
+        warn: "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200",
+        danger: "border-red-200 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200",
       },
     },
     defaultVariants: { tone: "neutral" },

@@ -252,7 +252,7 @@ export function IssueView({ issueKey }: { issueKey: string }) {
 
 /** A labelled detail. Single controls sit inside a <label>; compound ones in a named group. */
 function Detail({ label, children, group = false }: { label: string; children: ReactNode; group?: boolean }) {
-  const caption = <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>;
+  const caption = <span className="text-xs font-medium text-muted-foreground">{label}</span>;
   if (group) {
     return (
       <div role="group" aria-label={label} className="flex flex-col gap-1">

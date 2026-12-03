@@ -76,7 +76,7 @@ export default function ApprovalsPage() {
           Time appears here when someone logs hours in a project where you are a project admin.
         </EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-lg border bg-card">
           <table className="w-full text-left text-sm">
             <thead className="bg-muted/50 text-muted-foreground">
               <tr>

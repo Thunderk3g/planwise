@@ -87,7 +87,7 @@ export default function ProjectsPage() {
             <li key={project.id}>
               <Link
                 href={`/p/${project.key}`}
-                className="flex h-full flex-col gap-2 rounded-lg border bg-card p-5 shadow-sm transition-colors hover:border-ring"
+                className="flex h-full flex-col gap-2 rounded-lg border bg-card p-5 transition-colors hover:border-ring"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-mono text-sm text-muted-foreground">{project.key}</span>

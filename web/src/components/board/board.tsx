@@ -322,7 +322,7 @@ function BoardColumn({
   return (
     <section
       aria-label={`${column.name} column`}
-      className={cn("flex shrink-0 flex-col gap-2 rounded-lg bg-muted/60 p-2", wide ? "w-72" : "w-full", isOver && "ring-2 ring-ring")}
+      className={cn("flex shrink-0 flex-col gap-2 rounded-lg bg-muted/70 p-2", wide ? "w-72" : "w-full", isOver && "ring-2 ring-ring")}
     >
       <h2 className="flex items-center justify-between px-1 text-sm font-semibold">
         <span>{column.name}</span>
@@ -400,7 +400,7 @@ function SortableCard({
 
 function CardBody({ issue, moveMenu, dragging }: { issue: Issue; moveMenu?: React.ReactNode; dragging?: boolean }) {
   return (
-    <div className={cn("flex flex-col gap-2 rounded-md border bg-card p-3 text-sm shadow-sm", dragging && "rotate-1 shadow-lg")}>
+    <div className={cn("flex flex-col gap-2 rounded-md border bg-card p-3 text-sm hover:border-input", dragging && "rotate-1 shadow-lg")}>
       <Link
         href={`/i/${issue.key}`}
         className="font-medium leading-snug hover:underline"
@@ -416,12 +416,12 @@ function CardBody({ issue, moveMenu, dragging }: { issue: Issue; moveMenu?: Reac
           ))}
         </div>
       ) : null}
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <TypeIcon type={issue.type} />
-        <span className="font-mono">{issue.key}</span>
+        <span className="whitespace-nowrap font-mono">{issue.key}</span>
         <PriorityIcon priority={issue.priority} />
         <DueDate due={issue.due_date} category={issue.status.category} />
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex min-w-0 items-center gap-1">
           {moveMenu}
           {issue.assignee ? (
             <span title={issue.assignee.display_name}>

@@ -142,7 +142,7 @@ export default function GanttPage() {
           </span>
         </span>
       </div>
-      <div className="overflow-auto rounded-lg border" style={{ maxHeight: "70vh" }}>
+      <div className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: "70vh" }}>
         <div className="relative" style={{ width: LEFT + total * width, minWidth: "100%" }}>
           <div className="sticky top-0 z-20 flex bg-card" style={{ height: 48 }}>
             <div className="sticky left-0 z-30 flex shrink-0 items-end border-b border-r bg-card px-3 pb-1 text-xs font-medium text-muted-foreground" style={{ width: LEFT }}>

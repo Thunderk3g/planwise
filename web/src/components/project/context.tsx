@@ -6,6 +6,7 @@ import { useParams, usePathname } from "next/navigation";
 import { createContext, useContext, type ReactNode } from "react";
 
 import { ErrorState, Loading } from "@/components/page";
+import { Progress } from "@/components/project/planning";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { apiGet } from "@/lib/api";
@@ -87,14 +88,14 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
     <ProjectContext.Provider value={{ project, canWrite, isAdmin: project.role === "admin" }}>
       <div className="mb-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm text-muted-foreground">{project.key}</span>
+          <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">{project.key}</span>
           <h1 className="text-2xl font-bold tracking-tight">{project.name}</h1>
           {project.role === "viewer" ? <Badge>View only</Badge> : null}
           {project.is_strict ? <Badge tone="warn">Strict dates</Badge> : null}
           {project.task_count ? (
             <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
-              <progress value={project.percent_complete ?? 0} max={100} className="h-2 w-28" aria-label="Complete" />
-              {project.percent_complete ?? 0}% complete
+              <Progress percent={project.percent_complete ?? 0} label={false} className="[&>span]:w-28" />
+              <span className="tabular-nums">{project.percent_complete ?? 0}% complete</span>
             </span>
           ) : null}
         </div>
@@ -114,8 +115,8 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:text-foreground",
-                  active && "border-primary font-medium text-foreground",
+                  "-mb-px whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:border-input hover:text-foreground",
+                  active && "border-primary font-semibold text-foreground hover:border-primary",
                 )}
               >
                 {tab.label}
