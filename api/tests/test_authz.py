@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 import pytest
@@ -13,7 +14,19 @@ from sqlalchemy.orm import Session
 
 from app.authz.registry import ACTIONS, PROJECT_RESOURCES, Action
 from app.core.session import PUBLIC_PATHS
-from app.models import Attachment, Comment, Issue, Label, Sprint
+from app.models import (
+    Attachment,
+    Comment,
+    CustomField,
+    Issue,
+    Label,
+    Page,
+    Phase,
+    Sprint,
+    TaskList,
+    TimeLog,
+    WorkflowRule,
+)
 from tests.helpers import Api, RouteInfo, iter_routes, make_project, make_user, signed_in, statuses
 
 
@@ -90,7 +103,22 @@ def world(app: FastAPI, db: Session) -> World:
         size_bytes=1,
         sha256="x",
     )
-    db.add(attachment)
+    phase = Phase(project_id=project.id, name="Plan")
+    task_list = TaskList(project_id=project.id, name="Research")
+    time_log = TimeLog(
+        project_id=project.id,
+        issue_id=issue.id,
+        user_id=member.id,
+        log_date=date(2026, 12, 1),
+        hours=2,
+    )
+    page = Page(project_id=project.id, title="Notes", body_md="hello")
+    field = CustomField(project_id=project.id, name="Region")
+    rule = WorkflowRule(
+        project_id=project.id, name="Tell the lead", trigger="created", action="set_priority",
+        action_priority=2,
+    )  # fmt: skip
+    db.add_all([attachment, phase, task_list, time_log, page, field, rule])
     db.commit()
     params = {
         "key": "PRJ",
@@ -101,6 +129,12 @@ def world(app: FastAPI, db: Session) -> World:
         "label_id": str(label.id),
         "sprint_id": str(sprint.id),
         "user_id": str(member.id),
+        "phase_id": str(phase.id),
+        "task_list_id": str(task_list.id),
+        "time_log_id": str(time_log.id),
+        "page_id": str(page.id),
+        "field_id": str(field.id),
+        "rule_id": str(rule.id),
     }
     return World(signed_in(app, outsider), signed_in(app, viewer), signed_in(app, member), params)
 

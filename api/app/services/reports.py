@@ -21,10 +21,13 @@ from app.models import (
     Issue,
     IssueLabel,
     Label,
+    Phase,
     Project,
     ProjectMember,
     Sprint,
     Status,
+    TaskList,
+    TimeLog,
     User,
     UserActivityDay,
 )
@@ -35,7 +38,8 @@ from app.templates import FEEDBACK_PROJECT
 CSV_COLUMNS = (
     "key", "project", "type", "title", "status", "status_category", "priority", "assignee",
     "reporter", "labels", "due_date", "story_points", "epic", "sprint", "created_at",
-    "updated_at", "resolved_at", "description",
+    "updated_at", "resolved_at", "description", "start_date", "estimate_hours", "logged_hours",
+    "phase", "task_list", "parent_task",
 )  # fmt: skip
 PRIORITY = {1: "Highest", 2: "High", 3: "Medium", 4: "Low", 5: "Lowest"}
 _FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
@@ -81,6 +85,10 @@ def project_stats(db: Session, project: Project) -> dict[str, Any]:
     week_ago = utcnow() - timedelta(days=7)
     created = db.scalar(select(func.count()).where(open_where, Issue.created_at >= week_ago))
     closed = db.scalar(select(func.count()).where(open_where, Issue.resolved_at >= week_ago))
+    from app.services.planning import outline
+    from app.services.timelogs import hours_by_person
+
+    plan = outline(db, project)
     return {
         "by_status": by_status,
         "by_assignee": by_assignee,
@@ -88,6 +96,28 @@ def project_stats(db: Session, project: Project) -> dict[str, Any]:
         "open": sum(row["count"] for row in by_assignee),
         "created_last_7_days": created or 0,
         "closed_last_7_days": closed or 0,
+        "rollup": plan["project"]["rollup"],
+        "phases": [
+            {
+                "id": phase["id"],
+                "name": phase["name"],
+                "owner": phase["owner"],
+                "start_date": phase["start_date"] or phase["rollup"]["start_date"],
+                "end_date": phase["end_date"] or phase["rollup"]["end_date"],
+                **{
+                    name: phase["rollup"][name]
+                    for name in (
+                        "task_count",
+                        "done_count",
+                        "percent_complete",
+                        "estimate_hours",
+                        "logged_hours",
+                    )
+                },
+            }
+            for phase in plan["phases"]
+        ],
+        "hours_by_person": hours_by_person(db, project),
     }
 
 
@@ -108,6 +138,22 @@ def export_rows(database: Database, project_id: uuid.UUID | None) -> Iterator[st
         sprints = dict(db.execute(select(Sprint.id, Sprint.name)).all())
         projects = {p.id: p for p in db.scalars(select(Project))}
         epics = {i.id: i for i in db.scalars(select(Issue).where(Issue.type == "epic"))}
+        phases = dict(db.execute(select(Phase.id, Phase.name)).all())
+        task_lists = {t.id: t for t in db.scalars(select(TaskList))}
+        logged = dict(
+            db.execute(
+                select(TimeLog.issue_id, func.sum(TimeLog.hours)).group_by(TimeLog.issue_id)
+            ).all()
+        )
+        numbers = dict(
+            db.execute(
+                select(Issue.id, Issue.number).where(
+                    Issue.id.in_(
+                        select(Issue.parent_task_id).where(Issue.parent_task_id.is_not(None))
+                    )
+                )
+            ).all()
+        )
         query = (
             select(Issue).where(Issue.deleted_at.is_(None)).order_by(Issue.project_id, Issue.number)
         )
@@ -117,6 +163,8 @@ def export_rows(database: Database, project_id: uuid.UUID | None) -> Iterator[st
             project = projects[issue.project_id]
             status = statuses[issue.status_id]
             epic = epics.get(issue.parent_id) if issue.parent_id else None
+            task_list = task_lists.get(issue.task_list_id) if issue.task_list_id else None
+            parent_number = numbers.get(issue.parent_task_id) if issue.parent_task_id else None
             writer.writerow(
                 safe_cell(v)
                 for v in (
@@ -138,6 +186,12 @@ def export_rows(database: Database, project_id: uuid.UUID | None) -> Iterator[st
                     issue.updated_at.isoformat(),
                     issue.resolved_at.isoformat() if issue.resolved_at else "",
                     issue.description_md,
+                    issue.start_date,
+                    issue.estimate_hours,
+                    logged.get(issue.id, ""),
+                    phases.get(task_list.phase_id, "") if task_list else "",
+                    task_list.name if task_list else "",
+                    f"{project.key}-{parent_number}" if parent_number else "",
                 )
             )
             if buffer.tell() > 64 * 1024:

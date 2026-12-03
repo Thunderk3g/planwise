@@ -10,6 +10,7 @@ import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Select, and_, func, literal, select, tuple_
@@ -23,14 +24,20 @@ from app.core.rank import key_between
 from app.core.session import Actor
 from app.core.text import clean, clean_line, for_search, parse_issue_key
 from app.models import (
+    CustomField,
     Issue,
+    IssueDependency,
     IssueEvent,
+    IssueFollower,
     IssueLabel,
     Label,
+    Phase,
     Project,
     ProjectMember,
     Sprint,
     Status,
+    TaskList,
+    TimeLog,
     User,
 )
 from app.services.common import field_error, user_brief, users_by_id, utcnow
@@ -64,6 +71,10 @@ class Lookup:
     labels: dict[uuid.UUID, list[Label]] = field(default_factory=dict)
     parents: dict[uuid.UUID, Issue] = field(default_factory=dict)
     members: dict[uuid.UUID, set[uuid.UUID]] = field(default_factory=dict)
+    task_lists: dict[uuid.UUID, TaskList] = field(default_factory=dict)
+    phases: dict[uuid.UUID, Phase] = field(default_factory=dict)
+    subtasks: dict[uuid.UUID, tuple[int, int]] = field(default_factory=dict)  # total, done
+    logged: dict[uuid.UUID, Decimal] = field(default_factory=dict)
 
 
 def load_lookup(db: Session, issues: Sequence[Issue]) -> Lookup:
@@ -88,7 +99,9 @@ def load_lookup(db: Session, issues: Sequence[Issue]) -> Lookup:
         .order_by(func.lower(Label.name))
     ):
         lookup.labels.setdefault(issue_id, []).append(label)
-    parent_ids = {i.parent_id for i in issues if i.parent_id}
+    parent_ids = {i.parent_id for i in issues if i.parent_id} | {
+        i.parent_task_id for i in issues if i.parent_task_id
+    }
     if parent_ids:
         lookup.parents = {
             p.id: p for p in db.scalars(select(Issue).where(Issue.id.in_(parent_ids)))
@@ -99,7 +112,39 @@ def load_lookup(db: Session, issues: Sequence[Issue]) -> Lookup:
         .where(ProjectMember.project_id.in_(project_ids), User.is_active.is_(True))
     ):
         lookup.members.setdefault(project_id, set()).add(user_id)
+    list_ids = {i.task_list_id for i in issues if i.task_list_id}
+    if list_ids:
+        lookup.task_lists = {
+            t.id: t for t in db.scalars(select(TaskList).where(TaskList.id.in_(list_ids)))
+        }
+        phase_ids = {t.phase_id for t in lookup.task_lists.values() if t.phase_id}
+        if phase_ids:
+            lookup.phases = {
+                p.id: p for p in db.scalars(select(Phase).where(Phase.id.in_(phase_ids)))
+            }
+    for parent_id, total, done in db.execute(
+        select(
+            Issue.parent_task_id,
+            func.count(),
+            func.count().filter(Status.category == "done"),
+        )
+        .join(Status, and_(Status.id == Issue.status_id, Status.project_id == Issue.project_id))
+        .where(Issue.parent_task_id.in_(issue_ids), Issue.deleted_at.is_(None))
+        .group_by(Issue.parent_task_id)
+    ):
+        lookup.subtasks[parent_id] = (total, done)
+    lookup.logged = dict(
+        db.execute(
+            select(TimeLog.issue_id, func.sum(TimeLog.hours))
+            .where(TimeLog.issue_id.in_(issue_ids))
+            .group_by(TimeLog.issue_id)
+        ).all()
+    )
     return lookup
+
+
+def _hours(value: Decimal | float | None) -> float | None:
+    return None if value is None else float(value)
 
 
 def issue_out(issue: Issue, lookup: Lookup) -> dict[str, Any]:
@@ -110,6 +155,14 @@ def issue_out(issue: Issue, lookup: Lookup) -> dict[str, Any]:
     assignee_out = user_brief(assignee)
     if assignee_out is not None:
         assignee_out["is_member"] = assignee.id in lookup.members.get(project.id, set())  # type: ignore[union-attr]
+    task_list = lookup.task_lists.get(issue.task_list_id) if issue.task_list_id else None
+    phase = lookup.phases.get(task_list.phase_id) if task_list and task_list.phase_id else None
+    parent_task = lookup.parents.get(issue.parent_task_id) if issue.parent_task_id else None
+    sub_total, sub_done = lookup.subtasks.get(issue.id, (0, 0))
+    if sub_total:
+        percent = round(100 * sub_done / sub_total)
+    else:
+        percent = 100 if status.category == "done" else 0
     return {
         "id": issue.id,
         "key": issue_key(project, issue),
@@ -128,6 +181,27 @@ def issue_out(issue: Issue, lookup: Lookup) -> dict[str, Any]:
         if parent
         else None,
         "sprint_id": issue.sprint_id,
+        "start_date": issue.start_date,
+        "estimate_hours": _hours(issue.estimate_hours),
+        "logged_hours": _hours(lookup.logged.get(issue.id)) or 0.0,
+        "task_list": {
+            "id": task_list.id,
+            "name": task_list.name,
+            "phase": {"id": phase.id, "name": phase.name} if phase else None,
+        }
+        if task_list
+        else None,
+        "parent_task": {
+            "id": parent_task.id,
+            "key": issue_key(project, parent_task),
+            "title": parent_task.title,
+        }
+        if parent_task
+        else None,
+        "subtasks": {"total": sub_total, "done": sub_done},
+        "percent_complete": percent,
+        "custom_fields": issue.custom_fields or {},
+        "recurrence": issue.recurrence,
         "rank": issue.rank,
         "created_at": issue.created_at,
         "updated_at": issue.updated_at,
@@ -141,7 +215,34 @@ def issues_out(db: Session, issues: Sequence[Issue]) -> list[dict[str, Any]]:
     return [issue_out(issue, lookup) for issue in issues]
 
 
-def issue_detail(db: Session, issue: Issue) -> dict[str, Any]:
+def _dependency_side(db: Session, issue: Issue, *, predecessors: bool) -> list[dict[str, Any]]:
+    mine, other = (
+        (IssueDependency.successor_id, IssueDependency.predecessor_id)
+        if predecessors
+        else (IssueDependency.predecessor_id, IssueDependency.successor_id)
+    )
+    rows = db.execute(
+        select(Issue, Status, Project.key)
+        .join(IssueDependency, other == Issue.id)
+        .join(Status, Status.id == Issue.status_id)
+        .join(Project, Project.id == Issue.project_id)
+        .where(mine == issue.id, Issue.deleted_at.is_(None))
+        .order_by(Issue.number)
+    ).all()
+    return [
+        {
+            "id": other_issue.id,
+            "key": f"{key}-{other_issue.number}",
+            "title": other_issue.title,
+            "status": {"id": status.id, "name": status.name, "category": status.category},
+            "start_date": other_issue.start_date,
+            "due_date": other_issue.due_date,
+        }
+        for other_issue, status, key in rows
+    ]
+
+
+def issue_detail(db: Session, issue: Issue, actor: Actor | None = None) -> dict[str, Any]:
     lookup = load_lookup(db, [issue])
     out = issue_out(issue, lookup)
     mentioned = users_by_id(db, set(mentioned_user_ids(issue.description_md)))
@@ -163,6 +264,23 @@ def issue_detail(db: Session, issue: Issue) -> dict[str, Any]:
             .order_by(Issue.number)
         ).all()
         out["children"] = issues_out(db, children)
+    subtasks = db.scalars(
+        select(Issue)
+        .where(Issue.parent_task_id == issue.id, Issue.deleted_at.is_(None))
+        .order_by(Issue.number)
+    ).all()
+    out["subtask_items"] = issues_out(db, subtasks)
+    out["blocked_by"] = _dependency_side(db, issue, predecessors=True)
+    out["blocks"] = _dependency_side(db, issue, predecessors=False)
+    follower_ids = set(
+        db.scalars(select(IssueFollower.user_id).where(IssueFollower.issue_id == issue.id))
+    )
+    followers = users_by_id(db, follower_ids)  # type: ignore[arg-type]
+    out["followers"] = sorted(
+        (user_brief(u) for u in followers.values()),
+        key=lambda u: u["display_name"].lower(),  # type: ignore[index]
+    )
+    out["is_following"] = bool(actor and actor.user_id in follower_ids)
     return out
 
 
@@ -220,6 +338,139 @@ def _sprint(db: Session, project_id: uuid.UUID, sprint_id: uuid.UUID | None) -> 
             "sprint_id", "That sprint is finished. Choose a planned or active sprint."
         )
     return sprint.id
+
+
+def _task_list(
+    db: Session, project_id: uuid.UUID, task_list_id: uuid.UUID | None
+) -> TaskList | None:
+    if task_list_id is None:
+        return None
+    task_list = db.get(TaskList, task_list_id)
+    if task_list is None or task_list.project_id != project_id:
+        raise field_error("task_list_id", "Choose a task list from this project.")
+    return task_list
+
+
+def _parent_task(
+    db: Session, project_id: uuid.UUID, parent_task_id: uuid.UUID | None, own: Issue | None
+) -> Issue | None:
+    """Sub-tasks go one level deep: the parent is a live task that is not itself a sub-task."""
+    if parent_task_id is None:
+        return None
+    parent = db.get(Issue, parent_task_id)
+    if parent is None or parent.project_id != project_id or parent.deleted_at is not None:
+        raise field_error("parent_task_id", "Choose a task from this project.")
+    if own is not None and parent.id == own.id:
+        raise field_error("parent_task_id", "A task can't be its own sub-task.")
+    if parent.type == "epic":
+        raise field_error("parent_task_id", "An epic holds items through the Epic field instead.")
+    if parent.parent_task_id is not None:
+        raise field_error(
+            "parent_task_id", "Sub-tasks go one level deep. Choose a task that isn't a sub-task."
+        )
+    if own is not None and db.scalar(
+        select(func.count())
+        .select_from(Issue)
+        .where(Issue.parent_task_id == own.id, Issue.deleted_at.is_(None))
+    ):
+        raise field_error(
+            "parent_task_id", "This task has sub-tasks of its own, so it can't become one."
+        )
+    return parent
+
+
+def check_dates(project: Project, start: date | None, due: date | None) -> None:
+    if start and due and due < start:
+        raise field_error("due_date", "The due date must be on or after the start date.")
+    if not project.is_strict:
+        return
+    for name, value in (("start_date", start), ("due_date", due)):
+        if value is None:
+            continue
+        too_early = project.start_date is not None and value < project.start_date
+        too_late = project.end_date is not None and value > project.end_date
+        if too_early or too_late:
+            first = f"{project.start_date:%d %b %Y}" if project.start_date else "the start"
+            last = f"{project.end_date:%d %b %Y}" if project.end_date else "the end"
+            raise field_error(
+                name,
+                f"This is a strict project: task dates must fall between {first} and {last}.",
+            )
+
+
+def _estimate(value: Any) -> Decimal | None:
+    if value is None:
+        return None
+    number = Decimal(str(value)).quantize(Decimal("0.01"))
+    if number < 0 or number > 9999:
+        raise field_error("estimate_hours", "Enter between 0 and 9999 hours.")
+    return number
+
+
+RECUR_UNITS = ("day", "week", "month")
+
+
+def _recurrence(value: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not value:
+        return None
+    unit = value.get("unit")
+    if unit not in RECUR_UNITS:
+        raise field_error("recurrence", "Repeat every day, week or month.")
+    try:
+        interval = int(value.get("interval") or 1)
+        remaining = None if value.get("remaining") in (None, "") else int(value["remaining"])
+    except (TypeError, ValueError) as exc:
+        raise field_error("recurrence", "Enter whole numbers.") from exc
+    if not 1 <= interval <= 365:
+        raise field_error("recurrence", "Repeat every 1 to 365 days, weeks or months.")
+    if remaining is not None and not 1 <= remaining <= 999:
+        raise field_error("recurrence", "End after 1 to 999 more times, or leave it open.")
+    return {"unit": unit, "interval": interval, "remaining": remaining}
+
+
+def _field_value(definition: CustomField, raw: Any) -> Any:
+    if raw is None or raw == "":
+        return None
+    if definition.kind == "number":
+        try:
+            number = float(raw)
+        except (TypeError, ValueError) as exc:
+            raise field_error("custom_fields", f"{definition.name}: enter a number.") from exc
+        return int(number) if number.is_integer() else number
+    if definition.kind == "date":
+        try:
+            return date.fromisoformat(str(raw)).isoformat()
+        except ValueError as exc:
+            raise field_error("custom_fields", f"{definition.name}: choose a date.") from exc
+    text = clean_line(str(raw))[:500]
+    if definition.kind == "select" and text not in definition.options:
+        raise field_error("custom_fields", f"{definition.name}: choose one of the options.")
+    return text or None
+
+
+def _custom_fields(
+    db: Session, project_id: uuid.UUID, current: dict[str, Any], changes: dict[str, Any]
+) -> tuple[dict[str, Any], list[tuple[str, Any, Any]]]:
+    """Merge changed custom field values into the stored ones; returns (values, changes)."""
+    definitions = {
+        str(f.id): f
+        for f in db.scalars(select(CustomField).where(CustomField.project_id == project_id))
+    }
+    result = dict(current or {})
+    changed: list[tuple[str, Any, Any]] = []
+    for field_id, raw in changes.items():
+        definition = definitions.get(str(field_id))
+        if definition is None:
+            raise field_error("custom_fields", "Choose a field from this project.")
+        value = _field_value(definition, raw)
+        old = result.get(str(field_id))
+        if value is None:
+            result.pop(str(field_id), None)
+        else:
+            result[str(field_id)] = value
+        if old != value:
+            changed.append((definition.name, old, value))
+    return result, changed
 
 
 def _title(value: str) -> str:
@@ -294,10 +545,12 @@ def _notify_mentions(ctx: Ctx, issue: Issue, before: str, after: str) -> None:
 
 
 # --- create -----------------------------------------------------------------------------
-def create_issue(ctx: Ctx, data: dict[str, Any]) -> Issue:
-    assert ctx.project is not None
-    db = ctx.db
-    project = lock_project(db, ctx.project.id)
+def insert_issue(db: Session, project: Project, actor_id: uuid.UUID, data: dict[str, Any]) -> Issue:
+    """Validate and insert one issue with its labels and "created" history entry.
+
+    Needs no HTTP request, so the demo seed, project templates and repeating tasks use it
+    too. The caller holds the project lock (`lock_project`), which serialises numbering.
+    """
     template_key = data.get("template_key")
     if template_key and template_key not in TEMPLATES:
         raise field_error("template_key", "Choose one of the templates.")
@@ -317,6 +570,15 @@ def create_issue(ctx: Ctx, data: dict[str, Any]) -> Issue:
     parent_id = _parent(db, project.id, data.get("parent_id"), issue_type, None)
     labels = _labels(db, project.id, data.get("label_ids") or [])
     sprint_id = _sprint(db, project.id, data.get("sprint_id"))
+    parent_task = _parent_task(db, project.id, data.get("parent_task_id"), None)
+    if parent_task is not None and issue_type == "epic":
+        raise field_error("parent_task_id", "An epic can't be a sub-task.")
+    task_list = _task_list(db, project.id, data.get("task_list_id"))
+    task_list_id = task_list.id if task_list else None
+    if task_list_id is None and parent_task is not None:
+        task_list_id = parent_task.task_list_id  # a sub-task sits with its parent
+    check_dates(project, data.get("start_date"), data.get("due_date"))
+    custom_fields, _changes = _custom_fields(db, project.id, {}, data.get("custom_fields") or {})
 
     number = project.next_issue_number
     project.next_issue_number = number + 1
@@ -332,11 +594,17 @@ def create_issue(ctx: Ctx, data: dict[str, Any]) -> Issue:
         status_id=status.id,
         priority=data.get("priority") or 3,
         assignee_id=assignee_id,
-        reporter_id=ctx.actor.user_id,
+        reporter_id=data.get("reporter_id") or actor_id,
         due_date=data.get("due_date"),
         story_points=data.get("story_points"),
         parent_id=parent_id,
         sprint_id=sprint_id,
+        task_list_id=task_list_id,
+        parent_task_id=parent_task.id if parent_task else None,
+        start_date=data.get("start_date"),
+        estimate_hours=_estimate(data.get("estimate_hours")),
+        custom_fields=custom_fields,
+        recurrence=_recurrence(data.get("recurrence")),
         rank=key_between(last_rank, None),
         resolved_at=utcnow() if status.category == "done" else None,
     )
@@ -347,27 +615,102 @@ def create_issue(ctx: Ctx, data: dict[str, Any]) -> Issue:
     event(
         db,
         issue,
-        ctx.actor.user_id,
+        actor_id,
         "created",
         new={"title": title, "type": issue_type, "status": status.name},
     )
     db.flush()
+    return issue
+
+
+def create_issue(ctx: Ctx, data: dict[str, Any]) -> Issue:
+    assert ctx.project is not None
+    db = ctx.db
+    project = lock_project(db, ctx.project.id)
+    issue = insert_issue(db, project, ctx.actor.user_id, data)
+    from app.services import automation
     from app.services.attachments import claim_for_text
 
-    claim_for_text(ctx, issue, None, description)
-    if assignee_id:
+    claim_for_text(ctx, issue, None, issue.description_md)
+    if issue.assignee_id:
         notify(
             db,
             _settings(ctx),
             kind="assigned",
-            recipients=[assignee_id],
+            recipients=[issue.assignee_id],
             actor_id=ctx.actor.user_id,
             project_id=project.id,
             issue_id=issue.id,
             payload=_payload(project, issue, ctx.actor),
         )
-    _notify_mentions(ctx, issue, "", description)
+    _notify_mentions(ctx, issue, "", issue.description_md)
+    automation.run_rules(
+        db,
+        _settings(ctx),
+        project,
+        issue,
+        "created",
+        None,
+        ctx.actor.user_id,
+        ctx.actor.display_name,
+    )
+    db.flush()
     return issue
+
+
+def apply_status(
+    db: Session,
+    settings: Settings,
+    project: Project,
+    issue: Issue,
+    new_status: Status,
+    actor_id: uuid.UUID | None,
+    actor_name: str,
+) -> None:
+    """The one place a task's status changes, for edits and board moves alike: history,
+    resolved time, notifications (assignee, reporter, followers), workflow rules, repeats."""
+    old_status = db.get(Status, issue.status_id)
+    assert old_status is not None
+    event(
+        db,
+        issue,
+        actor_id,
+        "field_changed",
+        "status",
+        {"id": str(old_status.id), "name": old_status.name},
+        {"id": str(new_status.id), "name": new_status.name},
+    )
+    issue.status_id = new_status.id
+    finished = new_status.category == "done" and old_status.category != "done"
+    if finished:
+        issue.resolved_at = utcnow()
+    elif new_status.category != "done":
+        issue.resolved_at = None
+    followers = db.scalars(
+        select(IssueFollower.user_id).where(IssueFollower.issue_id == issue.id)
+    ).all()
+    notify(
+        db,
+        settings,
+        kind="status_changed",
+        recipients=[issue.assignee_id, issue.reporter_id, *followers],
+        actor_id=actor_id,
+        project_id=project.id,
+        issue_id=issue.id,
+        payload={
+            "issue_key": issue_key(project, issue),
+            "issue_title": issue.title,
+            "actor_name": actor_name,
+            "status": new_status.name,
+        },
+    )
+    from app.services import automation
+
+    automation.run_rules(
+        db, settings, project, issue, "status_changed", new_status, actor_id, actor_name
+    )
+    if finished:
+        automation.spawn_next(db, project, issue, actor_id)
 
 
 # --- edit -------------------------------------------------------------------------------
@@ -494,29 +837,11 @@ def update_issue(ctx: Ctx, data: dict[str, Any]) -> tuple[Issue, dict[str, Any]]
         issue.type = new_type
 
     if "status_id" in data and data["status_id"] and data["status_id"] != issue.status_id:
-        old_status = db.get(Status, issue.status_id)
         new_status = _status(db, project.id, data["status_id"])
-        assert old_status is not None
-        record(
-            "status",
-            {"id": old_status.id, "name": old_status.name},
-            {"id": new_status.id, "name": new_status.name},
+        apply_status(
+            db, _settings(ctx), project, issue, new_status, actor_id, ctx.actor.display_name
         )
-        issue.status_id = new_status.id
-        if new_status.category == "done" and old_status.category != "done":
-            issue.resolved_at = utcnow()
-        elif new_status.category != "done":
-            issue.resolved_at = None
-        notify(
-            db,
-            _settings(ctx),
-            kind="status_changed",
-            recipients=[issue.assignee_id, issue.reporter_id],
-            actor_id=actor_id,
-            project_id=project.id,
-            issue_id=issue.id,
-            payload=_payload(project, issue, ctx.actor, status=new_status.name),
-        )
+        changed = True
 
     if "priority" in data and data["priority"] and data["priority"] != issue.priority:
         record("priority", issue.priority, data["priority"])
@@ -538,9 +863,62 @@ def update_issue(ctx: Ctx, data: dict[str, Any]) -> tuple[Issue, dict[str, Any]]
                 payload=_payload(project, issue, ctx.actor),
             )
 
+    new_start = data.get("start_date", issue.start_date)
+    new_due = data.get("due_date", issue.due_date)
+    if new_start != issue.start_date or new_due != issue.due_date:
+        check_dates(project, new_start, new_due)
+
+    if "start_date" in data and data["start_date"] != issue.start_date:
+        record("start_date", issue.start_date, data["start_date"])
+        issue.start_date = data["start_date"]
+
     if "due_date" in data and data["due_date"] != issue.due_date:
         record("due_date", issue.due_date, data["due_date"])
         issue.due_date = data["due_date"]
+
+    if "estimate_hours" in data:
+        new_estimate = _estimate(data["estimate_hours"])
+        if new_estimate != issue.estimate_hours:
+            record("estimate_hours", _hours(issue.estimate_hours), _hours(new_estimate))
+            issue.estimate_hours = new_estimate
+
+    if "parent_task_id" in data and data["parent_task_id"] != issue.parent_task_id:
+        new_parent_task = _parent_task(db, project.id, data["parent_task_id"], issue)
+        if new_parent_task is not None and issue.type == "epic":
+            raise field_error("parent_task_id", "An epic can't be a sub-task.")
+        record(
+            "parent_task",
+            _snapshot_issue(db, project, issue.parent_task_id),
+            _snapshot_issue(db, project, new_parent_task.id if new_parent_task else None),
+        )
+        issue.parent_task_id = new_parent_task.id if new_parent_task else None
+        if new_parent_task is not None and "task_list_id" not in data:
+            issue.task_list_id = new_parent_task.task_list_id
+
+    if "task_list_id" in data and data["task_list_id"] != issue.task_list_id:
+        new_list = _task_list(db, project.id, data["task_list_id"])
+        old_list = db.get(TaskList, issue.task_list_id) if issue.task_list_id else None
+        record(
+            "task_list",
+            {"id": str(old_list.id), "name": old_list.name} if old_list else None,
+            {"id": str(new_list.id), "name": new_list.name} if new_list else None,
+        )
+        issue.task_list_id = new_list.id if new_list else None
+
+    if data.get("custom_fields"):
+        values, field_changes = _custom_fields(
+            db, project.id, issue.custom_fields, data["custom_fields"]
+        )
+        for name, old, new in field_changes:
+            record(name, old, new)
+        if field_changes:
+            issue.custom_fields = values
+
+    if "recurrence" in data:
+        new_recurrence = _recurrence(data["recurrence"])
+        if new_recurrence != issue.recurrence:
+            record("repeat", issue.recurrence, new_recurrence)
+            issue.recurrence = new_recurrence
 
     if "story_points" in data and data["story_points"] != issue.story_points:
         record("story_points", issue.story_points, data["story_points"])
@@ -640,6 +1018,8 @@ class IssueFilters:
     due_to: date | None = None
     parent_id: uuid.UUID | None = None
     sprint: str | None = None  # "none", "active" or a sprint ID
+    task_list_id: uuid.UUID | None = None
+    phase_id: uuid.UUID | None = None
     not_done: bool = False
     text: str | None = None  # free text (search); handled by app.services.search
 
@@ -722,6 +1102,12 @@ def filtered(actor: Actor, filters: IssueFilters) -> Select[Any]:
         query = query.where(Issue.due_date <= filters.due_to)
     if filters.parent_id:
         query = query.where(Issue.parent_id == filters.parent_id)
+    if filters.task_list_id:
+        query = query.where(Issue.task_list_id == filters.task_list_id)
+    if filters.phase_id:
+        query = query.where(
+            Issue.task_list_id.in_(select(TaskList.id).where(TaskList.phase_id == filters.phase_id))
+        )
     if filters.sprint == "none":
         query = query.where(Issue.sprint_id.is_(None))
     elif filters.sprint == "active":

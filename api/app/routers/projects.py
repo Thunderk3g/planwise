@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Response
@@ -11,7 +12,9 @@ from sqlalchemy import select
 
 from app.authz import Ctx, require
 from app.models import NotificationPref
+from app.project_templates import TEMPLATES, build_project, gallery
 from app.services import projects as service
+from app.services.common import field_error, utcnow
 
 router = APIRouter(tags=["projects"])
 
@@ -22,6 +25,16 @@ class ProjectIn(BaseModel):
     key: str = Field(max_length=10)
     name: str = Field(max_length=80)
     description: str = Field(default="", max_length=2000)
+    owner_id: uuid.UUID | None = None
+    group_id: uuid.UUID | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    is_strict: bool = False
+    template_key: str | None = Field(default=None, max_length=40)
+
+
+class GroupIn(BaseModel):
+    name: str = Field(max_length=80)
 
 
 class ProjectPatch(BaseModel):
@@ -30,6 +43,12 @@ class ProjectPatch(BaseModel):
     sprints_enabled: bool | None = None
     story_points_enabled: bool | None = None
     done_window_days: int | None = Field(default=None, ge=1, le=365)
+    owner_id: uuid.UUID | None = None
+    group_id: uuid.UUID | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+    is_strict: bool | None = None
+    modules: dict[str, bool] | None = Field(default=None, max_length=20)
 
 
 class MemberIn(BaseModel):
@@ -48,16 +67,47 @@ def list_projects(include_archived: bool = False, ctx: Ctx = require("projects.l
 
 @router.post("/projects", status_code=201)
 def create_project(body: ProjectIn, ctx: Ctx = require("projects.create")) -> dict[str, Any]:
+    if body.template_key and body.template_key not in TEMPLATES:
+        raise field_error("template_key", "Choose one of the templates.")
     project = service.create_project(
-        ctx.db, ctx.actor.user_id, body.key, body.name, body.description, ip=ctx.ip
+        ctx.db,
+        ctx.actor.user_id,
+        body.key,
+        body.name,
+        body.description,
+        ip=ctx.ip,
+        owner_id=body.owner_id,
+        group_id=body.group_id,
+        start_date=body.start_date,
+        end_date=body.end_date,
+        is_strict=body.is_strict,
+        template_key=body.template_key,
     )
-    return service.project_out(project, "admin")
+    if body.template_key:
+        start = body.start_date or utcnow().astimezone(ctx.settings.tz).date()
+        build_project(ctx.db, project, ctx.actor.user_id, TEMPLATES[body.template_key], start)
+    return service.project_detail(ctx.db, project, "admin")
+
+
+@router.get("/project-templates")
+def project_templates(ctx: Ctx = require("project_templates.list")) -> list[Any]:
+    return gallery()
+
+
+@router.get("/project-groups")
+def list_groups(ctx: Ctx = require("project_groups.list")) -> list[Any]:
+    return service.list_groups(ctx.db, ctx.actor)
+
+
+@router.post("/project-groups", status_code=201)
+def create_group(body: GroupIn, ctx: Ctx = require("project_groups.create")) -> dict[str, Any]:
+    return service.create_group(ctx.db, body.name)
 
 
 @router.get("/projects/{key}")
 def get_project(key: str, ctx: Ctx = require("project.read")) -> dict[str, Any]:
     assert ctx.project is not None
-    return service.project_out(ctx.project, ctx.role)
+    return service.project_detail(ctx.db, ctx.project, ctx.role)
 
 
 @router.patch("/projects/{key}")

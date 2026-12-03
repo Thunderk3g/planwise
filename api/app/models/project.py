@@ -1,9 +1,10 @@
-"""Projects, members, statuses, labels and sprints."""
+"""Projects, their groups, members, statuses, labels and sprints."""
 
 from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import (
@@ -32,11 +34,24 @@ from app.models.base import (
 PROJECT_KEY_PATTERN = "^[A-Z][A-Z0-9]{1,9}$"
 
 
+class ProjectGroup(Base):
+    """A way to classify projects: by client, region or department."""
+
+    __tablename__ = "project_groups"
+    __table_args__ = (Index("uq_project_groups_lower_name", text("lower(name)"), unique=True),)
+
+    id: Mapped[uuid.UUID] = uuid_pk()
+    name: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = created_at_column()
+
+
 class Project(Base):
     __tablename__ = "projects"
     __table_args__ = (
         CheckConstraint(f"key ~ '{PROJECT_KEY_PATTERN}'", name="key_format"),
         CheckConstraint("done_window_days BETWEEN 1 AND 365", name="done_window"),
+        Index(None, "group_id"),
+        Index(None, "owner_id"),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -48,6 +63,17 @@ class Project(Base):
     story_points_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     done_window_days: Mapped[int] = mapped_column(Integer, server_default=text("14"))
     next_issue_number: Mapped[int] = mapped_column(Integer, server_default=text("1"))
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
+    group_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("project_groups.id", ondelete="SET NULL")
+    )
+    start_date: Mapped[date | None] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date)
+    # Strict: tasks can't be scheduled outside the project's start and end dates.
+    is_strict: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    # Tabs switched off for this project, as {"gantt": false}. Missing means on.
+    modules: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    template_key: Mapped[str | None] = mapped_column(Text)
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = updated_at_column()

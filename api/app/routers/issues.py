@@ -25,6 +25,12 @@ IssueType = Literal["task", "bug", "story", "epic"]
 Category = Literal["todo", "in_progress", "done"]
 
 
+class Recurrence(BaseModel):
+    unit: Literal["day", "week", "month"]
+    interval: int = Field(default=1, ge=1, le=365)
+    remaining: int | None = Field(default=None, ge=1, le=999)
+
+
 class IssueIn(BaseModel):
     title: str = Field(max_length=1000)
     description_md: str = Field(default="", max_length=200_000)
@@ -38,6 +44,12 @@ class IssueIn(BaseModel):
     parent_id: uuid.UUID | None = None
     sprint_id: uuid.UUID | None = None
     label_ids: list[uuid.UUID] = Field(default_factory=list, max_length=20)
+    task_list_id: uuid.UUID | None = None
+    parent_task_id: uuid.UUID | None = None
+    start_date: date | None = None
+    estimate_hours: float | None = Field(default=None, ge=0, le=9999)
+    custom_fields: dict[str, Any] = Field(default_factory=dict, max_length=20)
+    recurrence: Recurrence | None = None
 
 
 class IssuePatch(BaseModel):
@@ -54,6 +66,12 @@ class IssuePatch(BaseModel):
     parent_id: uuid.UUID | None = None
     sprint_id: uuid.UUID | None = None
     label_ids: list[uuid.UUID] | None = Field(default=None, max_length=20)
+    task_list_id: uuid.UUID | None = None
+    parent_task_id: uuid.UUID | None = None
+    start_date: date | None = None
+    estimate_hours: float | None = Field(default=None, ge=0, le=9999)
+    custom_fields: dict[str, Any] | None = Field(default=None, max_length=20)
+    recurrence: Recurrence | None = None
 
 
 class StatusIn(BaseModel):
@@ -93,6 +111,8 @@ def list_filters(
     parent: str | None,
     sprint: str | None,
     open_only: bool,
+    task_list: uuid.UUID | None = None,
+    phase: uuid.UUID | None = None,
 ) -> service.IssueFilters:
     parent_id = None
     if parent:
@@ -111,6 +131,8 @@ def list_filters(
         parent_id=parent_id,
         sprint=sprint,
         not_done=open_only,
+        task_list_id=task_list,
+        phase_id=phase,
     )
 
 
@@ -128,6 +150,8 @@ def list_issues(
     parent: str | None = None,
     sprint: str | None = None,
     open_only: bool = False,
+    task_list: uuid.UUID | None = None,
+    phase: uuid.UUID | None = None,
     sort: str = "updated",
     cursor: str | None = None,
     limit: int = Query(default=50, ge=1, le=200),
@@ -146,6 +170,8 @@ def list_issues(
         parent,
         sprint,
         open_only,
+        task_list,
+        phase,
     )
     return service.list_issues(ctx.db, ctx.actor, filters, sort=sort, cursor=cursor, limit=limit)
 
@@ -153,12 +179,12 @@ def list_issues(
 @router.post("/projects/{key}/issues", status_code=201)
 def create_issue(key: str, body: IssueIn, ctx: Ctx = require("issues.create")) -> dict[str, Any]:
     issue = service.create_issue(ctx, body.model_dump())
-    return service.issue_detail(ctx.db, issue)
+    return service.issue_detail(ctx.db, issue, ctx.actor)
 
 
 @router.get("/issues/{issue_key}")
 def get_issue(issue_key: str, ctx: Ctx = require("issue.read")) -> dict[str, Any]:
-    out = service.issue_detail(ctx.db, ctx.resource)
+    out = service.issue_detail(ctx.db, ctx.resource, ctx.actor)
     out["role"] = ctx.role
     return out
 
@@ -168,7 +194,7 @@ def update_issue(
     issue_key: str, body: IssuePatch, ctx: Ctx = require("issue.update")
 ) -> dict[str, Any] | JSONResponse:
     issue, conflicts = service.update_issue(ctx, body.model_dump(exclude_unset=True))
-    detail = service.issue_detail(ctx.db, issue)
+    detail = service.issue_detail(ctx.db, issue, ctx.actor)
     if conflicts:
         # Everything else was saved; only the conflicting fields were not (architecture.md 8).
         spec = CATALOGUE["edit_conflict"]

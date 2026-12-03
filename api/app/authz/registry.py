@@ -14,6 +14,8 @@ resource:
   status        path parameters `key` and `status_id`
   label         path parameters `key` and `label_id`
   sprint        path parameters `key` and `sprint_id`
+  phase, task_list, time_log, page, field, rule
+                path parameter `key` and the matching `<name>_id`
 """
 
 from __future__ import annotations
@@ -22,13 +24,17 @@ from dataclasses import dataclass
 from typing import Literal
 
 Resource = Literal[
-    "user", "global_admin", "project", "issue", "comment", "attachment", "status", "label", "sprint"
-]
+    "user", "global_admin", "project", "issue", "comment", "attachment", "status", "label",
+    "sprint", "phase", "task_list", "time_log", "page", "field", "rule",
+]  # fmt: skip
 Role = Literal["viewer", "member", "admin"]
 ROLE_RANK: dict[str, int] = {"viewer": 1, "member": 2, "admin": 3}
 PROJECT_RESOURCES = frozenset(
-    {"project", "issue", "comment", "attachment", "status", "label", "sprint"}
-)
+    {
+        "project", "issue", "comment", "attachment", "status", "label", "sprint",
+        "phase", "task_list", "time_log", "page", "field", "rule",
+    }
+)  # fmt: skip
 
 
 @dataclass(frozen=True)
@@ -81,6 +87,12 @@ _ALL: tuple[Action, ...] = (
     _user("saved_filters.delete", write=True),
     _user("notifications.list"),
     _user("notifications.mark_read", write=True),
+    _user("home.read"),
+    _user("timesheet.read"),
+    _user("approvals.read"),
+    _user("project_groups.list"),
+    _user("project_templates.list"),
+    _user("teams.list"),
     # Global admin
     _admin("projects.create", write=True),
     _admin("admin.users.list"),
@@ -95,6 +107,10 @@ _ALL: tuple[Action, ...] = (
     _admin("admin.export"),
     _admin("admin.adoption"),
     _admin("admin.audit"),
+    _admin("project_groups.create", write=True),
+    _admin("teams.create", write=True),
+    _admin("teams.update", write=True),
+    _admin("teams.delete", write=True),
     # Project
     _read("project.read", "project"),
     _project_admin("project.update", "project"),
@@ -124,6 +140,33 @@ _ALL: tuple[Action, ...] = (
     _project_admin("sprints.start", "sprint"),
     _project_admin("sprints.complete", "sprint"),
     _project_admin("sprints.delete", "sprint"),
+    _read("outline.read", "project"),
+    _project_admin("phases.create", "project"),
+    _project_admin("phases.update", "phase"),
+    _project_admin("phases.delete", "phase"),
+    _member("task_lists.create", "project"),
+    _member("task_lists.update", "task_list"),
+    _project_admin("task_lists.delete", "task_list"),
+    _read("documents.list", "project"),
+    _read("pages.list", "project"),
+    _member("pages.create", "project"),
+    _read("pages.read", "page"),
+    _member("pages.update", "page"),
+    _project_admin("pages.delete", "page"),
+    _read("fields.list", "project"),
+    _project_admin("fields.create", "project"),
+    _project_admin("fields.update", "field"),
+    _project_admin("fields.delete", "field"),
+    _read("rules.list", "project"),
+    _project_admin("rules.create", "project"),
+    _project_admin("rules.update", "rule"),
+    _project_admin("rules.delete", "rule"),
+    _project_admin("members.add_team", "project"),
+    # Time logs (owner rules in services: people change their own until approved)
+    _member("time_logs.update", "time_log"),
+    _member("time_logs.delete", "time_log"),
+    _project_admin("time_logs.approve", "time_log"),
+    _project_admin("time_logs.reject", "time_log"),
     # Issue
     _read("issue.read", "issue"),
     _read("issue.history", "issue"),
@@ -135,6 +178,13 @@ _ALL: tuple[Action, ...] = (
     _member("comments.create", "issue"),
     _read("issue.attachments.list", "issue"),
     _member("issue.attachments.add", "issue"),
+    _member("issue.dependencies.add", "issue"),
+    _member("issue.dependencies.remove", "issue"),
+    _read("issue.time_logs.list", "issue"),
+    _member("issue.time_logs.add", "issue"),
+    _member("issue.time_logs.set_day", "issue"),
+    _member("issue.follow", "issue"),
+    _member("issue.unfollow", "issue"),
     # Comment (owner rules in services: authors edit their own; admins may delete any)
     _member("comment.update", "comment"),
     _member("comment.delete", "comment"),

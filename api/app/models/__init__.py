@@ -1,10 +1,12 @@
 """Import every model here so Alembic sees the full metadata."""
 
 from app.models.base import Base
+from app.models.extras import CustomField, IssueFollower, Page, Team, TeamMember, WorkflowRule
 from app.models.issue import Attachment, Comment, Issue, IssueEvent, IssueLabel
 from app.models.job_run import JobRun
 from app.models.notification import Notification, SavedFilter
-from app.models.project import Label, Project, ProjectMember, Sprint, Status
+from app.models.planning import IssueDependency, Phase, TaskList, TimeLog
+from app.models.project import Label, Project, ProjectGroup, ProjectMember, Sprint, Status
 from app.models.user import (
     AuditEvent,
     Invite,
@@ -20,21 +22,32 @@ __all__ = [
     "AuditEvent",
     "Base",
     "Comment",
+    "CustomField",
     "Invite",
     "Issue",
+    "IssueDependency",
     "IssueEvent",
+    "IssueFollower",
     "IssueLabel",
     "JobRun",
     "Label",
     "Notification",
     "NotificationPref",
+    "Page",
     "PasswordReset",
+    "Phase",
     "Project",
+    "ProjectGroup",
     "ProjectMember",
     "SavedFilter",
     "Sprint",
     "Status",
+    "TaskList",
+    "Team",
+    "TeamMember",
+    "TimeLog",
     "User",
     "UserActivityDay",
     "UserSession",
+    "WorkflowRule",
 ]

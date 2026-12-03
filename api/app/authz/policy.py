@@ -28,12 +28,18 @@ from app.db import Database
 from app.models import (
     Attachment,
     Comment,
+    CustomField,
     Issue,
     Label,
+    Page,
+    Phase,
     Project,
     ProjectMember,
     Sprint,
     Status,
+    TaskList,
+    TimeLog,
+    WorkflowRule,
 )
 
 logger = logging.getLogger("taskhub.authz")
@@ -186,6 +192,12 @@ LOOKUPS: dict[str, Lookup] = {
     "status": _child(Status, "status_id"),
     "label": _child(Label, "label_id"),
     "sprint": _child(Sprint, "sprint_id"),
+    "phase": _child(Phase, "phase_id"),
+    "task_list": _child(TaskList, "task_list_id"),
+    "time_log": _child(TimeLog, "time_log_id"),
+    "page": _child(Page, "page_id"),
+    "field": _child(CustomField, "field_id"),
+    "rule": _child(WorkflowRule, "rule_id"),
 }
 
 

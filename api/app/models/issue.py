@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
@@ -19,6 +20,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     SmallInteger,
     Text,
     UniqueConstraint,
@@ -68,15 +70,29 @@ class Issue(Base):
         ForeignKeyConstraint(["project_id", "status_id"], ["statuses.project_id", "statuses.id"]),
         ForeignKeyConstraint(["project_id", "sprint_id"], ["sprints.project_id", "sprints.id"]),
         ForeignKeyConstraint(["project_id", "parent_id"], ["issues.project_id", "issues.id"]),
+        ForeignKeyConstraint(
+            ["project_id", "task_list_id"], ["task_lists.project_id", "task_lists.id"]
+        ),
+        ForeignKeyConstraint(
+            ["project_id", "parent_task_id"],
+            ["issues.project_id", "issues.id"],
+            name="fk_issues_project_id_parent_task_id_issues",
+        ),
         CheckConstraint(in_list("type", ISSUE_TYPES), name="type"),
         CheckConstraint("priority BETWEEN 1 AND 5", name="priority"),
         CheckConstraint("story_points IS NULL OR story_points BETWEEN 0 AND 999", name="points"),
         CheckConstraint("NOT (type = 'epic' AND parent_id IS NOT NULL)", name="epic_no_parent"),
+        CheckConstraint("parent_task_id IS NULL OR parent_task_id <> id", name="not_own_parent"),
+        CheckConstraint(
+            "estimate_hours IS NULL OR estimate_hours BETWEEN 0 AND 9999", name="estimate"
+        ),
         Index(None, "project_id", "status_id", "rank"),
         Index(None, "assignee_id", postgresql_where=text("deleted_at IS NULL")),
         Index(None, "due_date", postgresql_where=text("deleted_at IS NULL")),
         Index(None, "sprint_id"),
         Index(None, "parent_id"),
+        Index(None, "task_list_id"),
+        Index(None, "parent_task_id"),
         Index(None, "reporter_id"),
         Index(None, "search_vector", postgresql_using="gin"),
         Index(
@@ -110,6 +126,16 @@ class Issue(Base):
     story_points: Mapped[int | None] = mapped_column(SmallInteger)
     parent_id: Mapped[uuid.UUID | None] = mapped_column()
     sprint_id: Mapped[uuid.UUID | None] = mapped_column()
+    # Zoho-style hierarchy: a task sits in a task list (which may sit in a phase), and a
+    # sub-task is a task under another task, one level deep. `parent_id` stays the epic link.
+    task_list_id: Mapped[uuid.UUID | None] = mapped_column()
+    parent_task_id: Mapped[uuid.UUID | None] = mapped_column()
+    start_date: Mapped[date | None] = mapped_column(Date)
+    estimate_hours: Mapped[Decimal | None] = mapped_column(Numeric(7, 2))
+    # Values of the project's custom fields, as {field_id: value}.
+    custom_fields: Mapped[dict[str, Any]] = mapped_column(JSONB, server_default=text("'{}'::jsonb"))
+    # {"unit": "day"|"week"|"month", "interval": 1, "remaining": 3 or null}
+    recurrence: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     rank: Mapped[str] = mapped_column(Text(collation="C"))
     search_vector: Mapped[Any] = mapped_column(
         TSVECTOR, Computed(SEARCH_VECTOR_SQL, persisted=True)

@@ -16,14 +16,12 @@ from app.core.rank import key_between, keys_after
 from app.models import Issue, Project, Sprint, Status
 from app.services.common import field_error, utcnow
 from app.services.issues import (
-    _payload,
     _status,
-    event,
+    apply_status,
     issues_out,
     lock_issue,
     require_live,
 )
-from app.services.notify import notify
 from app.services.workflow import lock_project, status_out
 
 COLUMN_LIMIT = 200
@@ -207,31 +205,14 @@ def move(
         rank = _rank_for(db, project.id, issue, new_status.id, after_id, before_id)
     issue.rank = rank
     if new_status.id != issue.status_id:
-        old_status = db.get(Status, issue.status_id)
-        assert old_status is not None
-        event(
-            db,
-            issue,
-            ctx.actor.user_id,
-            "field_changed",
-            "status",
-            {"id": str(old_status.id), "name": old_status.name},
-            {"id": str(new_status.id), "name": new_status.name},
-        )
-        issue.status_id = new_status.id
-        if new_status.category == "done" and old_status.category != "done":
-            issue.resolved_at = utcnow()
-        elif new_status.category != "done":
-            issue.resolved_at = None
-        notify(
+        apply_status(
             db,
             ctx.settings,
-            kind="status_changed",
-            recipients=[issue.assignee_id, issue.reporter_id],
-            actor_id=ctx.actor.user_id,
-            project_id=project.id,
-            issue_id=issue.id,
-            payload=_payload(project, issue, ctx.actor, status=new_status.name),
+            project,
+            issue,
+            new_status,
+            ctx.actor.user_id,
+            ctx.actor.display_name,
         )
     issue.updated_at = utcnow()
     db.flush()

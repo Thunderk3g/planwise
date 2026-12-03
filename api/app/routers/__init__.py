@@ -5,6 +5,7 @@ from app.routers import (
     health,
     issues,
     notifications,
+    planning,
     projects,
     reports,
     search,
@@ -19,5 +20,6 @@ ROUTERS = (
     search.router,
     notifications.router,
     reports.router,
+    planning.router,
     admin.router,
 )
