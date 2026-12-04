@@ -2,9 +2,10 @@
  * Records the Planwise feature tour as a video, against the local demo stack.
  * Run it with demo-video/record.sh (it needs the stack up and freshly seeded).
  *
- * The tour signs in as the demo admin and walks through the product in five parts (plan, do
- * the work, track time, see progress, set it up), with a caption for each step. With
- * narration it runs for about ten minutes. It creates one project from the gallery; record.sh archives nothing,
+ * The tour signs in as the demo admin and walks through the product in six parts (plan, do
+ * the work, track time, see progress, set it up, meetings and AI), with a caption for each
+ * step. With narration it runs for about twelve minutes. The last part saves a made-up key
+ * so the screens can be shown; no outside service is called. It creates one project from the gallery; record.sh archives nothing,
  * so run scripts/demo-reset.sh --yes afterwards if you want the demo data untouched.
  *
  * Narration: when tts/durations.json exists (made by tts.cjs), every caption stays up for
@@ -232,7 +233,7 @@ try {
   // --- Opening ---------------------------------------------------------------------------
   await page.goto(BASE + "/login");
   await settle(200);
-  await card("intro", "Planwise", "Plan the work in phases, track time and see progress. A ten-minute tour.", 4200);
+  await card("intro", "Planwise", "Plan the work in phases, track time and see progress. A guided tour.", 4200);
   await hideCard();
   await scene("sign in", async () => {
     await caption("Sign in", "Each person has an account and a role in every project");
@@ -615,7 +616,7 @@ try {
     await spoken();
     await click(settingsTab("Tabs"));
     await page.getByText("Choose which tabs").waitFor();
-    await caption("Choose the tabs", "Switch Gantt, Bugs, Time, Documents or Pages on and off per project");
+    await caption("Choose the tabs", "Switch Gantt, Bugs, Time, Documents, Pages or Meetings on and off per project");
     await sleep(2800);
     await spoken();
     await click(settingsTab("Custom fields"));
@@ -696,6 +697,75 @@ try {
     await spoken();
     await page.emulateMedia({ colorScheme: "light" });
     await sleep(1200);
+  });
+
+  // --- Part six: meetings and AI (optional) -----------------------------------------------
+  await card("ch-meetings", "Meetings and AI", "An optional extra: record a meeting, get the minutes and proposed tasks.", 3500);
+  await scene("meetings setup", async () => {
+    await go("/admin/ai");
+    await page.getByRole("heading", { name: "Speech to text" }).waitFor();
+    await hideCard();
+    await caption("Switch it on", "An admin enters a key for a speech service and one for an AI service");
+    await sleep(2600);
+    // A made-up key: it only shows how the screen works. Nothing is sent anywhere.
+    const keys = main.getByLabel("API key");
+    await type(keys.nth(0), "demo-key-not-a-real-one");
+    await click(main.getByRole("button", { name: "Save", exact: true }).nth(0), 1200);
+    await scroll(430, 1300);
+    await type(keys.nth(1), "demo-key-not-a-real-one");
+    await click(main.getByRole("button", { name: "Save", exact: true }).nth(1), 1200);
+    await spoken();
+    await scroll(520, 1500);
+    await caption("Limits and usage", "Keys are stored encrypted; the admin sets limits and sees what was used");
+    await sleep(2800);
+    await spoken();
+    await go("/admin");
+    await page.getByRole("heading", { name: "Invite someone" }).waitFor();
+    await scroll(420, 1200);
+    await caption("Who can use it", "Admins, and only the people an admin allows");
+    await hover(main.getByRole("button", { name: "Allow Meetings and AI" }).first(), 700);
+    await sleep(2200);
+  });
+  await scene("meetings", async () => {
+    await spoken();
+    await go("/p/APP/meetings");
+    await main.getByRole("link", { name: "Launch readiness review" }).waitFor();
+    await caption("Record a meeting", "In the browser, or upload a recording. Nepali, Hindi and English");
+    await sleep(1500);
+    await click(main.getByRole("button", { name: "Record meeting" }), 900);
+    const dialog = page.getByRole("dialog");
+    await type(dialog.getByLabel("Meeting name"), "Weekly project review");
+    await click(dialog.getByText("An online meeting in this browser"), 900);
+    await click(dialog.getByRole("checkbox"), 1400);
+    await spoken();
+    await click(dialog.getByRole("button", { name: "Cancel" }), 600);
+    await click(main.getByRole("link", { name: "Launch readiness review" }), 600);
+    await page.getByRole("heading", { name: "Proposed tasks" }).waitFor();
+    await settle();
+    await caption("Minutes", "What was discussed and agreed, written from the recording");
+    await sleep(2200);
+    await scroll(380, 1600);
+    await click(main.getByText("What was said", { exact: true }), 1800);
+    await scroll(260, 1200);
+    await spoken();
+    await scroll(-640, 900);
+    await caption("Proposed tasks", "Check each one, change it, then create it or drop it");
+    const create = main.getByRole("button", { name: "Create task" }).first();
+    await hover(create, 800);
+    await sleep(1800);
+    await click(create, 1800);
+    await main.getByText("Created", { exact: true }).first().waitFor();
+    await scroll(700, 1500);
+    await spoken();
+    // The key, not the title: a title that wraps onto two lines has a gap at its centre.
+    await click(main.locator("li").filter({ hasText: "Created" }).last().getByRole("link").first(), 600);
+    await page.getByRole("heading", { name: "Description" }).waitFor();
+    await settle();
+    await caption("Draft with AI", "AI can draft a description or suggest sub-tasks, for a person to check");
+    await hover(main.getByRole("button", { name: "Draft with AI" }), 800);
+    await sleep(1800);
+    await hover(main.getByRole("button", { name: "Suggest with AI" }), 900);
+    await sleep(1800);
   });
 
   await card("hosting", "Your data stays with you", "Planwise runs on your own server. Backups are encrypted and checked.", 4200);

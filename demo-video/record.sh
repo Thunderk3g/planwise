@@ -9,7 +9,7 @@
 # caption then stays up for as long as its line, and the result is
 # demo-video/planwise-feature-tour-English.mp4 with a matching .srt. Audio already in
 # demo-video/tts is reused, so the key is only needed for new or changed lines.
-# TOUR_TAIL is the pause in seconds after each spoken line (default 0.45); the ten-minute
+# TOUR_TAIL is the pause in seconds after each spoken line (default 0.45); the twelve-minute
 # cut was recorded with TOUR_TAIL=1.2.
 set -euo pipefail
 cd "$(dirname "$0")/.."

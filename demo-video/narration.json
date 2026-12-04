@@ -1,7 +1,7 @@
 {
   "note": "English narration for the feature tour. 'at' is the caption title in feature-tour.cjs (or the id of a title card). 'en_tts' is the spoken text when it differs from the subtitle.",
   "lines": [
-    { "id": "intro", "at": "intro", "en": "This is Planwise, a project planning tool that runs on your own servers. In the next ten minutes we will plan a project, do the work, track time, and report on progress.", "en_tts": "This is Plan wise, a project planning tool that runs on your own servers. In the next ten minutes we will plan a project, do the work, track time, and report on progress." },
+    { "id": "intro", "at": "intro", "en": "This is Planwise, a project planning tool that runs on your own servers. In this tour we will plan a project, do the work, track time, report on progress, and turn a recorded meeting into tasks.", "en_tts": "This is Plan wise, a project planning tool that runs on your own servers. In this tour we will plan a project, do the work, track time, report on progress, and turn a recorded meeting into tasks." },
     { "id": "signin", "at": "Sign in", "en": "Everyone signs in with their own account. Each person has a role in every project: viewer, member, or project admin." },
     { "id": "home", "at": "Home", "en": "Home is your starting point. It shows your open tasks, what is overdue, what is due this week, and the time waiting for your approval." },
     { "id": "home-week", "at": "Your week and your projects", "en": "Below that are your hours for the week, the progress of every project you belong to, the phases that end soon, and recent activity." },
@@ -51,7 +51,7 @@
     { "id": "pages", "at": "Pages", "en": "Pages hold the plan, meeting notes and checklists, right next to the work." },
     { "id": "ch-control", "at": "ch-control", "en": "Part five: setting it up your way." },
     { "id": "settings", "at": "Project settings", "en": "Project settings hold the owner, the group, the dates, and strict mode." },
-    { "id": "tabs", "at": "Choose the tabs", "en": "Each project chooses its own tabs. Switch Gantt, Bugs, Time, Documents or Pages on or off." },
+    { "id": "tabs", "at": "Choose the tabs", "en": "Each project chooses its own tabs. Switch Gantt, Bugs, Time, Documents, Pages or Meetings on or off." },
     { "id": "fields", "at": "Custom fields", "en": "Add your own fields to every task: text, a number, a date, or a pick list." },
     { "id": "rules", "at": "Rules", "en": "Rules save routine work. They notify someone, assign the task, or set a priority, when a task is created or changes status." },
     { "id": "members", "at": "Members and teams", "en": "Add members one at a time, or add a whole team in one step." },
@@ -65,7 +65,15 @@
     { "id": "notifications", "at": "Notifications", "en": "Assignments, mentions, comments and status changes arrive in notifications." },
     { "id": "yoursettings", "at": "Your settings", "en": "In your settings, choose which notifications also reach you by email, and change your password." },
     { "id": "theme", "at": "Light and dark", "en": "Planwise follows the light or dark theme of your device, and its screens also work in a phone browser.", "en_tts": "Plan wise follows the light or dark theme of your device, and its screens also work in a phone browser." },
-    { "id": "hosting", "at": "hosting", "en": "Planwise runs on your own server, and uses no outside services while it runs. Backups are encrypted, and checked automatically.", "en_tts": "Plan wise runs on your own server, and uses no outside services while it runs. Backups are encrypted, and checked automatically." },
-    { "id": "outro", "at": "outro", "en": "That is Planwise. Plan in phases, do the work, track time, and see progress. Thank you for watching.", "en_tts": "That is Plan wise. Plan in phases, do the work, track time, and see progress. Thank you for watching." }
+    { "id": "ch-meetings", "at": "ch-meetings", "en": "Part six, an optional extra: meetings and AI.", "en_tts": "Part six, an optional extra: meetings and A I." },
+    { "id": "ai-setup", "at": "Switch it on", "en": "Meetings and AI is off until an admin enters two keys: one for a speech to text service, and one for an AI service such as Claude, OpenAI, Gemini or Grok. This is the only part of Planwise that sends anything outside your server, and the page says exactly what is sent.", "en_tts": "Meetings and A I is off until an admin enters two keys: one for a speech to text service, and one for an A I service such as Claude, Open A I, Gemini or Grok. This is the only part of Plan wise that sends anything outside your server, and the page says exactly what is sent." },
+    { "id": "ai-limits", "at": "Limits and usage", "en": "The keys are stored encrypted. The admin also sets how long recordings are kept, a monthly limit, and sees what was used." },
+    { "id": "ai-people", "at": "Who can use it", "en": "Only admins, and the people an admin allows, can use it." },
+    { "id": "meet-record", "at": "Record a meeting", "en": "In a project, record a meeting in the browser, or upload a recording. It understands Nepali, Hindi and English. Whoever records confirms that everyone in the meeting agrees." },
+    { "id": "meet-minutes", "at": "Minutes", "en": "A few minutes later the minutes are ready: what was discussed, what was agreed, and the open questions, with the full text of what was said." },
+    { "id": "meet-tasks", "at": "Proposed tasks", "en": "Planwise also proposes tasks, with an owner and a due date where they were mentioned. Nothing becomes a task until a person checks it and creates it.", "en_tts": "Plan wise also proposes tasks, with an owner and a due date where they were mentioned. Nothing becomes a task until a person checks it and creates it." },
+    { "id": "meet-draft", "at": "Draft with AI", "en": "On any task, AI can also draft the description or suggest sub-tasks. It is always a draft, for a person to check.", "en_tts": "On any task, A I can also draft the description or suggest sub-tasks. It is always a draft, for a person to check." },
+    { "id": "hosting", "at": "hosting", "en": "Planwise runs on your own server. Unless you switch on Meetings and AI, it uses no outside services. Backups are encrypted, and checked automatically.", "en_tts": "Plan wise runs on your own server. Unless you switch on Meetings and A I, it uses no outside services. Backups are encrypted, and checked automatically." },
+    { "id": "outro", "at": "outro", "en": "That is Planwise. Plan in phases, do the work, track time, see progress, and let meetings become tasks. Thank you for watching.", "en_tts": "That is Plan wise. Plan in phases, do the work, track time, see progress, and let meetings become tasks. Thank you for watching." }
   ]
 }
