@@ -35,7 +35,9 @@ project="${project:-planwise}"
 echo "Stopping the stack..."
 docker compose down --remove-orphans
 for volume in pgdata attachments meetings; do
-  docker volume rm "${project}_${volume}" >/dev/null 2>&1 && echo "Removed ${project}_${volume}" || true
+  if docker volume rm "${project}_${volume}" >/dev/null 2>&1; then
+    echo "Removed ${project}_${volume}"
+  fi
 done
 
 echo "Building and starting..."
