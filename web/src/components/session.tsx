@@ -15,7 +15,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, Input } from "@/components/ui/input";
+import { Field, PasswordInput } from "@/components/ui/input";
 import {
   ApiError,
   apiGet,
@@ -302,9 +302,8 @@ function SignInDialog({
         </p>
         <Field label="Password" error={error}>
           {(props) => (
-            <Input
+            <PasswordInput
               {...props}
-              type="password"
               autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}

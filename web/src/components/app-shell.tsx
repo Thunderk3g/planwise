@@ -342,7 +342,7 @@ function HeaderSearch() {
         type="search"
         value={text}
         onChange={(e) => setText(e.target.value)}
-        placeholder="Search or MKT-42"
+        placeholder="Search, or type an item key"
         className="h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
       />
     </form>

@@ -242,6 +242,36 @@ def _dependency_side(db: Session, issue: Issue, *, predecessors: bool) -> list[d
     ]
 
 
+def _next_occurrence(db: Session, issue: Issue) -> dict[str, Any] | None:
+    """The copy a finished repeating task created (automation.spawn_next records it on the
+    copy's history), so the item's page and the board can say where it went."""
+    project = db.get(Project, issue.project_id)
+    if project is None:
+        return None
+    row = db.execute(
+        select(Issue, Status.name)
+        .join(IssueEvent, IssueEvent.issue_id == Issue.id)
+        .join(Status, Status.id == Issue.status_id)
+        .where(
+            IssueEvent.project_id == issue.project_id,
+            IssueEvent.field == "repeat",
+            IssueEvent.new_value["repeats"].astext == issue_key(project, issue),
+            Issue.deleted_at.is_(None),
+        )
+        .order_by(IssueEvent.created_at.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    following, status_name = row
+    return {
+        "key": issue_key(project, following),
+        "due_date": following.due_date,
+        "start_date": following.start_date,
+        "status": status_name,
+    }
+
+
 def issue_detail(db: Session, issue: Issue, actor: Actor | None = None) -> dict[str, Any]:
     lookup = load_lookup(db, [issue])
     out = issue_out(issue, lookup)
@@ -255,6 +285,7 @@ def issue_detail(db: Session, issue: Issue, actor: Actor | None = None) -> dict[
             "description_hash": text_hash(issue.description_md),
             "template_key": issue.template_key,
             "deleted_by": user_brief(db.get(User, issue.deleted_by)) if issue.deleted_by else None,
+            "next_occurrence": _next_occurrence(db, issue),
         }
     )
     if issue.type == "epic":

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { IssueLink, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { TaskListSelect } from "@/components/issue/fields";
 import { ErrorState, Loading } from "@/components/page";
 import { Progress, hours, outlineKey, useFields, useOutline } from "@/components/project/planning";
 import { useMe } from "@/components/session";
@@ -376,18 +377,13 @@ export function PlanningDetails({
           {issue.parent_task ? (
             <span>{issue.task_list ? issue.task_list.name : "None"} (from its parent task)</span>
           ) : canWrite ? (
-            <Select value={issue.task_list?.id ?? ""} onChange={(e) => patch({ task_list_id: e.target.value || null })}>
-              <option value="">No task list</option>
-              {(outline.data?.task_lists ?? (issue.task_list ? [{ id: issue.task_list.id, name: issue.task_list.name, phase_id: null }] : [])).map((list) => {
-                const phase = outline.data?.phases.find((p) => p.id === list.phase_id);
-                return (
-                  <option key={list.id} value={list.id}>
-                    {phase ? `${phase.name} / ` : ""}
-                    {list.name}
-                  </option>
-                );
-              })}
-            </Select>
+            <TaskListSelect
+              projectKey={issue.project.key}
+              lists={outline.data?.task_lists ?? (issue.task_list ? [{ id: issue.task_list.id, name: issue.task_list.name, phase_id: null }] : [])}
+              phases={outline.data?.phases ?? []}
+              value={issue.task_list?.id ?? null}
+              onChange={(id) => patch({ task_list_id: id })}
+            />
           ) : issue.task_list ? (
             <span>
               {issue.task_list.phase ? `${issue.task_list.phase.name} / ` : ""}

@@ -9,7 +9,7 @@ import { Comments } from "@/components/issue/comments";
 import { History } from "@/components/issue/history";
 import { DependenciesPanel, FollowButton, PlanningDetails, SubtasksPanel, TimePanel } from "@/components/issue/planning-panels";
 import { useUploader } from "@/components/issue/uploads";
-import { DueDate, IssueLink, LabelChip, Markdown, Person, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { DueDate, IssueLink, LabelChip, Markdown, Person, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import {
   DueDateInput,
   EpicSelect,
@@ -30,7 +30,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, formatDueDate } from "@/lib/format";
 import { PRIORITY_LABEL, TYPE_LABEL } from "@/lib/issues";
 import type { IssueDetail, Project, Sprint } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -69,6 +69,8 @@ export function IssueView({ issueKey }: { issueKey: string }) {
     queryClient.setQueryData(issueQueryKey(issueKey), { ...next, role: issue?.role });
     void queryClient.invalidateQueries({ queryKey: ["issues"] });
     void queryClient.invalidateQueries({ queryKey: ["history", issueKey] });
+    // Status, sprint, title, delete and restore all change what the board shows.
+    void queryClient.invalidateQueries({ queryKey: ["board", next.project.key] });
   };
 
   const patch = useMutation({
@@ -136,6 +138,7 @@ export function IssueView({ issueKey }: { issueKey: string }) {
       {archived ? <Alert tone="warn">This project is archived, so this item can&apos;t be changed.</Alert> : null}
       {role === "viewer" ? <Badge className="self-start">View only</Badge> : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {issue.next_occurrence ? <NextCopy next={issue.next_occurrence} /> : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="flex min-w-0 flex-col gap-6">
           <TitleEditor issue={issue} canWrite={canWrite} onSaved={setIssue} />
@@ -269,6 +272,17 @@ function Detail({ label, children, group = false }: { label: string; children: R
   );
 }
 
+/** A finished repeating item: say where its next copy went (B-01). */
+function NextCopy({ next }: { next: NonNullable<IssueDetail["next_occurrence"]> }) {
+  return (
+    <Alert tone="info">
+      This item repeats, so finishing it created the next copy: <IssueLink issueKey={next.key} /> in {next.status}
+      {next.due_date ? `, due ${formatDueDate(next.due_date)}` : ""}. To stop the repeats, open that copy and set Repeat to
+      &quot;Does not repeat&quot;.
+    </Alert>
+  );
+}
+
 function HiddenBanner({ issue, isAdmin, onRestored }: { issue: IssueDetail; isAdmin: boolean; onRestored: (i: IssueDetail) => void }) {
   const restore = useMutation({
     mutationFn: () => apiPost<IssueDetail>(`/issues/${issue.key}/restore`),
@@ -348,6 +362,7 @@ function TitleEditor({ issue, canWrite, onSaved }: { issue: IssueDetail; canWrit
         <h1 className="min-w-0 flex-1 text-2xl font-bold tracking-tight break-words">
           <span className="mr-2 font-mono text-base text-muted-foreground">{issue.key}</span>
           {issue.title}
+          <RepeatIcon recurrence={issue.recurrence} className="ml-2 align-middle" />
         </h1>
         {canWrite ? (
           <Button variant="ghost" size="sm" onClick={() => draft.setValue({ text: issue.title, base: issue.title })}>

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { DueDate, IssueLink, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { DueDate, IssueLink, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
 import { useMe } from "@/components/session";
 import { apiGet } from "@/lib/api";
@@ -59,6 +59,7 @@ function WorkItem({ issue }: { issue: Issue }) {
       <div className="flex items-center gap-2 text-sm">
         <TypeIcon type={issue.type} />
         <IssueLink issueKey={issue.key} className="font-mono text-muted-foreground" />
+        <RepeatIcon recurrence={issue.recurrence} />
         <span className="text-muted-foreground">{issue.project.name}</span>
         <span className="ml-auto">
           <StatusBadge status={issue.status} />

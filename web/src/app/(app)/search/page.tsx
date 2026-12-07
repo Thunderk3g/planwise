@@ -80,7 +80,7 @@ export default function SearchPage() {
           }
         />
       ) : (
-        <p className="text-muted-foreground">Type words, an item key like MKT-42, or choose filters.</p>
+        <p className="text-muted-foreground">Type words, or an item key (the code on each card, such as the project key and a number), or choose filters.</p>
       )}
     </>
   );
@@ -116,7 +116,7 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
       <Input
         id="search-input"
         type="search"
-        placeholder="Search, or type a key like MKT-42"
+        placeholder="Search, or type an item key"
         value={text}
         autoFocus
         className="h-12 text-base"

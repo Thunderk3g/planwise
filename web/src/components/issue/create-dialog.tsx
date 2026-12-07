@@ -8,7 +8,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { DueDateInput, EpicSelect, LabelPicker, PersonSelect, PrioritySelect, TypeSelect } from "@/components/issue/fields";
+import { DueDateInput, EpicSelect, LabelPicker, PersonSelect, PrioritySelect, TaskListSelect, TypeSelect } from "@/components/issue/fields";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { activePeople, useLabels, useMembers, useTemplates } from "@/components/project/data";
 import { outlineKey, useOutline } from "@/components/project/planning";
@@ -162,6 +162,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
       void queryClient.invalidateQueries({ queryKey: ["issues"] });
       void queryClient.invalidateQueries({ queryKey: ["projects"] });
       void queryClient.invalidateQueries({ queryKey: outlineKey(project.key) });
+      void queryClient.invalidateQueries({ queryKey: ["board", project.key] });
       onClose();
       router.push(`/i/${issue.key}`);
     },
@@ -248,7 +249,11 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
           <span aria-hidden>{moreOpen ? "▴" : "▾"}</span>
         </button>
         <div className={cn("grid gap-3 border-t p-3 sm:grid-cols-2", !moreOpen && "hidden")}>
-          <Field label="Type" error={errors.type}>
+          <Field
+            label="Type"
+            hint="Task: a piece of work. Bug: something broken. Story: a feature from the user's side. Epic: a big goal that groups other items."
+            error={errors.type}
+          >
             {(props) => <TypeSelect {...props} value={value.type} onChange={(type) => set({ type, parent: type === "epic" ? null : value.parent })} />}
           </Field>
           <Field label="Priority">{(props) => <PrioritySelect {...props} value={value.priority} onChange={(priority) => set({ priority })} />}</Field>
@@ -262,20 +267,16 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
             {(props) => <DueDateInput {...props} value={value.due} onChange={(due) => set({ due })} />}
           </Field>
           {value.type !== "epic" ? (
-            <Field label="Task list" error={errors.task_list_id}>
+            <Field label="Task list" hint="Groups related tasks, for example Design or Testing. Choose + New task list to add one." error={errors.task_list_id}>
               {(props) => (
-                <Select {...props} value={value.list ?? ""} onChange={(e) => set({ list: e.target.value || null })}>
-                  <option value="">No task list</option>
-                  {(outline.data?.task_lists ?? []).map((list) => {
-                    const phase = outline.data?.phases.find((item) => item.id === list.phase_id);
-                    return (
-                      <option key={list.id} value={list.id}>
-                        {phase ? `${phase.name} / ` : ""}
-                        {list.name}
-                      </option>
-                    );
-                  })}
-                </Select>
+                <TaskListSelect
+                  {...props}
+                  projectKey={project.key}
+                  lists={outline.data?.task_lists ?? []}
+                  phases={outline.data?.phases ?? []}
+                  value={value.list ?? null}
+                  onChange={(list) => set({ list })}
+                />
               )}
             </Field>
           ) : null}
@@ -283,7 +284,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
             {(props) => <Input {...props} type="number" min={0} max={9999} step={0.5} value={value.estimate ?? ""} onChange={(e) => set({ estimate: e.target.value })} />}
           </Field>
           {value.type !== "epic" ? (
-            <Field label="Epic" error={errors.parent_id}>
+            <Field label="Epic" hint="Optional: the bigger goal this item belongs to. Choose + Create epic to add one." error={errors.parent_id}>
               {(props) => <EpicSelect {...props} projectKey={project.key} value={value.parent} onChange={(parent) => set({ parent })} />}
             </Field>
           ) : null}

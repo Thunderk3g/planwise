@@ -187,6 +187,8 @@ export type LinkedIssue = {
 };
 
 export type IssueDetail = Issue & {
+  /** The copy this finished repeating item created, if any. */
+  next_occurrence: { key: string; due_date: string | null; start_date: string | null; status: string } | null;
   description_md: string;
   description_html: string;
   description_hash: string;

@@ -4,7 +4,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { IssueLink, Person, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { IssueLink, Person, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { activePeople, useMembers } from "@/components/project/data";
@@ -284,7 +284,7 @@ function TaskRow({ task, sub = false }: { task: Issue; sub?: boolean }) {
         <IssueLink issueKey={task.key} className={cn("min-w-0 truncate font-medium", task.status.category === "done" && "text-muted-foreground line-through")}>
           {task.title}
         </IssueLink>
-        {task.recurrence ? <span title="Repeats" aria-label="Repeats">↻</span> : null}
+        <RepeatIcon recurrence={task.recurrence} />
         <PriorityIcon priority={task.priority} />
       </span>
       <span>

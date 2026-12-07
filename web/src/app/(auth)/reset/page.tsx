@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/input";
+import { Field, Input, PasswordInput } from "@/components/ui/input";
 import { apiPost, errorText, fieldErrors } from "@/lib/api";
 import { useFragmentToken } from "@/lib/fragment";
 
@@ -113,12 +113,12 @@ function ChooseNewPassword({ token }: { token: string }) {
           {error && !Object.keys(errors).length ? <Alert tone="danger">{error}</Alert> : null}
           <Field label="New password" hint="At least 10 characters." error={errors.password}>
             {(props) => (
-              <Input {...props} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
+              <PasswordInput {...props} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />
             )}
           </Field>
           <Field label="Type it again" error={errors.confirm}>
             {(props) => (
-              <Input {...props} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+              <PasswordInput {...props} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
             )}
           </Field>
           <Button type="submit" disabled={busy}>

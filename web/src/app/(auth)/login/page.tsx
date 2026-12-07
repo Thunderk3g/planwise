@@ -8,7 +8,7 @@ import { SystemStatus } from "@/components/system-status";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/input";
+import { Field, Input, PasswordInput } from "@/components/ui/input";
 import { apiPost, errorText } from "@/lib/api";
 import { safeNext } from "@/lib/fragment";
 
@@ -57,9 +57,8 @@ export default function LoginPage() {
             </Field>
             <Field label="Password">
               {(props) => (
-                <Input
+                <PasswordInput
                   {...props}
-                  type="password"
                   autoComplete="current-password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}

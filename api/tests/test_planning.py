@@ -401,9 +401,18 @@ def test_finishing_a_repeating_task_creates_the_next_one(lead: Api, db: Session)
         recurrence={"unit": "week", "interval": 1, "remaining": 2},
     )
     assert item["recurrence"] == {"unit": "week", "interval": 1, "remaining": 2}
-    assert lead.patch(f"/issues/{item['key']}", json={"status_id": done}).status_code == 200
+    finished = lead.patch(f"/issues/{item['key']}", json={"status_id": done})
+    assert finished.status_code == 200
     issues = db.scalars(select(Issue).where(Issue.title == "Weekly report").order_by(Issue.number))
     first, second = issues.all()
+    # The finished item says where its next copy went (the item page and board show it).
+    assert finished.json()["next_occurrence"] == {
+        "key": f"MKT-{second.number}",
+        "due_date": str(TODAY + timedelta(days=8)),
+        "start_date": str(TODAY + timedelta(days=7)),
+        "status": "To Do",
+    }
+    assert lead.get(f"/issues/MKT-{second.number}").json()["next_occurrence"] is None
     assert first.recurrence is None
     assert second.due_date == TODAY + timedelta(days=8)
     assert second.recurrence == {"unit": "week", "interval": 1, "remaining": 1}
@@ -415,6 +424,10 @@ def test_finishing_a_repeating_task_creates_the_next_one(lead: Api, db: Session)
     ).first()
     assert third.number == second.number + 1
     assert third.recurrence is None
+    # A task that does not repeat creates nothing when finished (here via the board).
+    one_off = task(lead, "One-off")
+    moved = lead.post(f"/issues/{one_off['key']}/move", json={"status_id": done})
+    assert moved.json()["next_occurrence"] is None
 
 
 def test_followers_hear_about_status_changes(

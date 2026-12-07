@@ -3,7 +3,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
-import { DueDate, IssueLink, LabelChip, Person, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { DueDate, IssueLink, LabelChip, Person, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
@@ -84,7 +84,7 @@ export function IssueList({
             {issues.map((issue) => (
               <tr key={issue.id} className="border-t hover:bg-accent/50">
                 <td className="px-3 py-2 font-mono text-muted-foreground whitespace-nowrap">
-                  <TypeIcon type={issue.type} /> <IssueLink issueKey={issue.key} />
+                  <TypeIcon type={issue.type} /> <IssueLink issueKey={issue.key} /> <RepeatIcon recurrence={issue.recurrence} className="align-middle" />
                 </td>
                 <td className="px-3 py-2">
                   <IssueLink issueKey={issue.key} className="font-medium">
@@ -115,7 +115,7 @@ export function IssueList({
           <li key={issue.id} className="rounded-lg border p-3">
             <div className="flex items-center justify-between gap-2 text-sm">
               <span className="font-mono text-muted-foreground">
-                <TypeIcon type={issue.type} /> {issue.key}
+                <TypeIcon type={issue.type} /> {issue.key} <RepeatIcon recurrence={issue.recurrence} className="align-middle" />
               </span>
               <StatusBadge status={issue.status} />
             </div>
