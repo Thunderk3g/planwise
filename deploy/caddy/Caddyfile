@@ -2,6 +2,9 @@
 # PLANWISE_DOMAIN and CADDY_TLS come from .env.
 {
 	admin localhost:2019
+	# Browsers send no SNI when PLANWISE_DOMAIN is an IP address, and behind Docker's NAT
+	# Caddy cannot match the certificate by its own address: use the configured one.
+	default_sni {$PLANWISE_DOMAIN}
 	servers {
 		timeouts {
 			read_header 10s
@@ -12,21 +15,15 @@
 }
 
 (security_headers) {
-	header {
-		Strict-Transport-Security "max-age=31536000"
-		X-Frame-Options "DENY"
-		X-Content-Type-Options "nosniff"
-		Referrer-Policy "same-origin"
-		Permissions-Policy "camera=(), microphone=(self), display-capture=(self), geolocation=()"
-		X-Robots-Tag "noindex, nofollow"
-		-Server
-		-X-Powered-By
-	}
+	header Strict-Transport-Security "max-age=31536000"
+	import base_headers
 }
 
 (static_page_csp) {
 	header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
 }
+
+import /etc/caddy/common.caddy
 
 # Plain HTTP: redirect to HTTPS, except the certificate trust page used in internal-CA mode.
 http://{$PLANWISE_DOMAIN} {
@@ -61,38 +58,5 @@ http://{$PLANWISE_DOMAIN} {
 	import security_headers
 	encode zstd gzip
 
-	# Every request gets a fresh ID; any value sent by the client is replaced.
-	request_header X-Request-ID {http.request.uuid}
-	header >X-Request-ID {http.request.uuid}
-
-	@upload {
-		method POST
-		path_regexp upload ^/api/v1/projects/[^/]+/uploads$
-	}
-	handle @upload {
-		request_body {
-			max_size 26MB
-		}
-		reverse_proxy api:8000
-	}
-	handle /api/* {
-		request_body {
-			max_size 1MB
-		}
-		reverse_proxy api:8000
-	}
-	handle {
-		request_body {
-			max_size 1MB
-		}
-		reverse_proxy web:3000
-	}
-
-	# Shown while api or web restart (for example during an upgrade).
-	handle_errors 502 503 504 {
-		import static_page_csp
-		root * /srv/errors
-		rewrite * /restarting.html
-		file_server
-	}
+	import app_routes
 }
