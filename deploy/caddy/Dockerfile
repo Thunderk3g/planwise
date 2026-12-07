@@ -5,8 +5,11 @@ RUN addgroup -S -g 10003 caddy \
  && adduser -S -D -H -u 10003 -G caddy caddy \
  && mkdir -p /data/caddy /config/caddy \
  && chown -R caddy:caddy /data /config
-COPY Caddyfile /etc/caddy/Caddyfile
+COPY Caddyfile Caddyfile.http common.caddy /etc/caddy/
 COPY srv /srv
 # Syntax check at build time (adapt only; does not create certificates).
-RUN PLANWISE_DOMAIN=localhost CADDY_TLS=internal caddy adapt --config /etc/caddy/Caddyfile >/dev/null
+RUN PLANWISE_DOMAIN=localhost CADDY_TLS=internal caddy adapt --config /etc/caddy/Caddyfile >/dev/null \
+ && PLANWISE_DOMAIN=localhost caddy adapt --config /etc/caddy/Caddyfile.http >/dev/null
 USER caddy
+# CADDY_TLS=off serves plain HTTP only (Caddyfile.http); anything else serves HTTPS.
+CMD ["/bin/sh", "-c", "if [ \"$CADDY_TLS\" = off ]; then conf=/etc/caddy/Caddyfile.http; else conf=/etc/caddy/Caddyfile; fi; exec caddy run --config \"$conf\" --adapter caddyfile"]

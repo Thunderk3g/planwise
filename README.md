@@ -82,7 +82,8 @@ The web `package-lock.json` must be generated on Linux, for example inside `node
    * `CADDY_TLS`: how Planwise gets its HTTPS certificate:
      * an email address, for Let's Encrypt (needs a public DNS name);
      * `internal`, for Planwise's own certificate authority (devices then trust it once at `http://<host>/trust`);
-     * the paths of a certificate your company gives you, placed in `./certs`.
+     * the paths of a certificate your company gives you, placed in `./certs`;
+     * `off`, for plain HTTP with no certificate (set `PLANWISE_HTTP_PORT`, e.g. `5081`, and open `http://<host>:5081`). Only on a trusted network: passwords are not encrypted, and browsers block meeting recording and "Copy link" on plain HTTP.
    * The backup settings (next section).
 3. Sign Docker in to GHCR with a read-only token (`read:packages`) from a machine account: `docker login ghcr.io`.
 4. Run `scripts/preflight.sh`, then `docker compose up -d --wait`.

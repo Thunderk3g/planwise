@@ -9,8 +9,10 @@ from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.ratelimit import RateLimiter
-from app.core.session import COOKIE_NAME
+from app.core.session import COOKIE_NAME, HTTP_COOKIE_NAME
+from app.main import create_app
 from app.models import AuditEvent, ProjectMember, User, UserActivityDay, UserSession
+from tests.conftest import make_settings
 from tests.helpers import PASSWORD, Api, error_code, make_project, make_user, signed_in
 
 
@@ -40,6 +42,34 @@ def test_login_sets_a_secure_host_cookie_and_returns_csrf(app: FastAPI, db: Sess
     assert "x-session-idle-deadline" in api.get("/auth/me").headers
     stored = db.scalar(select(UserSession.token_hash))
     assert stored is not None and len(stored) == 32  # only the SHA-256 hash is stored
+
+
+def test_plain_http_mode_uses_a_cookie_browsers_keep_without_https(db: Session) -> None:
+    """CADDY_TLS=off: browsers drop __Host- and Secure cookies on http://, so neither is used."""
+    make_user(db, "asha@example.com", "Asha")
+    api = Api(create_app(make_settings(caddy_tls="off", planwise_env="production")))
+    api.client.base_url = api.client.base_url.copy_with(scheme="http")
+    response = api.login("asha@example.com")
+    assert response.status_code == 200
+    cookie = response.headers["set-cookie"]
+    assert cookie.startswith(f"{HTTP_COOKIE_NAME}=")
+    assert "Secure" not in cookie and "HttpOnly" in cookie
+    assert api.get("/auth/me").status_code == 200
+    assert api.post("/auth/activity", headers={"Origin": "http://testserver"}).status_code == 200
+    assert api.post("/auth/activity", headers={"Origin": "http://evil.example"}).status_code == 403
+    logout = api.post("/auth/logout")
+    assert logout.status_code == 204
+    assert logout.headers["set-cookie"].startswith(f"{HTTP_COOKIE_NAME}=;")
+
+
+def test_https_mode_ignores_the_plain_http_cookie(app: FastAPI, db: Session) -> None:
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    token = api.client.cookies.get(COOKIE_NAME)
+    assert token
+    api.client.cookies.clear()
+    api.client.cookies.set(HTTP_COOKIE_NAME, token)
+    assert api.get("/auth/me").status_code == 401
 
 
 def test_wrong_password_and_unknown_account_get_the_same_answer(app: FastAPI, db: Session) -> None:

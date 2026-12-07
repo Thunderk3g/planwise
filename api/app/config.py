@@ -35,6 +35,9 @@ class Settings(BaseSettings):
     # Used to build links in emails and the invite/reset links shown to admins.
     planwise_domain: str = "localhost"
     planwise_https_port: int = 443
+    planwise_http_port: int = 80
+    # Caddy's TLS setting; "off" means plain HTTP only (no certificate at all).
+    caddy_tls: str = "internal"
 
     # Email (optional, architecture.md 6.2). Without SMTP_HOST, Planwise sends no email.
     smtp_host: str = ""
@@ -76,7 +79,15 @@ class Settings(BaseSettings):
         return value
 
     @property
+    def plain_http(self) -> bool:
+        """CADDY_TLS=off: served over plain HTTP, so cookies cannot be Secure."""
+        return self.caddy_tls.strip().lower() == "off"
+
+    @property
     def public_url(self) -> str:
+        if self.plain_http:
+            port = "" if self.planwise_http_port == 80 else f":{self.planwise_http_port}"
+            return f"http://{self.planwise_domain}{port}"
         port = "" if self.planwise_https_port == 443 else f":{self.planwise_https_port}"
         return f"https://{self.planwise_domain}{port}"
 

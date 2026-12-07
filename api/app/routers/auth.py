@@ -64,7 +64,12 @@ def _signed_in(
     response: Response, db: Session, settings: Settings, sign_in: service.SignIn
 ) -> dict[str, Any]:
     response.headers.append(
-        "set-cookie", session_cookie(sign_in.token, max_age=int(ABSOLUTE_TIMEOUT.total_seconds()))
+        "set-cookie",
+        session_cookie(
+            sign_in.token,
+            max_age=int(ABSOLUTE_TIMEOUT.total_seconds()),
+            plain_http=settings.plain_http,
+        ),
     )
     return service.me(db, settings, service.actor_for(sign_in))
 
@@ -78,9 +83,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = DB)
 
 
 @router.post("/logout", status_code=204)
-def logout(response: Response, ctx: Ctx = require("auth.logout")) -> Response:
+def logout(request: Request, response: Response, ctx: Ctx = require("auth.logout")) -> Response:
     service.logout(ctx.db, ctx.actor)
-    response.headers.append("set-cookie", clear_session_cookie())
+    response.headers.append(
+        "set-cookie", clear_session_cookie(plain_http=_settings(request).plain_http)
+    )
     response.status_code = 204
     return response
 

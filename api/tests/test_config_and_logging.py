@@ -23,6 +23,15 @@ def test_database_url_escapes_password() -> None:
     assert "p@ss" not in str(url)  # rendered URL hides the password
 
 
+def test_public_url_follows_the_tls_mode() -> None:
+    assert make_settings(planwise_domain="10.10.10.74").public_url == "https://10.10.10.74"
+    https = make_settings(planwise_domain="pw.corp", planwise_https_port=8443)
+    assert https.public_url == "https://pw.corp:8443"
+    plain = make_settings(planwise_domain="10.10.10.74", caddy_tls="off", planwise_http_port=5081)
+    assert plain.plain_http and plain.public_url == "http://10.10.10.74:5081"
+    assert make_settings(caddy_tls="OFF", planwise_http_port=80).public_url == "http://localhost"
+
+
 def test_json_formatter_includes_request_id_extra_and_exception() -> None:
     formatter = JsonFormatter()
     token = request_id_var.set("abc12345")

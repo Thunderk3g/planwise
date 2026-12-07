@@ -20,6 +20,9 @@ x-app-env: &app-env
   PLANWISE_SECRET_KEY: ${PLANWISE_SECRET_KEY:?PLANWISE_SECRET_KEY must be set in .env (scripts/init-env.sh --add-missing)}
   PLANWISE_DOMAIN: ${PLANWISE_DOMAIN:-localhost}
   PLANWISE_HTTPS_PORT: ${PLANWISE_HTTPS_PORT:-443}
+  PLANWISE_HTTP_PORT: ${PLANWISE_HTTP_PORT:-80}
+  # "off" = plain HTTP: the app then uses a non-Secure session cookie and http:// links.
+  CADDY_TLS: ${CADDY_TLS:-internal}
   VALKEY_URL: redis://valkey:6379/0
   SMTP_HOST: ${SMTP_HOST:-}
   SMTP_PORT: ${SMTP_PORT:-587}

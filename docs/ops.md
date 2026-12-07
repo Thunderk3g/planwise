@@ -13,7 +13,7 @@ Planwise runs its own jobs: email, reminders, the daily digest, clean-up and the
 3. Run `scripts/init-env.sh`. It creates `.env` with random passwords and secret keys.
 4. Edit `.env`:
    * `PLANWISE_DOMAIN`: the name people type in the browser.
-   * `CADDY_TLS`: `internal`, an admin email (Let's Encrypt), or `/certs/cert.pem /certs/key.pem`.
+   * `CADDY_TLS`: `internal`, an admin email (Let's Encrypt), `/certs/cert.pem /certs/key.pem`, or `off` for plain HTTP on `PLANWISE_HTTP_PORT` (trusted networks only; meeting recording and "Copy link" need HTTPS).
    * `PLANWISE_TZ`: your time zone, for example `Asia/Kathmandu`.
    * Email (optional): `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM`.
    * Backups: see [Backups](#backups).
@@ -91,7 +91,8 @@ The Status page warns at 80 % full and is critical at 90 %. Uploads stop when le
 ## HTTPS certificate
 
 * **Let's Encrypt:** renewed automatically by Caddy. If the Status page warns, check that ports 80 and 443 are reachable and read `docker compose logs caddy`.
-* **Internal CA:** Caddy renews its own certificates. Devices trust the root once via `/trust`. Backups include the CA so a restore keeps devices working.
+* **Internal CA:** Caddy renews its own certificates. Devices trust the root once via `/trust`. Backups include the CA so a restore keeps devices working. `PLANWISE_DOMAIN` must be exactly what people type (name or IP); a different name gets a certificate warning.
+* **Plain HTTP (`CADDY_TLS=off`):** no certificate. People open `http://<host>:<PLANWISE_HTTP_PORT>`. Switching between HTTP and HTTPS signs everyone out once (the session cookie changes).
 * **Your own certificate:** replace the files in `./certs` before they expire, then `docker compose restart caddy`.
 
 ## Upgrades and rollback

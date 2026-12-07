@@ -2,7 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { buildCsp } from "@/lib/csp";
 
-const SESSION_COOKIE = "__Host-planwise_session";
+// The second name is used in plain-HTTP mode (CADDY_TLS=off), where __Host- cookies are refused.
+const SESSION_COOKIES = ["__Host-planwise_session", "planwise_session"];
 // Pages that work without signing in.
 const PUBLIC_PAGES = ["/login", "/accept", "/reset"];
 
@@ -17,7 +18,7 @@ function isPublic(pathname: string) {
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  if (!isPublic(pathname) && !request.cookies.has(SESSION_COOKIE)) {
+  if (!isPublic(pathname) && !SESSION_COOKIES.some((name) => request.cookies.has(name))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
