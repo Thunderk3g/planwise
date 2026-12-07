@@ -4,6 +4,8 @@ import { buildCsp } from "@/lib/csp";
 
 // The second name is used in plain-HTTP mode (CADDY_TLS=off), where __Host- cookies are refused.
 const SESSION_COOKIES = ["__Host-planwise_session", "planwise_session"];
+// Read at request time from the container's environment (docker-compose.yml).
+const PLAIN_HTTP = process.env["CADDY_TLS"]?.trim().toLowerCase() === "off";
 // Pages that work without signing in.
 const PUBLIC_PAGES = ["/login", "/accept", "/reset"];
 
@@ -26,7 +28,7 @@ export function proxy(request: NextRequest) {
   }
 
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildCsp(nonce, process.env.NODE_ENV === "development");
+  const csp = buildCsp(nonce, process.env.NODE_ENV === "development", PLAIN_HTTP);
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);

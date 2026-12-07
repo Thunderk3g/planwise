@@ -171,6 +171,8 @@ services:
     image: ${PLANWISE_IMAGE_PREFIX:-ghcr.io/thunderk3g/planwise}-web:${PLANWISE_VERSION:-dev}
     environment:
       PLANWISE_VERSION: ${PLANWISE_VERSION:-dev}
+      # "off" = plain HTTP: the page CSP then leaves out upgrade-insecure-requests.
+      CADDY_TLS: ${CADDY_TLS:-internal}
     depends_on:
       api:
         condition: service_healthy
