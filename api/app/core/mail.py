@@ -38,7 +38,8 @@ def build_message(
     message["Message-ID"] = f"<{message_id}@{domain}>" if message_id else make_msgid(domain=domain)
     message["Auto-Submitted"] = "auto-generated"
     message.set_content(
-        body + "\n\n-- \nSent by Planwise. Change your email settings in Planwise.\n"
+        body
+        + "\n\n-- \nSent by Planwise, built by Wisp-tech. Change your email settings in Planwise.\n"
     )
     return message
 

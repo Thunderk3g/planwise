@@ -7,6 +7,7 @@
 		Referrer-Policy "same-origin"
 		Permissions-Policy "camera=(), microphone=(self), display-capture=(self), geolocation=()"
 		X-Robots-Tag "noindex, nofollow"
+		X-Built-By "Wisp-tech"
 		-Server
 		-X-Powered-By
 	}

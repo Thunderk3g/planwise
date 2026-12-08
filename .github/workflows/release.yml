@@ -21,6 +21,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Builder credit (see NOTICE)
+        run: bash scripts/check-attribution.sh
       - name: Names
         id: names
         run: |

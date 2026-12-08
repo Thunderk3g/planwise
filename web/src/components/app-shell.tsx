@@ -213,12 +213,14 @@ export function AppShell({
           {menuOpen ? (
             <nav aria-label="Main" className="flex flex-col border-t px-3 py-2 md:hidden">
               <NavLinks items={items} pathname={pathname} roomy />
+              <BuiltBy className="px-2.5 pb-1 pt-3" />
             </nav>
           ) : null}
         </header>
         {me.user.is_admin ? <AdminBanner /> : null}
         <main id="main" className="mx-auto w-full max-w-[84rem] flex-1 px-3 py-6 sm:px-4 lg:px-8 print:max-w-none print:p-0">
           {children}
+          <p className="mt-8 hidden text-center text-xs text-muted-foreground print:block">Planwise · Built by Wisp-tech</p>
         </main>
       </div>
     </div>

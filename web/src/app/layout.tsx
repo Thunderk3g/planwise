@@ -12,6 +12,9 @@ import { Providers } from "./providers";
 export const metadata: Metadata = {
   title: "Planwise",
   description: "Your team's work tracker",
+  authors: [{ name: "Wisp-tech" }],
+  creator: "Wisp-tech",
+  publisher: "Wisp-tech",
   robots: { index: false, follow: false },
 };
 
