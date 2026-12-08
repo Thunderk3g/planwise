@@ -18,6 +18,7 @@ export type CalendarEntry = {
   title: string;
   on_date: string;
   at_time: string | null;
+  end_time: string | null;
   note: string;
   remind_at: string | null;
   reminded: boolean;
@@ -26,13 +27,18 @@ export type CalendarEntry = {
   can_edit: boolean;
 };
 
+export function timeRange(entry: Pick<CalendarEntry, "at_time" | "end_time">): string {
+  if (!entry.at_time) return "All day";
+  return entry.end_time ? `${entry.at_time}–${entry.end_time}` : entry.at_time;
+}
+
 export function EntryChip({ entry, showProject, onOpen }: { entry: CalendarEntry; showProject: boolean; onOpen: () => void }) {
   return (
     <li>
       <button
         type="button"
         onClick={onOpen}
-        title={entry.note || entry.title}
+        title={`${timeRange(entry)} · ${entry.title}${entry.note ? `\n${entry.note}` : ""}`}
         className={cn(
           "w-full truncate rounded px-1 py-0.5 text-left text-xs font-medium",
           entry.kind === "reminder"
@@ -50,7 +56,7 @@ export function EntryChip({ entry, showProject, onOpen }: { entry: CalendarEntry
   );
 }
 
-type Form = { kind: "event" | "reminder"; title: string; on_date: string; at_time: string; note: string };
+type Form = { kind: "event" | "reminder"; title: string; on_date: string; at_time: string; end_time: string; note: string };
 
 /** Add (no `entry`) or see, change and delete one entry. */
 export function EntryDialog({
@@ -71,6 +77,7 @@ export function EntryDialog({
     title: entry?.title ?? "",
     on_date: entry?.on_date ?? day ?? "",
     at_time: entry?.at_time ?? "",
+    end_time: entry?.end_time ?? "",
     note: entry?.note ?? "",
   });
   const set = (change: Partial<Form>) => setForm((current) => ({ ...current, ...change }));
@@ -78,7 +85,8 @@ export function EntryDialog({
     void client.invalidateQueries({ queryKey: ["calendar-events"] });
     onClose();
   };
-  const body = { ...form, at_time: form.at_time || null };
+  const body = { ...form, at_time: form.at_time || null, end_time: (form.at_time && form.end_time) || null };
+  const badRange = Boolean(form.at_time && form.end_time && form.end_time <= form.at_time);
   const save = useMutation({
     mutationFn: () =>
       entry
@@ -99,7 +107,7 @@ export function EntryDialog({
         <div className="flex flex-col gap-2 text-sm">
           <p>
             {entry.kind === "reminder" ? "⏰ Reminder" : "📅 Event"} · {formatDueDate(entry.on_date)}
-            {entry.at_time ? `, ${entry.at_time}` : ", all day"} · {entry.project.name}
+            , {timeRange(entry).toLowerCase()} · {entry.project.name}
           </p>
           {entry.note ? <p className="whitespace-pre-wrap">{entry.note}</p> : null}
           <p className="text-muted-foreground">Added by {entry.created_by?.display_name ?? "someone no longer here"}.</p>
@@ -114,7 +122,7 @@ export function EntryDialog({
   }
 
   return (
-    <Dialog open onClose={onClose} title={title} description="Everyone in the project sees it on the calendar.">
+    <Dialog open onClose={onClose} title={title} description="Only the project's members see it on the calendar.">
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -141,10 +149,21 @@ export function EntryDialog({
             <Input type="date" required value={form.on_date} onChange={(e) => set({ on_date: e.target.value })} />
           </label>
           <label className="flex flex-col gap-1 text-sm font-medium">
-            Time <span className="font-normal text-muted-foreground">(leave empty for all day)</span>
+            Starts <span className="font-normal text-muted-foreground">(empty: all day)</span>
             <Input type="time" value={form.at_time} onChange={(e) => set({ at_time: e.target.value })} />
           </label>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            Ends <span className="font-normal text-muted-foreground">(optional)</span>
+            <Input
+              type="time"
+              disabled={!form.at_time}
+              value={form.at_time ? form.end_time : ""}
+              aria-invalid={badRange || undefined}
+              onChange={(e) => set({ end_time: e.target.value })}
+            />
+          </label>
         </div>
+        {badRange ? <p className="text-sm text-danger">The end time must be after the start time.</p> : null}
         <label className="flex flex-col gap-1 text-sm font-medium">
           Note <span className="font-normal text-muted-foreground">(optional)</span>
           <Textarea maxLength={2000} value={form.note} onChange={(e) => set({ note: e.target.value })} />
@@ -174,7 +193,7 @@ export function EntryDialog({
             <Button variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="submit" disabled={save.isPending || !form.title.trim() || !form.on_date}>
+            <Button type="submit" disabled={save.isPending || badRange || !form.title.trim() || !form.on_date}>
               {entry ? "Save" : "Add"}
             </Button>
           </div>

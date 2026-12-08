@@ -197,10 +197,11 @@ def time_report(
     start_date: date | None = None,
     end_date: date | None = None,
     project: str | None = None,
+    person: uuid.UUID | None = None,
     ctx: Ctx = require("reports.time"),
 ) -> dict[str, Any]:
     return report_pages.time_by_person(
-        ctx.db, ctx.actor, ctx.settings, start_date, end_date, project_key=project
+        ctx.db, ctx.actor, ctx.settings, start_date, end_date, project_key=project, person=person
     )
 
 
@@ -209,6 +210,7 @@ def time_report_csv(
     start_date: date | None = None,
     end_date: date | None = None,
     project: str | None = None,
+    person: uuid.UUID | None = None,
     ctx: Ctx = require("reports.time_export"),
 ) -> Response:
     report = report_pages.time_by_person(
@@ -218,6 +220,7 @@ def time_report_csv(
         start_date,
         end_date,
         project_key=project,
+        person=person,
         administered_only=True,
     )
     _must_administer(ctx, report)

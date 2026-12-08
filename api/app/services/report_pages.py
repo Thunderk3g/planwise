@@ -672,6 +672,7 @@ def time_by_person(
     end: date | None,
     *,
     project_key: str | None = None,
+    person: uuid.UUID | None = None,
     administered_only: bool = False,
 ) -> dict[str, Any]:
     started = time.perf_counter()
@@ -693,6 +694,12 @@ def time_by_person(
         if chosen is None:
             raise AppError("not_found")
         where.append(TimeLog.project_id == chosen.id)
+    chosen_person: User | None = None
+    if person is not None:
+        chosen_person = db.get(User, person)
+        if chosen_person is None:
+            raise AppError("not_found")
+        where.append(TimeLog.user_id == person)
 
     found = db.execute(
         select(TimeLog.user_id, TimeLog.project_id, *_hours_sums())
@@ -744,6 +751,9 @@ def time_by_person(
         scope = "Your own hours. Project admins see everyone's hours for their projects."
     if chosen is not None:
         scope = f"{chosen.key} · {chosen.name}. {scope}"
+    if chosen_person is not None:
+        scope = f"{chosen_person.display_name} only. {scope}"
+    entries, more = _time_entries(db, where)
 
     report = {
         "report": "time_by_person",
@@ -798,6 +808,30 @@ def time_by_person(
                 total={"person": "Total", **total} if detail else None,
                 empty="No hours were logged in this period.",
             ),
+            _table(
+                "entries",
+                "Time entries: who worked on what, and when",
+                "activity",
+                [
+                    _column("log_date", "Date", "date"),
+                    _column("person", "Person"),
+                    _column("project", "Project"),
+                    _column("key", "Key", "issue"),
+                    _column("task", "Task"),
+                    _column("hours", "Hours", "hours"),
+                    _column("billable", "Billable"),
+                    _column("approval", "Approval"),
+                    _column("note", "Note"),
+                ],
+                entries,
+                note=(
+                    f"Showing the latest {ENTRY_LIMIT:,} entries. Choose a shorter period, a "
+                    "project or a person to see the rest."
+                    if more
+                    else "Rejected entries are listed but not counted in the hours above."
+                ),
+                empty="No hours were logged in this period.",
+            ),
         ],
         "definitions": [
             "A person's total covers only the projects named in the line under the title.",
@@ -806,6 +840,45 @@ def time_by_person(
         ],
     }
     return _finish(report, actor, settings, period_, db, started, len(project_ids))
+
+
+ENTRY_LIMIT = 2000
+_APPROVAL_LABEL = {"approved": "Approved", "pending": "Pending", "rejected": "Rejected"}
+
+
+def _time_entries(db: Session, where: list[Any]) -> tuple[list[dict[str, Any]], bool]:
+    """One row per time entry, newest day first: the date, who, which project and task, how
+    long, and the entry's note."""
+    rows = db.execute(
+        select(TimeLog, Issue.number, Issue.title, Project.key, Project.name, User.display_name)
+        .join(Issue, Issue.id == TimeLog.issue_id)
+        .join(Project, Project.id == TimeLog.project_id)
+        .join(User, User.id == TimeLog.user_id)
+        .where(*where)
+        .order_by(
+            TimeLog.log_date.desc(),
+            func.lower(User.display_name),
+            Project.key,
+            Issue.number,
+            TimeLog.created_at,
+        )
+        .limit(ENTRY_LIMIT + 1)
+    ).all()
+    entries = [
+        {
+            "log_date": log.log_date.isoformat(),
+            "person": name,
+            "project": project_name,
+            "key": f"{key}-{number}",
+            "task": title,
+            "hours": _num(log.hours),
+            "billable": "Yes" if log.is_billable else "No",
+            "approval": _APPROVAL_LABEL.get(log.approval, log.approval),
+            "note": log.note,
+        }
+        for log, number, title, key, project_name, name in rows[:ENTRY_LIMIT]
+    ]
+    return entries, len(rows) > ENTRY_LIMIT
 
 
 # --- CSV --------------------------------------------------------------------------------

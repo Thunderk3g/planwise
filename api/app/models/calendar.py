@@ -21,6 +21,7 @@ class CalendarEvent(Base):
     __table_args__ = (
         CheckConstraint(in_list("kind", CALENDAR_KINDS), name="kind"),
         CheckConstraint("length(title) BETWEEN 1 AND 200", name="title"),
+        CheckConstraint("end_time IS NULL OR end_time > at_time", name="end_time"),
         Index(None, "project_id", "on_date"),
         Index(None, "remind_at"),
     )
@@ -31,6 +32,7 @@ class CalendarEvent(Base):
     title: Mapped[str] = mapped_column(Text)
     on_date: Mapped[date] = mapped_column(Date)
     at_time: Mapped[time | None] = mapped_column(Time)
+    end_time: Mapped[time | None] = mapped_column(Time)  # optional; only with at_time
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))
     # When the bell reminder is due (UTC), and when it went out; none for plain events.
     remind_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

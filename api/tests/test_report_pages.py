@@ -283,6 +283,22 @@ def test_time_report_follows_who_may_see_whose_hours(world: World, db: Session) 
     assert total["rejected"] == 3.0
     assert figures(report)["Pending approval"] == 2.5
 
+    # One row per entry: who, which project and task, how long, which day.
+    entries = table(report, "entries")["rows"]
+    assert {row["person"] for row in entries} == {"Asha Lead", "Bikash Member"}
+    assert all(row["key"].split("-")[0] in ("MKT", "WEB") for row in entries)
+    assert [row["log_date"] for row in entries] == sorted(
+        (row["log_date"] for row in entries), reverse=True
+    )
+    assert sum(r["hours"] for r in entries if r["approval"] != "Rejected") == total["logged"]
+    assert {"Rejected"} <= {row["approval"] for row in entries}
+
+    # One person at a time.
+    bikash = world.member.user["id"]  # type: ignore[index]
+    only = world.lead.get(f"/reports/time?person={bikash}").json()
+    assert {row["person"] for row in table(only, "entries")["rows"]} == {"Bikash Member"}
+    assert only["scope"].startswith("Bikash Member only.")
+
     # One project at a time; a project the reader can't see reads as missing.
     assert people(world.lead, "?project=mkt") == {"Asha Lead": 0.0, "Bikash Member": 3.5}
     assert people(world.lead, "?project=WEB") == {"Asha Lead": 1.0}

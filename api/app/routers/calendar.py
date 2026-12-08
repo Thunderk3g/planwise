@@ -20,6 +20,7 @@ class EventIn(BaseModel):
     title: str = Field(max_length=400)
     on_date: date
     at_time: time | None = None
+    end_time: time | None = None
     note: str = Field(default="", max_length=4000)
 
 
@@ -28,6 +29,7 @@ class EventPatch(BaseModel):
     title: str | None = Field(default=None, max_length=400)
     on_date: date | None = None
     at_time: time | None = None
+    end_time: time | None = None
     note: str | None = Field(default=None, max_length=4000)
 
 

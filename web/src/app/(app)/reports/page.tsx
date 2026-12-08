@@ -12,7 +12,7 @@ const REPORTS = [
   {
     href: "/reports/time",
     title: "Time by person",
-    text: "Hours logged in a period, split into approved, pending, rejected and billable, by person and by project.",
+    text: "Hours logged in a period by person and by project, and every entry: who worked on which task, for how long, and on what date.",
   },
   {
     href: "/reports/projects",

@@ -33,6 +33,7 @@ def test_members_share_events_and_only_the_author_or_an_admin_changes_them(
             "title": "  Client  review ",
             "on_date": str(day),
             "at_time": "14:30",
+            "end_time": "15:30",
             "note": "Room 2",
         },
     )
@@ -40,7 +41,9 @@ def test_members_share_events_and_only_the_author_or_an_admin_changes_them(
     event = created.json()
     assert event["title"] == "Client review"
     assert event["kind"] == "event" and event["remind_at"] is None
-    assert event["at_time"] == "14:30"
+    assert event["at_time"] == "14:30" and event["end_time"] == "15:30"
+    backwards = {"title": "x", "on_date": str(day), "at_time": "10:00", "end_time": "09:00"}
+    assert bikash.post("/projects/MKT/events", json=backwards).status_code == 422
 
     # Everyone in the project sees it; people outside don't.
     window = {"from": str(day - timedelta(days=1)), "to": str(day + timedelta(days=1))}
@@ -48,6 +51,9 @@ def test_members_share_events_and_only_the_author_or_an_admin_changes_them(
         listed = api.get("/calendar/events", params={**window, "project": "MKT"}).json()
         assert [e["title"] for e in listed] == ["Client review"]
     assert signed_in(app, outsider).get("/calendar/events", params=window).json() == []
+    # Only members: a global admin outside the project doesn't see it either.
+    boss = make_user(db, "boss@example.com", "Sita Admin", is_admin=True)
+    assert signed_in(app, boss).get("/calendar/events", params=window).json() == []
     seen = {e["id"]: e for e in chandra.get("/calendar/events", params=window).json()}
     assert seen[event["id"]]["can_edit"] is False
     assert bikash.get("/calendar/events", params=window).json()[0]["can_edit"] is True
@@ -65,6 +71,7 @@ def test_members_share_events_and_only_the_author_or_an_admin_changes_them(
     assert chandra.delete(path).status_code == 403
     moved = bikash.patch(path, json={"on_date": str(day + timedelta(days=1)), "at_time": None})
     assert moved.json()["at_time"] is None
+    assert moved.json()["end_time"] is None  # all day again
     assert asha.patch(path, json={"note": "Room 3"}).json()["note"] == "Room 3"
     assert (
         bikash.post("/projects/MKT/events", json={"title": " ", "on_date": str(day)}).status_code

@@ -1,9 +1,10 @@
 """Shared calendar entries (F-03): events and reminders on a project's calendar.
 
-Everyone who can see the project sees them. Project members add them; the person who added
-one, or a project admin, can change or delete it. A reminder puts a note in the bell (and
-email, by each person's settings) of every project member when its time comes; a reminder
-with no time goes out at REMINDER_DEFAULT_TIME on its day. Entries do not repeat.
+Only the project's members see them (a global admin who is not a member does not).
+Members add them; the person who added one, or a project admin, can change or delete it.
+An entry has a date and, optionally, a start and an end time. A reminder puts a note in
+the bell (and email, by each person's settings) of every project member when its time
+comes; one with no time goes out at REMINDER_DEFAULT_TIME on its day. Entries do not repeat.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.authz import Ctx, visible_project_ids
+from app.authz import Ctx
 from app.config import Settings
 from app.core.errors import AppError
 from app.core.session import Actor
@@ -30,9 +31,11 @@ MAX_NOTE = 2000
 LATE_LIMIT = timedelta(hours=12)
 
 
-def when_label(on_date: date, at_time: time | None) -> str:
+def when_label(on_date: date, at_time: time | None, end_time: time | None = None) -> str:
     day = f"{on_date:%a} {on_date.day} {on_date:%b}"
-    return f"{day}, {at_time:%H:%M}" if at_time else f"{day}, all day"
+    if at_time is None:
+        return f"{day}, all day"
+    return f"{day}, {at_time:%H:%M}" + (f"\u2013{end_time:%H:%M}" if end_time else "")
 
 
 def _remind_at(kind: str, on_date: date, at_time: time | None, tz: tzinfo) -> datetime | None:
@@ -50,6 +53,7 @@ def event_out(
         "title": event.title,
         "on_date": event.on_date,
         "at_time": event.at_time.strftime("%H:%M") if event.at_time else None,
+        "end_time": event.end_time.strftime("%H:%M") if event.end_time else None,
         "note": event.note,
         "remind_at": event.remind_at,
         "reminded": event.reminded_at is not None,
@@ -70,7 +74,9 @@ def list_events(
         .join(Project, Project.id == CalendarEvent.project_id)
         .outerjoin(User, User.id == CalendarEvent.created_by)
         .where(
-            CalendarEvent.project_id.in_(visible_project_ids(actor)),
+            CalendarEvent.project_id.in_(
+                select(ProjectMember.project_id).where(ProjectMember.user_id == actor.user_id)
+            ),
             CalendarEvent.on_date >= start,
             CalendarEvent.on_date <= end,
         )
@@ -124,6 +130,13 @@ def _clean_fields(fields: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _check_times(event: CalendarEvent) -> None:
+    if event.at_time is None:
+        event.end_time = None  # all day
+    elif event.end_time is not None and event.end_time <= event.at_time:
+        raise field_error("end_time", "The end time must be after the start time.")
+
+
 def _apply_reminder(event: CalendarEvent, tz: tzinfo) -> None:
     event.remind_at = _remind_at(event.kind, event.on_date, event.at_time, tz)
     # A time already past is not reminded about; a new time in the future is.
@@ -146,9 +159,11 @@ def create_event(ctx: Ctx, fields: dict[str, Any]) -> dict[str, Any]:
         title=fields["title"],
         on_date=fields["on_date"],
         at_time=fields.get("at_time"),
+        end_time=fields.get("end_time"),
         note=fields.get("note", ""),
         created_by=ctx.actor.user_id,
     )
+    _check_times(event)
     _apply_reminder(event, ctx.settings.tz)
     ctx.db.add(event)
     ctx.db.commit()
@@ -171,6 +186,7 @@ def update_event(ctx: Ctx, fields: dict[str, Any]) -> dict[str, Any]:
     timing = {"kind", "on_date", "at_time"} & fields.keys()
     for name, value in fields.items():
         setattr(event, name, value)
+    _check_times(event)
     if timing:
         _apply_reminder(event, ctx.settings.tz)
     ctx.db.commit()
@@ -213,7 +229,7 @@ def send_reminders(session: Session, settings: Settings) -> dict[str, Any]:
                 "project_key": project.key,
                 "project_name": project.name,
                 "title": event.title,
-                "when": when_label(event.on_date, event.at_time),
+                "when": when_label(event.on_date, event.at_time, event.end_time),
                 "on_date": event.on_date.isoformat(),
             },
             dedupe_key=f"calendar:{event.id}:{event.remind_at:%Y%m%dT%H%M}",
