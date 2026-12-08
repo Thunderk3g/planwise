@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Bell } from "@/components/bell";
+import { ReminderAlerts } from "@/components/reminder-alerts";
 import { BuiltBy } from "@/components/brand";
 import { ProjectAvatar } from "@/components/project/avatar";
 import { useMe, useSignOut } from "@/components/session";
@@ -207,6 +208,7 @@ export function AppShell({
             <div className="ml-auto flex items-center gap-2">
               {actions}
               <Bell />
+              <ReminderAlerts />
               <UserMenu />
             </div>
           </div>

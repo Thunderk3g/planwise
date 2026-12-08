@@ -33,26 +33,38 @@ export function timeRange(entry: Pick<CalendarEntry, "at_time" | "end_time">): s
 }
 
 export function EntryChip({ entry, showProject, onOpen }: { entry: CalendarEntry; showProject: boolean; onOpen: () => void }) {
+  const reminder = entry.kind === "reminder";
   return (
-    <li>
+    <li className="min-w-0">
       <button
         type="button"
         onClick={onOpen}
-        title={`${timeRange(entry)} · ${entry.title}${entry.note ? `\n${entry.note}` : ""}`}
+        title={`${reminder ? "Reminder" : "Event"} · ${timeRange(entry)} · ${entry.title}${entry.note ? `\n${entry.note}` : ""}`}
         className={cn(
-          "w-full truncate rounded px-1 py-0.5 text-left text-xs font-medium",
-          entry.kind === "reminder"
-            ? "bg-amber-100 text-amber-900 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-100"
-            : "bg-primary/15 text-foreground hover:bg-primary/25",
+          "flex w-full min-w-0 items-center gap-1 rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-xs font-medium",
+          reminder
+            ? "border-amber-500 bg-amber-50 text-amber-950 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-950"
+            : "border-primary bg-primary/10 text-foreground hover:bg-primary/20",
         )}
       >
-        <span aria-hidden>{entry.kind === "reminder" ? "⏰" : "📅"}</span>{" "}
-        <span className="sr-only">{entry.kind === "reminder" ? "Reminder: " : "Event: "}</span>
-        {entry.at_time ? <span className="tabular-nums">{entry.at_time} </span> : null}
-        {entry.title}
-        {showProject ? <span className="font-normal text-muted-foreground"> · {entry.project.key}</span> : null}
+        <span className="sr-only">{reminder ? "Reminder: " : "Event: "}</span>
+        {reminder ? <BellGlyph /> : null}
+        {entry.at_time ? <span className="shrink-0 tabular-nums opacity-80">{entry.at_time}</span> : null}
+        <span className="truncate">
+          {entry.title}
+          {showProject ? <span className="font-normal opacity-70"> · {entry.project.key}</span> : null}
+        </span>
       </button>
     </li>
+  );
+}
+
+function BellGlyph() {
+  return (
+    <svg viewBox="0 0 16 16" className="size-3 shrink-0" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 11.5h8l-1-1.5V7a3 3 0 0 0-6 0v3z" />
+      <path d="M6.8 13.5a1.3 1.3 0 0 0 2.4 0" />
+    </svg>
   );
 }
 
