@@ -29,7 +29,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { Avatar, DueDate, LabelChip, PriorityIcon, RepeatIcon, TypeIcon } from "@/components/issue/bits";
+import { Avatar, DueDate, LabelChip, PriorityIcon, RepeatLine, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { Alert } from "@/components/ui/alert";
@@ -464,6 +464,7 @@ function CardBody({
       >
         {issue.title}
       </Link>
+      <RepeatLine recurrence={issue.recurrence} repeatOf={issue.repeat_of} />
       {issue.labels.length ? (
         <div className="flex flex-wrap gap-1">
           {issue.labels.map((label) => (
@@ -474,7 +475,6 @@ function CardBody({
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <TypeIcon type={issue.type} />
         <span className="whitespace-nowrap font-mono">{issue.key}</span>
-        <RepeatIcon recurrence={issue.recurrence} />
         <PriorityIcon priority={issue.priority} />
         <DueDate due={issue.due_date} category={issue.status.category} />
         <span className="ml-auto flex min-w-0 items-center gap-1">

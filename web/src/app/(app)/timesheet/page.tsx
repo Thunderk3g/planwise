@@ -106,7 +106,7 @@ export default function TimesheetPage() {
                           defaultValue={cell?.hours || ""}
                           disabled={locked}
                           aria-label={`Hours on ${row.issue.key} for ${formatDueDate(d)}`}
-                          title={cell?.approval === "approved" ? "Approved" : cell?.approval === "rejected" ? "Rejected: change it and it goes back for approval" : undefined}
+                          title={cell?.approval === "approved" ? "Approved" : cell?.approval === "rejected" ? "Rejected: not counted in the totals. Change it and it goes back for approval" : undefined}
                           className={cn(
                             "h-9 w-16 rounded-md border border-input bg-card px-1 text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
                             cell?.approval === "approved" && "border-green-600/60 bg-green-50 dark:bg-green-950",

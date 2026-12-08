@@ -168,6 +168,8 @@ export type Issue = {
   percent_complete: number;
   custom_fields: Record<string, string | number>;
   recurrence: Recurrence | null;
+  /** Key of the finished item this one is the next occurrence of. */
+  repeat_of: string | null;
   rank: string;
   created_at: string;
   updated_at: string;

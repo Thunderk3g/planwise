@@ -206,6 +206,30 @@ def test_time_logs_timesheet_and_approval(
     assert lead.delete(f"/projects/MKT/time-logs/{own['id']}").status_code == 204
 
 
+def test_rejected_time_does_not_count_as_logged(
+    app: FastAPI, lead: Api, people: dict[str, User]
+) -> None:
+    """B-02, as in the report: 2 h rejected + 1.5 h approved on a 2 h estimate."""
+    member = signed_in(app, people["member"])
+    item = task(lead, "Reverse calculation", estimate_hours=2)
+    url = f"/issues/{item['key']}/time-logs"
+    rejected = member.post(url, json={"hours": 2, "log_date": str(TODAY), "is_billable": False})
+    approved = member.post(url, json={"hours": 1.5, "log_date": str(TODAY)})
+    lead.post(f"/projects/MKT/time-logs/{rejected.json()['id']}/reject")
+    lead.post(f"/projects/MKT/time-logs/{approved.json()['id']}/approve")
+
+    logs = lead.get(url).json()
+    assert len(logs["items"]) == 2  # the rejected entry stays listed, as a record
+    assert (logs["total_hours"], logs["billable_hours"], logs["rejected_hours"]) == (1.5, 1.5, 2)
+    assert lead.get(f"/issues/{item['key']}").json()["logged_hours"] == 1.5  # not over 2 h
+    stats = lead.get("/projects/MKT/stats").json()
+    assert stats["rollup"]["logged_hours"] == 1.5
+    assert stats["hours_by_person"][0]["hours"] == 1.5
+    sheet = member.get(f"/timesheet?week={TODAY}").json()
+    row = next(r for r in sheet["rows"] if r["issue"]["key"] == item["key"])
+    assert row["total"] == 1.5 and sheet["total"] == 1.5
+
+
 def test_new_project_from_a_template_with_owner_group_and_dates(
     app: FastAPI, db: Session, people: dict[str, User]
 ) -> None:
@@ -412,7 +436,10 @@ def test_finishing_a_repeating_task_creates_the_next_one(lead: Api, db: Session)
         "start_date": str(TODAY + timedelta(days=7)),
         "status": "To Do",
     }
-    assert lead.get(f"/issues/MKT-{second.number}").json()["next_occurrence"] is None
+    copy = lead.get(f"/issues/MKT-{second.number}").json()
+    assert copy["next_occurrence"] is None and copy["repeat_of"] == item["key"]
+    board = lead.get("/projects/MKT/board").json()["issues"]
+    assert {i["key"]: i["repeat_of"] for i in board}[f"MKT-{second.number}"] == item["key"]
     assert first.recurrence is None
     assert second.due_date == TODAY + timedelta(days=8)
     assert second.recurrence == {"unit": "week", "interval": 1, "remaining": 1}

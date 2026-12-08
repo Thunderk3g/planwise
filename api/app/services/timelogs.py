@@ -19,7 +19,7 @@ from app.core.errors import AppError
 from app.core.session import Actor
 from app.core.text import clean_line
 from app.models import Issue, Project, ProjectMember, Status, TimeLog, User
-from app.services.common import field_error, user_brief, users_by_id, utcnow
+from app.services.common import counted_time, field_error, user_brief, users_by_id, utcnow
 from app.services.issues import IssueFilters, filtered, issue_key, require_live
 
 MAX_NOTE = 500
@@ -66,10 +66,14 @@ def list_for_issue(db: Session, issue: Issue) -> dict[str, Any]:
         .order_by(TimeLog.log_date.desc(), TimeLog.created_at.desc())
     ).all()
     users = users_by_id(db, {log.user_id for log in logs})
+    counted = [log for log in logs if log.approval != "rejected"]
     return {
         "items": [log_out(log, users.get(log.user_id)) for log in logs],
-        "total_hours": float(sum((log.hours for log in logs), Decimal(0))),
-        "billable_hours": float(sum((log.hours for log in logs if log.is_billable), Decimal(0))),
+        "total_hours": float(sum((log.hours for log in counted), Decimal(0))),
+        "billable_hours": float(sum((log.hours for log in counted if log.is_billable), Decimal(0))),
+        "rejected_hours": float(
+            sum((log.hours for log in logs if log.approval == "rejected"), Decimal(0))
+        ),
     }
 
 
@@ -225,6 +229,8 @@ def timesheet(db: Session, actor: Actor, any_day: date) -> dict[str, Any]:
             cell["approval"] = "approved"
         elif log.approval == "rejected":
             cell["approval"] = "rejected"
+        if log.approval == "rejected":
+            continue  # shown in its cell, but not counted in the totals (B-02)
         row["total"] = round(row["total"] + float(log.hours), 2)
         day_totals[key] = round(day_totals[key] + float(log.hours), 2)
     return {
@@ -278,7 +284,7 @@ def hours_by_person(db: Session, project: Project) -> list[dict[str, Any]]:
     totals: dict[uuid.UUID, list[float]] = {}
     for user_id, hours, billable in db.execute(
         select(TimeLog.user_id, TimeLog.hours, TimeLog.is_billable).where(
-            TimeLog.project_id == project.id
+            TimeLog.project_id == project.id, counted_time()
         )
     ):
         entry = totals.setdefault(user_id, [0.0, 0.0])

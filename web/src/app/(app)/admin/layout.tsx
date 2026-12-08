@@ -15,6 +15,7 @@ const TABS = [
   { href: "/admin/ai", label: "Meetings and AI" },
   { href: "/admin/adoption", label: "Adoption" },
   { href: "/admin/status", label: "Status" },
+  { href: "/admin/activity", label: "Activity log" },
   { href: "/admin/audit", label: "Audit trail" },
 ];
 

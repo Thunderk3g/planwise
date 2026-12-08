@@ -11,7 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.models import AuditEvent, User
+from app.models import AuditEvent, TimeLog, User
 
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 
@@ -77,3 +77,9 @@ def audit(
             details=details or {},
         )
     )
+
+
+def counted_time() -> Any:
+    """Time that counts as logged: everything except entries an admin rejected (B-02).
+    Rejected entries stay listed, greyed out, as a record."""
+    return TimeLog.approval != "rejected"

@@ -132,8 +132,9 @@ def test_project_status_report(world: World) -> None:
     assert shown["Complete"] == 20  # 1 of 5 tasks: a parent is counted through its sub-tasks
     assert shown["Overdue tasks"] == 1 and shown["Open bugs"] == 1
     assert shown["Estimated hours"] == 12  # the parent's own 10 h is covered by its sub-tasks
-    assert shown["Hours logged to date"] == 10.5
-    assert shown["Hours logged"] == 6.5  # the log 60 days ago is outside the period
+    # Rejected time (the lead's 3 h) is not counted as logged (B-02).
+    assert shown["Hours logged to date"] == 7.5
+    assert shown["Hours logged"] == 3.5  # the log 60 days ago is outside the period
     assert shown["Tasks created"] == 6 and shown["Tasks finished"] == 1
     assert shown["Bugs opened"] == 1 and shown["Bugs fixed"] == 0
     # Position figures are marked apart from what happened in the period.
@@ -145,9 +146,10 @@ def test_project_status_report(world: World) -> None:
     assert rows["Plan"]["done"] == 1 and rows["Plan"]["tasks"] == 3
     assert rows["Plan"]["percent"] == 33 and rows["Plan"]["estimated"] == 12
     assert rows["Plan"]["logged"] == 7.5
-    assert rows["Outside any phase"]["tasks"] == 2 and rows["Outside any phase"]["logged"] == 3
+    outside = rows["Outside any phase"]
+    assert outside["tasks"] == 2 and outside["logged"] == 0  # its 3 h were rejected
     # The phase rows add up to the whole project.
-    assert phases["total"]["tasks"] == 5 and phases["total"]["logged"] == 10.5
+    assert phases["total"]["tasks"] == 5 and phases["total"]["logged"] == 7.5
 
     overdue = table(report, "overdue")["rows"]
     assert [(row["key"], row["assignee"], row["days_late"]) for row in overdue] == [
@@ -167,14 +169,15 @@ def test_project_status_report(world: World) -> None:
     }
     assert by_person["Asha Lead"]["rejected"] == 3.0
     total = hours["total"]
-    assert total["logged"] == total["approved"] + total["pending"] + total["rejected"] == 6.5
-    assert total["billable"] == 5.0 and total["billable_approved"] == 2.0
+    assert total["logged"] == total["approved"] + total["pending"] == 3.5
+    assert total["rejected"] == 3.0  # listed on its own, not part of "logged"
+    assert total["billable"] == 2.0 and total["billable_approved"] == 2.0
 
 
 def test_the_period_changes_activity_but_not_position(world: World) -> None:
     start = world.today - timedelta(days=70)
     wide = world.lead.get(f"/projects/MKT/reports/status?start_date={start}").json()
-    assert figures(wide)["Hours logged"] == 10.5
+    assert figures(wide)["Hours logged"] == 7.5
     past = world.lead.get(
         f"/projects/MKT/reports/status?start_date={start}&end_date={start + timedelta(days=20)}"
     ).json()
@@ -229,10 +232,10 @@ def test_all_projects_report_shows_only_visible_projects(world: World) -> None:
     for name in ("done", "tasks", "percent", "estimated", "logged"):
         assert rows["MKT"][name] == whole[name], name
     assert rows["MKT"]["overdue"] == 1 and rows["MKT"]["open_bugs"] == 1
-    assert rows["MKT"]["period_hours"] == 6.5 and rows["MKT"]["period_approved"] == 2.0
+    assert rows["MKT"]["period_hours"] == 3.5 and rows["MKT"]["period_approved"] == 2.0
     assert rows["WEB"]["period_hours"] == 1.0
     total = table(report, "projects")["total"]
-    assert total["tasks"] == 6 and total["period_hours"] == 7.5
+    assert total["tasks"] == 6 and total["period_hours"] == 4.5
     assert figures(report)["Projects"] == 2
 
     assert "Hidden" not in world.lead.get("/reports/projects").text
@@ -259,11 +262,11 @@ def test_time_report_follows_who_may_see_whose_hours(world: World, db: Session) 
         return {row["person"]: row["logged"] for row in table(response.json(), "people")["rows"]}
 
     # A project admin sees everyone in that project, and only their own hours elsewhere.
-    assert people(world.lead) == {"Asha Lead": 4.0, "Bikash Member": 3.5}
+    assert people(world.lead) == {"Asha Lead": 1.0, "Bikash Member": 3.5}  # 3 h rejected
     assert people(world.member) == {"Bikash Member": 3.5, "Asha Lead": 1.0}
     assert people(world.viewer) == {}
     assert people(world.outsider) == {"Oscar Outsider": 5.0}
-    assert people(world.admin) == {"Asha Lead": 4.0, "Bikash Member": 3.5, "Oscar Outsider": 5.0}
+    assert people(world.admin) == {"Asha Lead": 1.0, "Bikash Member": 3.5, "Oscar Outsider": 5.0}
 
     report = world.lead.get("/reports/time").json()
     assert "the 1 project you administer" in report["scope"]
@@ -276,11 +279,12 @@ def test_time_report_follows_who_may_see_whose_hours(world: World, db: Session) 
         ("Bikash Member", "MKT"),
     ]
     total = detail["total"]
-    assert total["logged"] == total["approved"] + total["pending"] + total["rejected"] == 7.5
+    assert total["logged"] == total["approved"] + total["pending"] == 4.5
+    assert total["rejected"] == 3.0
     assert figures(report)["Pending approval"] == 2.5
 
     # One project at a time; a project the reader can't see reads as missing.
-    assert people(world.lead, "?project=mkt") == {"Asha Lead": 3.0, "Bikash Member": 3.5}
+    assert people(world.lead, "?project=mkt") == {"Asha Lead": 0.0, "Bikash Member": 3.5}
     assert people(world.lead, "?project=WEB") == {"Asha Lead": 1.0}
     assert error_code(world.lead.get("/reports/time?project=OPS")) == "not_found"
     for text in ("Oscar", "Hidden", "OPS"):
@@ -301,7 +305,7 @@ def test_time_csv_holds_administered_projects_only(world: World, db: Session) ->
     assert world.viewer.get("/reports/time.csv").status_code == 403
     rows = csv_rows(world.lead.get("/reports/time.csv"))
     assert rows[0] == ["Time by person"]
-    assert ["Asha Lead", "MKT", "Marketing", "3.0", "0.0", "0.0", "3.0", "3.0", "0.0"] in rows
+    assert ["Asha Lead", "MKT", "Marketing", "0.0", "0.0", "0.0", "3.0", "0.0", "0.0"] in rows
     assert not any("WEB" in row for row in rows)  # the lead is only a member there
     one = csv_rows(world.member.get("/reports/time.csv?project=WEB"))
     assert ["Asha Lead", "WEB", "Website", "1.0", "0.0", "1.0", "0.0", "1.0", "0.0"] in one

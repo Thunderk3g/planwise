@@ -1,9 +1,11 @@
 "use client";
 
-/** Items by due date: a month grid on wide screens, an agenda list on phones (M16). */
+/** Items by due date, with the project's shared events and reminders (F-03): a month grid
+ * on wide screens, an agenda list on phones (M16). */
 import { useQuery } from "@tanstack/react-query";
 import { useState, useSyncExternalStore } from "react";
 
+import { EntryChip, EntryDialog, type CalendarEntry } from "@/components/calendar-events";
 import { IssueLink, TypeIcon } from "@/components/issue/bits";
 import { ErrorState, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -44,7 +46,7 @@ function shiftMonth(first: string, delta: number) {
   return date.toISOString().slice(0, 10);
 }
 
-export function Calendar({ project }: { project?: string }) {
+export function Calendar({ project, canAdd = false }: { project?: string; canAdd?: boolean }) {
   const wide = useWide();
   const [month, setMonth] = useState(() => monthStart(todayIso()));
   const [mine, setMine] = useState(false);
@@ -58,6 +60,21 @@ export function Calendar({ project }: { project?: string }) {
   if (mine) params.set("assignee", "me");
   if (hideDone) params.set("open_only", "true");
   const items = useQuery({ queryKey: ["calendar", params.toString()], queryFn: () => apiGet<Issue[]>(`/calendar?${params}`) });
+  const eventParams = new URLSearchParams({ from, to });
+  if (project) eventParams.set("project", project);
+  const events = useQuery({
+    queryKey: ["calendar-events", eventParams.toString()],
+    queryFn: () => apiGet<CalendarEntry[]>(`/calendar/events?${eventParams}`),
+  });
+  const [open, setOpen] = useState<{ entry?: CalendarEntry; day?: string } | null>(null);
+  const entriesByDay = new Map<string, CalendarEntry[]>();
+  for (const entry of events.data ?? []) {
+    entriesByDay.set(entry.on_date, [...(entriesByDay.get(entry.on_date) ?? []), entry]);
+  }
+  const entryList = (day: string) =>
+    (entriesByDay.get(day) ?? []).map((entry) => (
+      <EntryChip key={entry.id} entry={entry} showProject={!project} onOpen={() => setOpen({ entry })} />
+    ));
   const byDay = new Map<string, Issue[]>();
   for (const issue of items.data ?? []) {
     if (!issue.due_date) continue;
@@ -95,6 +112,11 @@ export function Calendar({ project }: { project?: string }) {
         <Button variant="ghost" size="sm" onClick={() => setMonth(monthStart(today))}>
           Today
         </Button>
+        {project && canAdd ? (
+          <Button size="sm" onClick={() => setOpen({ day: month.slice(0, 7) === today.slice(0, 7) ? today : month })}>
+            + Event or reminder
+          </Button>
+        ) : null}
         <label className="ml-auto flex items-center gap-2 text-sm">
           <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only mine
         </label>
@@ -120,10 +142,22 @@ export function Calendar({ project }: { project?: string }) {
                 key={day}
                 role="gridcell"
                 aria-label={formatDueDate(day)}
-                className={cn("min-h-28 border-b border-r p-1", day.slice(0, 7) !== month.slice(0, 7) && "bg-muted/30 text-muted-foreground")}
+                className={cn("group min-h-28 border-b border-r p-1", day.slice(0, 7) !== month.slice(0, 7) && "bg-muted/30 text-muted-foreground")}
               >
-                <div className={cn("mb-1 text-xs", day === today && "inline-block rounded-full bg-primary px-1.5 text-primary-foreground")}>
-                  {Number(day.slice(8))}
+                <div className="mb-1 flex items-center justify-between">
+                  <span className={cn("text-xs", day === today && "inline-block rounded-full bg-primary px-1.5 text-primary-foreground")}>
+                    {Number(day.slice(8))}
+                  </span>
+                  {project && canAdd ? (
+                    <button
+                      type="button"
+                      aria-label={`Add an event or reminder on ${formatDueDate(day)}`}
+                      className="rounded px-1 text-xs text-muted-foreground opacity-0 hover:bg-accent focus:opacity-100 group-hover:opacity-100"
+                      onClick={() => setOpen({ day })}
+                    >
+                      +
+                    </button>
+                  ) : null}
                 </div>
                 {overloaded.has(day) ? (
                   <div className="mb-1 truncate rounded bg-danger/10 px-1 text-xs font-medium text-danger" title={`Too much due on one day: ${overloaded.get(day)!.join("; ")}`}>
@@ -131,6 +165,7 @@ export function Calendar({ project }: { project?: string }) {
                   </div>
                 ) : null}
                 <ul className="flex flex-col gap-1">
+                  {entryList(day)}
                   {(expanded.has(day) ? list : list.slice(0, 4)).map((issue) => (
                     <CalendarItem key={issue.id} issue={issue} />
                   ))}
@@ -150,17 +185,19 @@ export function Calendar({ project }: { project?: string }) {
             );
           })}
         </div>
-      ) : byDay.size === 0 ? (
+      ) : byDay.size === 0 && entriesByDay.size === 0 ? (
         <p className="text-muted-foreground">Nothing is due this month.</p>
       ) : (
         <ol className="flex flex-col gap-4">
-          {[...byDay.entries()]
-            .sort(([a], [b]) => a.localeCompare(b))
+          {[...new Set([...byDay.keys(), ...entriesByDay.keys()])]
+            .sort((a, b) => a.localeCompare(b))
+            .map((day) => [day, byDay.get(day) ?? []] as const)
             .map(([day, list]) => (
               <li key={day}>
                 <h3 className={cn("mb-1 text-sm font-semibold", day < today && "text-danger")}>{formatDueDate(day)}</h3>
                 {overloaded.has(day) ? <p className="mb-1 text-xs font-medium text-danger">⚠ Too much due for {overloaded.get(day)!.join("; ")}</p> : null}
                 <ul className="flex flex-col gap-1">
+                  {entryList(day)}
                   {list.map((issue) => (
                     <CalendarItem key={issue.id} issue={issue} />
                   ))}
@@ -169,6 +206,14 @@ export function Calendar({ project }: { project?: string }) {
             ))}
         </ol>
       )}
+      {open ? (
+        <EntryDialog
+          project={open.entry?.project.key ?? project ?? ""}
+          entry={open.entry}
+          day={open.day}
+          onClose={() => setOpen(null)}
+        />
+      ) : null}
     </div>
   );
 }

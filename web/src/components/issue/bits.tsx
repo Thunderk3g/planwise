@@ -19,6 +19,30 @@ const TYPE_ICON: Record<IssueType, { colour: string; mark: React.ReactNode }> = 
   epic: { colour: "#8270db", mark: <path d="M8.8 3.5L5 8.6h2.6l-.4 3.9L11 7.4H8.4z" fill="#fff" stroke="none" /> },
 };
 
+const EVERY = { day: "daily", week: "weekly", month: "monthly" } as const;
+
+/** "Repeats daily", "Repeats every 2 weeks". */
+export function repeatShort(rule: Recurrence): string {
+  return rule.interval === 1 ? `Repeats ${EVERY[rule.unit]}` : `Repeats every ${rule.interval} ${rule.unit}s`;
+}
+
+/**
+ * The line a repeating card carries, so the next occurrence is not taken for the finished
+ * one (B-01): "Repeats daily · next occurrence of HRIS-19".
+ */
+export function RepeatLine({ recurrence, repeatOf }: { recurrence: Recurrence | null; repeatOf: string | null }) {
+  if (!recurrence && !repeatOf) return null;
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+      {recurrence ? <RepeatIcon recurrence={recurrence} /> : <span aria-hidden>↻</span>}
+      <span className="truncate" title={repeatOf ? `The next occurrence of ${repeatOf}, which is done` : undefined}>
+        {recurrence ? repeatShort(recurrence) : "Last of its repeats"}
+        {repeatOf ? " · next occurrence" : ""}
+      </span>
+    </span>
+  );
+}
+
 export function repeatText(rule: Recurrence): string {
   const unit = rule.interval === 1 ? rule.unit : `${rule.interval} ${rule.unit}s`;
   const left = rule.remaining === null ? "" : `, ${rule.remaining} more time${rule.remaining === 1 ? "" : "s"}`;

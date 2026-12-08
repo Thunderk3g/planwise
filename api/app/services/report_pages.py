@@ -38,7 +38,7 @@ from app.config import Settings
 from app.core.errors import AppError
 from app.core.session import Actor
 from app.models import Issue, Phase, Project, Status, TaskList, TimeLog, User
-from app.services.common import field_error, local_today, users_by_id, utcnow
+from app.services.common import counted_time, field_error, local_today, users_by_id, utcnow
 from app.services.projects import describe
 from app.services.reports import BOM, safe_cell
 from app.services.timelogs import _administered
@@ -159,12 +159,14 @@ def _hours_sums() -> list[Any]:
     """Six sums over time_logs, in the order of _HOURS. Summed as numbers in the database."""
     total = func.sum(TimeLog.hours)
     approved = TimeLog.approval == "approved"
+    counted = counted_time()
     return [
-        func.coalesce(total, 0),
+        # "Logged" leaves rejected time out; it has its own column (B-02).
+        func.coalesce(total.filter(counted), 0),
         func.coalesce(total.filter(approved), 0),
         func.coalesce(total.filter(TimeLog.approval == "pending"), 0),
         func.coalesce(total.filter(TimeLog.approval == "rejected"), 0),
-        func.coalesce(total.filter(TimeLog.is_billable), 0),
+        func.coalesce(total.filter(TimeLog.is_billable, counted), 0),
         func.coalesce(total.filter(TimeLog.is_billable, approved), 0),
     ]
 
@@ -280,7 +282,7 @@ def project_status(
             .select_from(TimeLog)
             .join(Issue, Issue.id == TimeLog.issue_id)
             .outerjoin(TaskList, TaskList.id == Issue.task_list_id)
-            .where(TimeLog.project_id == project.id)
+            .where(TimeLog.project_id == project.id, counted_time())
             .group_by(TaskList.phase_id)
         ).all()
     )
@@ -535,7 +537,7 @@ def all_projects(
         logged = dict(
             db.execute(
                 select(TimeLog.project_id, func.sum(TimeLog.hours))
-                .where(TimeLog.project_id.in_(ids))
+                .where(TimeLog.project_id.in_(ids), counted_time())
                 .group_by(TimeLog.project_id)
             ).all()
         )

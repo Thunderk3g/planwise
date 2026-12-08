@@ -42,7 +42,14 @@ def prune_job_runs(session: Session, _settings: Settings) -> dict[str, Any]:
         text("DELETE FROM job_runs WHERE finished_at < now() - make_interval(days => :days)"),
         {"days": JOB_RUNS_RETENTION_DAYS},
     )
-    return {"deleted": result.rowcount}
+    # The five-minute calendar job would add 288 rows a day: keep a week of those.
+    frequent = session.execute(
+        text(
+            "DELETE FROM job_runs WHERE job = 'calendar_reminders' "
+            "AND finished_at < now() - interval '7 days'"
+        )
+    )
+    return {"deleted": result.rowcount + frequent.rowcount}
 
 
 def cleanup_auth(session: Session, _settings: Settings) -> dict[str, Any]:
@@ -75,6 +82,17 @@ def sweep_uploads(session: Session, settings: Settings) -> dict[str, Any]:
 
 def hourly(now_local: datetime) -> str:
     return now_local.strftime("%Y-%m-%dT%H")
+
+
+def every_5_minutes(now_local: datetime) -> str:
+    return f"{now_local:%Y-%m-%dT%H}:{now_local.minute // 5 * 5:02d}"
+
+
+def calendar_reminders(session: Session, settings: Settings) -> dict[str, Any]:
+    """Calendar reminders whose time has come (F-03)."""
+    from app.services.calendar_events import send_reminders
+
+    return send_reminders(session, settings)
 
 
 def email_digest(session: Session, settings: Settings) -> dict[str, Any]:
@@ -110,4 +128,5 @@ TASKS: tuple[PeriodicTask, ...] = (
     PeriodicTask("due_soon", daily_at(7, 0), due_soon_reminders),
     PeriodicTask("email_digest", daily_at(8, 0), email_digest),
     PeriodicTask("status_alerts", hourly, status_alerts),
+    PeriodicTask("calendar_reminders", every_5_minutes, calendar_reminders),
 )

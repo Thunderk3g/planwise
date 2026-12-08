@@ -30,6 +30,7 @@ from typing import Literal
 Resource = Literal[
     "user", "global_admin", "project", "issue", "comment", "attachment", "status", "label",
     "sprint", "phase", "task_list", "time_log", "page", "field", "rule", "meeting",
+    "calendar_event",
 ]  # fmt: skip
 Capability = Literal["ai"]
 Role = Literal["viewer", "member", "admin"]
@@ -38,6 +39,7 @@ PROJECT_RESOURCES = frozenset(
     {
         "project", "issue", "comment", "attachment", "status", "label", "sprint",
         "phase", "task_list", "time_log", "page", "field", "rule", "meeting",
+        "calendar_event",
     }
 )  # fmt: skip
 
@@ -163,6 +165,10 @@ _ALL: tuple[Action, ...] = (
     _project_admin("sprints.complete", "sprint"),
     _project_admin("sprints.delete", "sprint"),
     _read("outline.read", "project"),
+    # Shared calendar entries (F-03): members add them; the author or a project admin edits.
+    _member("events.create", "project"),
+    _member("events.update", "calendar_event"),
+    _member("events.delete", "calendar_event"),
     _project_admin("phases.create", "project"),
     _project_admin("phases.update", "phase"),
     _project_admin("phases.delete", "phase"),

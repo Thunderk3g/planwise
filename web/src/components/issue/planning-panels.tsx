@@ -17,6 +17,7 @@ import { Input, Select } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPost, errorText } from "@/lib/api";
 import { formatDueDate, todayIso } from "@/lib/format";
 import type { CustomField, IssueDetail, LinkedIssue, Recurrence, TimeLog } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 type Saved = (issue: IssueDetail) => void;
 
@@ -259,7 +260,7 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
   const key = ["time-logs", issue.key];
   const logs = useQuery({
     queryKey: key,
-    queryFn: () => apiGet<{ items: TimeLog[]; total_hours: number; billable_hours: number }>(`/issues/${issue.key}/time-logs`),
+    queryFn: () => apiGet<{ items: TimeLog[]; total_hours: number; billable_hours: number; rejected_hours: number }>(`/issues/${issue.key}/time-logs`),
   });
   const [form, setForm] = useState({ hours: "", log_date: todayIso(), note: "", is_billable: true });
   const refresh = () => {
@@ -288,6 +289,9 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
       <p className="text-sm">
         <strong className="tabular-nums">{hours(logs.data.total_hours)}</strong> logged
         {estimate ? ` of ${hours(estimate)} planned` : ""} · {hours(logs.data.billable_hours)} billable
+        {logs.data.rejected_hours ? (
+          <span className="text-muted-foreground"> · {hours(logs.data.rejected_hours)} rejected, not counted</span>
+        ) : null}
         {estimate && logs.data.total_hours > estimate ? <Badge tone="warn" className="ml-2">Over the estimate</Badge> : null}
       </p>
       {canWrite ? (
@@ -322,9 +326,13 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
       {logs.data.items.length ? (
         <ul className="flex flex-col divide-y rounded-md border text-sm">
           {logs.data.items.map((log) => (
-            <li key={log.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+            <li
+              key={log.id}
+              className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2", log.approval === "rejected" && "bg-muted/50 text-muted-foreground")}
+              title={log.approval === "rejected" ? "Rejected: kept as a record, not counted in the time logged" : undefined}
+            >
               <span className="w-24 whitespace-nowrap text-muted-foreground">{formatDueDate(log.log_date, false)}</span>
-              <span className="w-14 font-medium tabular-nums">{hours(log.hours)}</span>
+              <span className={cn("w-14 font-medium tabular-nums", log.approval === "rejected" && "line-through")}>{hours(log.hours)}</span>
               <span className="min-w-0 flex-1 truncate">
                 {log.user.display_name}
                 {log.note ? <span className="text-muted-foreground"> · {log.note}</span> : null}

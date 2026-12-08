@@ -19,7 +19,15 @@ from app.config import Settings
 from app.models import Notification, NotificationPref, ProjectMember, User
 from app.services.common import utcnow
 
-KINDS = ("assigned", "mentioned", "commented", "status_changed", "due_soon", "admin_alert")
+KINDS = (
+    "assigned",
+    "mentioned",
+    "commented",
+    "status_changed",
+    "due_soon",
+    "admin_alert",
+    "calendar_reminder",
+)
 
 
 def email_state(settings: Settings, kind: str, mode: str | None, mentions_now: bool | None) -> str:

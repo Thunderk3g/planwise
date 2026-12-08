@@ -17,6 +17,7 @@ from app.authz.registry import ACTIONS, PROJECT_RESOURCES, Action
 from app.core.session import PUBLIC_PATHS
 from app.models import (
     Attachment,
+    CalendarEvent,
     Comment,
     CustomField,
     Issue,
@@ -131,7 +132,10 @@ def world(app: FastAPI, db: Session) -> World:
         source="upload",
         consent_at=datetime.now(UTC),
     )
-    db.add_all([attachment, phase, task_list, time_log, page, field, rule, meeting])
+    event = CalendarEvent(
+        project_id=project.id, created_by=member.id, title="Launch", on_date=date(2026, 12, 1)
+    )
+    db.add_all([attachment, phase, task_list, time_log, page, field, rule, meeting, event])
     db.commit()
     params = {
         "key": "PRJ",
@@ -149,6 +153,7 @@ def world(app: FastAPI, db: Session) -> World:
         "field_id": str(field.id),
         "rule_id": str(rule.id),
         "meeting_id": str(meeting.id),
+        "event_id": str(event.id),
         "seq": "0",
     }
     return World(signed_in(app, outsider), signed_in(app, viewer), signed_in(app, member), params)

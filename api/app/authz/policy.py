@@ -28,6 +28,7 @@ from app.core.text import parse_issue_key, valid_ip
 from app.db import Database
 from app.models import (
     Attachment,
+    CalendarEvent,
     Comment,
     CustomField,
     Issue,
@@ -201,6 +202,7 @@ LOOKUPS: dict[str, Lookup] = {
     "field": _child(CustomField, "field_id"),
     "rule": _child(WorkflowRule, "rule_id"),
     "meeting": _child(Meeting, "meeting_id"),
+    "calendar_event": _child(CalendarEvent, "event_id"),
 }
 
 

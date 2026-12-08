@@ -12,7 +12,7 @@ from app.authz import visible_project_ids
 from app.config import Settings
 from app.core.session import Actor
 from app.models import Issue, IssueEvent, Phase, Project, TimeLog, User
-from app.services.common import utcnow
+from app.services.common import counted_time, utcnow
 from app.services.issues import IssueFilters, filtered, issues_out
 from app.services.projects import list_projects
 from app.services.timelogs import _administered, week_start
@@ -45,6 +45,7 @@ def home(db: Session, actor: Actor, settings: Settings) -> dict[str, Any]:
                 TimeLog.log_date >= days[0],
                 TimeLog.log_date <= days[-1],
                 TimeLog.project_id.in_(visible),
+                counted_time(),
             )
             .group_by(TimeLog.log_date)
         )

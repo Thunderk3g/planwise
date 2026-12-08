@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Bell } from "@/components/bell";
+import { BuiltBy } from "@/components/brand";
 import { ProjectAvatar } from "@/components/project/avatar";
 import { useMe, useSignOut } from "@/components/session";
 import { Button } from "@/components/ui/button";
@@ -182,6 +183,7 @@ export function AppShell({
           <NavLinks items={items} pathname={pathname} />
         </nav>
         <SideProjects pathname={pathname} />
+        <BuiltBy className="mt-auto shrink-0 px-2.5 pt-4" />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur print:hidden">

@@ -31,7 +31,7 @@ from app.models import (
     User,
     UserActivityDay,
 )
-from app.services.common import utcnow
+from app.services.common import counted_time, utcnow
 from app.services.issues import issues_out
 from app.templates import FEEDBACK_PROJECT
 
@@ -142,7 +142,9 @@ def export_rows(database: Database, project_id: uuid.UUID | None) -> Iterator[st
         task_lists = {t.id: t for t in db.scalars(select(TaskList))}
         logged = dict(
             db.execute(
-                select(TimeLog.issue_id, func.sum(TimeLog.hours)).group_by(TimeLog.issue_id)
+                select(TimeLog.issue_id, func.sum(TimeLog.hours))
+                .where(counted_time())
+                .group_by(TimeLog.issue_id)
             ).all()
         )
         numbers = dict(

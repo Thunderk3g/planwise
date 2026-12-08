@@ -40,7 +40,7 @@ from app.models import (
     TimeLog,
     User,
 )
-from app.services.common import field_error, user_brief, users_by_id, utcnow
+from app.services.common import counted_time, field_error, user_brief, users_by_id, utcnow
 from app.services.notify import notify
 from app.services.projects import is_member
 from app.services.workflow import label_out, lock_project
@@ -75,6 +75,7 @@ class Lookup:
     phases: dict[uuid.UUID, Phase] = field(default_factory=dict)
     subtasks: dict[uuid.UUID, tuple[int, int]] = field(default_factory=dict)  # total, done
     logged: dict[uuid.UUID, Decimal] = field(default_factory=dict)
+    repeat_of: dict[uuid.UUID, str] = field(default_factory=dict)  # the finished item's key
 
 
 def load_lookup(db: Session, issues: Sequence[Issue]) -> Lookup:
@@ -136,10 +137,21 @@ def load_lookup(db: Session, issues: Sequence[Issue]) -> Lookup:
     lookup.logged = dict(
         db.execute(
             select(TimeLog.issue_id, func.sum(TimeLog.hours))
-            .where(TimeLog.issue_id.in_(issue_ids))
+            .where(TimeLog.issue_id.in_(issue_ids), counted_time())
             .group_by(TimeLog.issue_id)
         ).all()
     )
+    # Copies made by a repeating task (automation.spawn_next records which one) (B-01).
+    lookup.repeat_of = {
+        issue_id: value["repeats"]
+        for issue_id, value in db.execute(
+            select(IssueEvent.issue_id, IssueEvent.new_value).where(
+                IssueEvent.issue_id.in_(issue_ids),
+                IssueEvent.field == "repeat",
+                IssueEvent.new_value.has_key("repeats"),
+            )
+        )
+    }
     return lookup
 
 
@@ -202,6 +214,7 @@ def issue_out(issue: Issue, lookup: Lookup) -> dict[str, Any]:
         "percent_complete": percent,
         "custom_fields": issue.custom_fields or {},
         "recurrence": issue.recurrence,
+        "repeat_of": lookup.repeat_of.get(issue.id),
         "rank": issue.rank,
         "created_at": issue.created_at,
         "updated_at": issue.updated_at,
