@@ -24,7 +24,7 @@ import logging
 import time
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 from datetime import time as clock
 from decimal import Decimal
 from typing import Any
@@ -41,7 +41,7 @@ from app.models import Issue, Phase, Project, Status, TaskList, TimeLog, User
 from app.services.common import counted_time, field_error, local_today, users_by_id, utcnow
 from app.services.projects import describe
 from app.services.reports import BOM, safe_cell
-from app.services.timelogs import _administered
+from app.services.timelogs import _administered, work_time
 
 logger = logging.getLogger("planwise.reports")
 
@@ -753,7 +753,7 @@ def time_by_person(
         scope = f"{chosen.key} · {chosen.name}. {scope}"
     if chosen_person is not None:
         scope = f"{chosen_person.display_name} only. {scope}"
-    entries, more = _time_entries(db, where)
+    entries, more = _time_entries(db, where, settings.tz)
 
     report = {
         "report": "time_by_person",
@@ -814,6 +814,7 @@ def time_by_person(
                 "activity",
                 [
                     _column("log_date", "Date", "date"),
+                    _column("work_time", "Time", "time"),
                     _column("person", "Person"),
                     _column("project", "Project"),
                     _column("key", "Key", "issue"),
@@ -822,13 +823,16 @@ def time_by_person(
                     _column("billable", "Billable"),
                     _column("approval", "Approval"),
                     _column("note", "Note"),
+                    _column("logged_at", "Entered at", "time"),
                 ],
                 entries,
                 note=(
                     f"Showing the latest {ENTRY_LIMIT:,} entries. Choose a shorter period, a "
                     "project or a person to see the rest."
                     if more
-                    else "Rejected entries are listed but not counted in the hours above."
+                    else "Time: when on the day the work was done, as the person entered it. "
+                    "Entered at: when they logged it in Planwise. Rejected entries are listed "
+                    "but not counted in the hours above."
                 ),
                 empty="No hours were logged in this period.",
             ),
@@ -846,9 +850,13 @@ ENTRY_LIMIT = 2000
 _APPROVAL_LABEL = {"approved": "Approved", "pending": "Pending", "rejected": "Rejected"}
 
 
-def _time_entries(db: Session, where: list[Any]) -> tuple[list[dict[str, Any]], bool]:
-    """One row per time entry, newest day first: the date, who, which project and task, how
-    long, and the entry's note."""
+def _entered(when: datetime) -> str:
+    return f"{when.day} {when:%b %Y, %H:%M}"
+
+
+def _time_entries(db: Session, where: list[Any], tz: tzinfo) -> tuple[list[dict[str, Any]], bool]:
+    """One row per time entry, newest first: the day and time of the work, who, which project
+    and task, how long, the entry's note, and when it was entered."""
     rows = db.execute(
         select(TimeLog, Issue.number, Issue.title, Project.key, Project.name, User.display_name)
         .join(Issue, Issue.id == TimeLog.issue_id)
@@ -857,16 +865,15 @@ def _time_entries(db: Session, where: list[Any]) -> tuple[list[dict[str, Any]], 
         .where(*where)
         .order_by(
             TimeLog.log_date.desc(),
-            func.lower(User.display_name),
-            Project.key,
-            Issue.number,
-            TimeLog.created_at,
+            TimeLog.start_time.desc().nulls_last(),
+            TimeLog.created_at.desc(),
         )
         .limit(ENTRY_LIMIT + 1)
     ).all()
     entries = [
         {
             "log_date": log.log_date.isoformat(),
+            "work_time": work_time(log),
             "person": name,
             "project": project_name,
             "key": f"{key}-{number}",
@@ -875,6 +882,7 @@ def _time_entries(db: Session, where: list[Any]) -> tuple[list[dict[str, Any]], 
             "billable": "Yes" if log.is_billable else "No",
             "approval": _APPROVAL_LABEL.get(log.approval, log.approval),
             "note": log.note,
+            "logged_at": _entered(log.created_at.astimezone(tz)),
         }
         for log, number, title, key, project_name, name in rows[:ENTRY_LIMIT]
     ]

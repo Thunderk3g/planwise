@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 
 from app.models import AuditEvent, Issue, IssueEvent, Project, TimeLog, User
 from app.services.reports import BOM, safe_cell
+from app.services.timelogs import work_time
 
 PAGE_LIMIT = 500  # rows shown on the page
 EXPORT_LIMIT = 50_000  # rows in a download
@@ -184,6 +185,8 @@ def activity(db: Session, filters: Filters, tz: tzinfo, limit: int = PAGE_LIMIT)
             query = query.where(TimeLog.project_id == filters.project_id)
         for log, number, title, key, name in db.execute(_window(query, column, filters, tz)):
             hours = f"{float(log.hours):g} h"
+            if log.start_time is not None:
+                hours += f" ({work_time(log)})"
             if decided:
                 verb = "Approved" if log.approval == "approved" else "Rejected"
                 what = f"{verb} {hours} logged by {{person}} for {log.log_date}"

@@ -241,6 +241,8 @@ function Cell({ column, row, range }: { column: ReportColumn; row: ReportRow; ra
       return <Progress percent={Number(value)} />;
     case "date":
       return formatDueDate(String(value));
+    case "time":
+      return <span className="whitespace-nowrap tabular-nums">{value}</span>;
     case "issue":
       return <IssueLink issueKey={String(value)} className="font-mono text-muted-foreground" />;
     case "project":

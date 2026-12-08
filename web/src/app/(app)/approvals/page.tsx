@@ -97,7 +97,14 @@ export default function ApprovalsPage() {
                     <IssueLink issueKey={log.issue!.key}>{log.issue!.title}</IssueLink>
                     <div className="text-xs text-muted-foreground">{log.issue!.project.name}</div>
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap">{formatDueDate(log.log_date)}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    {formatDueDate(log.log_date)}
+                    {log.start_time ? (
+                      <span className="block text-xs tabular-nums text-muted-foreground">
+                        {log.end_time ? `${log.start_time}–${log.end_time}` : `from ${log.start_time}`}
+                      </span>
+                    ) : null}
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">
                     {log.hours} {log.is_billable ? null : <Badge>Not billable</Badge>}
                   </td>

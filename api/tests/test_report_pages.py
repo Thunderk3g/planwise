@@ -292,6 +292,9 @@ def test_time_report_follows_who_may_see_whose_hours(world: World, db: Session) 
     )
     assert sum(r["hours"] for r in entries if r["approval"] != "Rejected") == total["logged"]
     assert {"Rejected"} <= {row["approval"] for row in entries}
+    # Every entry says when it was entered; the time of the work shows when one was given.
+    assert all(row["logged_at"] for row in entries)
+    assert all("work_time" in row for row in entries)
 
     # One person at a time.
     bikash = world.member.user["id"]  # type: ignore[index]

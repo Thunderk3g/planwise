@@ -91,7 +91,7 @@ function NavLinks({ items, pathname, roomy = false }: { items: NavItem[]; pathna
             className={cn(
               "flex items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-border/60 hover:text-foreground",
               roomy ? "py-3 text-base" : "py-1.5",
-              active && "bg-selected font-medium text-selected-foreground hover:bg-selected hover:text-selected-foreground",
+              active && "bg-selected font-medium text-selected-foreground shadow-[inset_3px_0_0_var(--primary)] hover:bg-selected hover:text-selected-foreground",
             )}
           >
             <NavIcon href={item.href} />
@@ -126,7 +126,7 @@ function SideProjects({ pathname }: { pathname: string }) {
             title={project.name}
             className={cn(
               "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-border/60 hover:text-foreground",
-              active && "bg-selected font-medium text-selected-foreground hover:bg-selected hover:text-selected-foreground",
+              active && "bg-selected font-medium text-selected-foreground shadow-[inset_3px_0_0_var(--primary)] hover:bg-selected hover:text-selected-foreground",
             )}
           >
             <ProjectAvatar projectKey={project.key} className="size-5 text-[10px]" />

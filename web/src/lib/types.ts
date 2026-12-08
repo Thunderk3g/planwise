@@ -17,7 +17,7 @@ export type ReportBasis = "position" | "activity";
 export type ReportColumn = {
   key: string;
   label: string;
-  kind: "text" | "number" | "hours" | "percent" | "date" | "issue" | "project";
+  kind: "text" | "number" | "hours" | "percent" | "date" | "time" | "issue" | "project";
 };
 export type ReportRow = Record<string, string | number | null>;
 export type ReportTable = {
@@ -241,6 +241,8 @@ export type TimeLog = {
   issue_id: string;
   user: UserBrief;
   log_date: string;
+  start_time: string | null;
+  end_time: string | null;
   hours: number;
   is_billable: boolean;
   note: string;

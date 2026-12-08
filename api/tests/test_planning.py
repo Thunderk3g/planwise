@@ -170,6 +170,33 @@ def test_time_logs_timesheet_and_approval(
     assert lead.get(f"/issues/{item['key']}").json()["logged_hours"] == 2.5
     assert lead.get(f"/issues/{item['key']}/time-logs").json()["total_hours"] == 2.5
 
+    # The time of day of the work, if given; with both times the hours follow from them.
+    timed = member.post(
+        f"/issues/{item['key']}/time-logs",
+        json={"log_date": str(TODAY), "start_time": "10:00", "end_time": "11:30"},
+    )
+    assert timed.status_code == 201, timed.text
+    assert timed.json()["hours"] == 1.5
+    assert (timed.json()["start_time"], timed.json()["end_time"]) == ("10:00", "11:30")
+    with_break = {"hours": 1, "start_time": "13:00", "end_time": "15:00"}
+    assert member.post(f"/issues/{item['key']}/time-logs", json=with_break).json()["hours"] == 1
+    for bad in (
+        {"start_time": "10:00"},  # no hours and no end
+        {"hours": 1, "end_time": "10:00"},  # an end without a start
+        {"start_time": "11:00", "end_time": "10:00"},
+        {"hours": 3, "start_time": "10:00", "end_time": "11:00"},  # more than the span
+    ):
+        assert member.post(f"/issues/{item['key']}/time-logs", json=bad).status_code == 422, bad
+    timed_id = timed.json()["id"]
+    moved = member.patch(
+        f"/projects/MKT/time-logs/{timed_id}", json={"start_time": "09:00", "end_time": "12:00"}
+    )
+    assert moved.json()["hours"] == 3
+    assert member.patch(f"/projects/MKT/time-logs/{timed_id}", json={"hours": 5}).status_code == 422
+    for extra in member.get(f"/issues/{item['key']}/time-logs").json()["items"]:
+        if extra["start_time"]:
+            assert member.delete(f"/projects/MKT/time-logs/{extra['id']}").status_code == 204
+
     sheet = member.get(f"/timesheet?week={TODAY}").json()
     row = next(r for r in sheet["rows"] if r["issue"]["key"] == item["key"])
     assert row["cells"][str(TODAY)]["hours"] == 2.5

@@ -7,7 +7,7 @@ foreign keys keep every reference inside one project (architecture.md 5, B4).
 from __future__ import annotations
 
 import uuid
-from datetime import date, datetime
+from datetime import date, datetime, time
 from decimal import Decimal
 
 from sqlalchemy import (
@@ -21,6 +21,7 @@ from sqlalchemy import (
     Integer,
     Numeric,
     Text,
+    Time,
     UniqueConstraint,
     text,
 )
@@ -100,6 +101,10 @@ class TimeLog(Base):
         ForeignKeyConstraint(["project_id", "issue_id"], ["issues.project_id", "issues.id"]),
         CheckConstraint("hours > 0 AND hours <= 24", name="hours"),
         CheckConstraint(in_list("approval", APPROVAL_STATES), name="approval"),
+        CheckConstraint(
+            "end_time IS NULL OR (start_time IS NOT NULL AND end_time > start_time)",
+            name="work_times",
+        ),
         Index(None, "issue_id"),
         Index(None, "user_id", "log_date"),
         Index(None, "project_id", "approval"),
@@ -110,6 +115,9 @@ class TimeLog(Base):
     issue_id: Mapped[uuid.UUID] = mapped_column()
     user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     log_date: Mapped[date] = mapped_column(Date)
+    # When the work was done on that day, if the person said (both optional; the end needs a start).
+    start_time: Mapped[time | None] = mapped_column(Time)
+    end_time: Mapped[time | None] = mapped_column(Time)
     hours: Mapped[Decimal] = mapped_column(Numeric(5, 2))
     is_billable: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))

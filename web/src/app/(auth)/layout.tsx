@@ -6,10 +6,10 @@ import { BuiltBy, PlanIllustration } from "@/components/brand";
 export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <main className="grid min-h-dvh lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-      <section className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-[#0c66e4] via-[#0b55c0] to-[#09326c] p-10 text-white lg:flex xl:p-14">
+      <section className="relative hidden flex-col justify-between overflow-hidden bg-gradient-to-br from-[#2f9442] via-[#1d6a2f] to-[#06200d] p-10 text-white lg:flex xl:p-14">
         {/* Soft light behind the picture */}
         <div aria-hidden className="pointer-events-none absolute -right-24 -top-24 size-96 rounded-full bg-white/10 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute -bottom-32 -left-16 size-80 rounded-full bg-[#85b8ff]/20 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-32 -left-16 size-80 rounded-full bg-[#7fdb8d]/20 blur-3xl" />
         <div className="relative text-2xl font-bold tracking-tight">Planwise</div>
         <div className="relative flex flex-col gap-8">
           <div className="flex max-w-lg flex-col gap-4">

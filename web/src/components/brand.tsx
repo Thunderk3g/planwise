@@ -24,9 +24,9 @@ export function PlanIllustration({ className }: { className?: string }) {
   const card = (x: number, y: number, w: number, accent: string) => (
     <g key={`${x}-${y}`}>
       <rect x={x} y={y} width={w} height="34" rx="6" fill="#fff" fillOpacity="0.95" />
-      <rect x={x + 10} y={y + 10} width={w * 0.55} height="5" rx="2.5" fill="#09326c" fillOpacity="0.55" />
+      <rect x={x + 10} y={y + 10} width={w * 0.55} height="5" rx="2.5" fill="#06200d" fillOpacity="0.55" />
       <rect x={x + 10} y={y + 20} width="16" height="5" rx="2.5" fill={accent} />
-      <circle cx={x + w - 13} cy={y + 22} r="6" fill="#85b8ff" />
+      <circle cx={x + w - 13} cy={y + 22} r="6" fill="#a6e8b0" />
     </g>
   );
   return (
@@ -49,7 +49,7 @@ export function PlanIllustration({ className }: { className?: string }) {
       {card(212, 136, 72, "#4bae6c")}
       {/* Timeline */}
       <rect x="40" y="220" width="370" height="70" rx="14" fill="#fff" fillOpacity="0.12" stroke="#fff" strokeOpacity="0.25" />
-      <rect x="56" y="236" width="150" height="12" rx="6" fill="#85b8ff" />
+      <rect x="56" y="236" width="150" height="12" rx="6" fill="#a6e8b0" />
       <rect x="150" y="256" width="170" height="12" rx="6" fill="#fff" fillOpacity="0.9" />
       <rect x="290" y="274" width="100" height="8" rx="4" fill="#f5cd47" fillOpacity="0.9" />
       <path d="M206 242h18v20" fill="none" stroke="#fff" strokeOpacity="0.7" strokeWidth="2" strokeLinecap="round" />

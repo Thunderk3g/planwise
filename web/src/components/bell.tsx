@@ -117,7 +117,7 @@ export function BellItem({ item, onOpen }: { item: NotificationItem; onOpen: (it
         className={cn("flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm hover:bg-accent", !item.read_at && "bg-accent/40")}
       >
         <span className={cn(!item.read_at && "font-medium")}>
-          {!item.read_at ? <span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" aria-label="Unread" /> : null}
+          {!item.read_at ? <span className="mr-1 inline-block h-2 w-2 rounded-full bg-primary" aria-label="Unread" /> : null}
           {item.text}
         </span>
         <span className="text-xs text-muted-foreground">{relativeTime(item.created_at)}</span>
