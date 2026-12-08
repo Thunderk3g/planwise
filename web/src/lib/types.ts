@@ -320,6 +320,10 @@ export type HomeData = {
   my_tasks: Issue[];
   projects: Project[];
   week: { start: string; days: { date: string; hours: number }[]; total: number };
+  trends: {
+    weekly: WeekTrend[];
+    by_project: { key: string; name: string; todo: number; in_progress: number; done: number; overdue: number; hours_30_days: number }[];
+  };
   upcoming_phases: { id: string; name: string; end_date: string; project: { key: string; name: string } }[];
   recent: {
     id: string;
@@ -494,3 +498,6 @@ export type Integrations = {
   ai_providers: { id: string; label: string; default_model: string; host: string }[];
   speech_modes: string[];
 };
+
+/** One week of a project's or a person's projects' flow: items created and finished, hours logged. */
+export type WeekTrend = { week: string; created: number; finished: number; hours: number };

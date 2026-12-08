@@ -28,6 +28,10 @@
   --success: #1f845a;
   --danger: #c9372c;
   --radius: 0.375rem;
+  /* Chart series, checked for colour-blind separation on the light surface. */
+  --chart-blue: #257de0;
+  --chart-green: #008a17;
+  --chart-grey: #8a94a6;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -51,6 +55,9 @@
     --ring: #5ccf6d;
     --success: #4bce97;
     --danger: #f87168;
+    --chart-blue: #338ced;
+    --chart-green: #0aac23;
+    --chart-grey: #6f7b73;
   }
 }
 

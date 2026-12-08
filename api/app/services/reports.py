@@ -10,7 +10,7 @@ import csv
 import io
 import uuid
 from collections.abc import Iterator
-from datetime import date, timedelta
+from datetime import UTC, date, timedelta, tzinfo
 from typing import Any
 
 from sqlalchemy import and_, func, select
@@ -51,7 +51,7 @@ def safe_cell(value: Any) -> str:
     return "'" + text if text.startswith(_FORMULA_START) else text
 
 
-def project_stats(db: Session, project: Project, today: date) -> dict[str, Any]:
+def project_stats(db: Session, project: Project, today: date, tz: tzinfo = UTC) -> dict[str, Any]:
     open_where = and_(Issue.project_id == project.id, Issue.deleted_at.is_(None))
     by_status = [
         {"id": s.id, "name": s.name, "category": s.category, "count": count}
@@ -87,6 +87,7 @@ def project_stats(db: Session, project: Project, today: date) -> dict[str, Any]:
     closed = db.scalar(select(func.count()).where(open_where, Issue.resolved_at >= week_ago))
     from app.services.planning import outline
     from app.services.timelogs import hours_by_person
+    from app.services.trends import weekly
 
     plan = outline(db, project)
     return {
@@ -118,6 +119,7 @@ def project_stats(db: Session, project: Project, today: date) -> dict[str, Any]:
             for phase in plan["phases"]
         ],
         "hours_by_person": hours_by_person(db, project),
+        "weekly": weekly(db, [project.id], today, tz),
     }
 
 

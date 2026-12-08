@@ -16,6 +16,7 @@ from app.services.common import counted_time, utcnow
 from app.services.issues import IssueFilters, filtered, issues_out
 from app.services.projects import list_projects
 from app.services.timelogs import _administered, week_start
+from app.services.trends import by_project, weekly
 
 
 def home(db: Session, actor: Actor, settings: Settings) -> dict[str, Any]:
@@ -99,6 +100,10 @@ def home(db: Session, actor: Actor, settings: Settings) -> dict[str, Any]:
             "start": monday,
             "days": [{"date": day, "hours": round(logged.get(day, 0.0), 2)} for day in days],
             "total": round(sum(logged.values()), 2),
+        },
+        "trends": {
+            "weekly": weekly(db, visible, today, settings.tz),
+            "by_project": by_project(db, visible, today),
         },
         "upcoming_phases": [
             {

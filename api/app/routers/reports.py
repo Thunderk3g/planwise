@@ -77,7 +77,8 @@ def delete_sprint(key: str, sprint_id: uuid.UUID, ctx: Ctx = require("sprints.de
 @router.get("/projects/{key}/stats")
 def project_stats(key: str, ctx: Ctx = require("stats.read")) -> dict[str, Any]:
     assert ctx.project is not None
-    return reports.project_stats(ctx.db, ctx.project, local_today(ctx.settings.tz))
+    tz = ctx.settings.tz
+    return reports.project_stats(ctx.db, ctx.project, local_today(tz), tz)
 
 
 def _csv(request: Request, ctx: Ctx, project_id: uuid.UUID | None, name: str) -> StreamingResponse:

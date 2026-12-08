@@ -519,6 +519,16 @@ def test_home_and_documents(app: FastAPI, lead: Api, people: dict[str, User]) ->
     assert home["week"]["total"] == 3
     assert [p["key"] for p in home["projects"]] == ["MKT"]
     assert home["recent"][0]["issue"]["key"] == item["key"]
+    # Charts: eight weeks of flow and hours, and each project's work by status group.
+    weekly = home["trends"]["weekly"]
+    assert len(weekly) == 8 and weekly[-1]["week"] <= str(TODAY)
+    assert weekly[-1]["created"] >= 1 and weekly[-1]["hours"] == 3
+    assert sum(w["hours"] for w in weekly) == 3
+    mkt = next(p for p in home["trends"]["by_project"] if p["key"] == "MKT")
+    assert mkt["overdue"] == 1 and mkt["hours_30_days"] == 3
+    assert mkt["todo"] + mkt["in_progress"] >= 1
+    stats = lead.get("/projects/MKT/stats").json()
+    assert len(stats["weekly"]) == 8 and stats["weekly"][-1]["hours"] == 3
     assert lead.get("/projects/MKT/documents").json() == []
 
 
