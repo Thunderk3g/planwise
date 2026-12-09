@@ -83,12 +83,12 @@ export default function ProjectsPage() {
       ) : shown.length === 0 ? (
         <p className="text-muted-foreground">No project in this group.</p>
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3 min-[1800px]:grid-cols-4">
           {shown.map((project) => (
             <li key={project.id}>
               <Link
                 href={`/p/${project.key}`}
-                className="flex h-full flex-col gap-2 rounded-lg border bg-card p-5 transition-colors hover:border-ring"
+                className="flex h-full flex-col gap-1.5 rounded-lg border bg-card p-4 transition-colors hover:border-ring"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="flex items-center gap-2"><ProjectAvatar projectKey={project.key} /><span className="font-mono text-sm text-muted-foreground">{project.key}</span></span>
@@ -102,7 +102,7 @@ export default function ProjectsPage() {
                 {project.description ? (
                   <p className="line-clamp-2 text-sm text-muted-foreground">{project.description}</p>
                 ) : null}
-                <div className="mt-auto flex flex-col gap-1 pt-2 text-sm text-muted-foreground">
+                <div className="mt-auto flex flex-col gap-1 pt-1 text-sm text-muted-foreground">
                   <span className="flex items-center justify-between gap-2">
                     <Progress percent={project.percent_complete ?? 0} />
                     <span>

@@ -97,7 +97,7 @@ export function ColumnChart({
     <div className="@container flex flex-col gap-2">
       {series.length > 1 ? <Legend series={series} /> : null}
       <div className="relative" data-chart onMouseLeave={() => setTip(null)}>
-        <div role="img" aria-label={`${label}. ${summary}`} className="grid grid-cols-[2.25rem_1fr] gap-x-1.5">
+        <div role="img" aria-label={`${label}. ${summary}`} className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-1.5">
           <div className="relative text-right text-[11px] tabular-nums text-muted-foreground" style={{ height }} aria-hidden>
             {ticks.map((t, i) => (
               <span key={i} className="absolute right-0 -translate-y-1/2" style={{ top: `${(i / 2) * 100}%` }}>

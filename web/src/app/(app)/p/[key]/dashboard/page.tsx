@@ -62,8 +62,8 @@ export default function DashboardPage() {
   if (stats.error) return <ErrorState error={stats.error} />;
   const s = stats.data;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card className="lg:col-span-2">
+    <div className="grid gap-4 md:grid-cols-2">
+      <Card className="md:col-span-2">
         <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2 pt-5">
           <div>
             <div className="text-3xl font-bold tabular-nums">{s.rollup.percent_complete}%</div>
@@ -89,7 +89,7 @@ export default function DashboardPage() {
         </CardContent>
       </Card>
       <StatStrip
-        className="lg:col-span-2"
+        className="md:col-span-2"
         stats={[
           { label: "Open items", value: s.open },
           { label: "Created in the last 7 days", value: s.created_last_7_days },
@@ -138,7 +138,7 @@ export default function DashboardPage() {
         </CardContent>
       </Card>
       {s.phases.length ? (
-        <Card className="lg:col-span-2">
+        <Card className="md:col-span-2">
           <CardHeader><CardTitle>Phases</CardTitle></CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
@@ -171,14 +171,14 @@ export default function DashboardPage() {
         </Card>
       ) : null}
       {s.hours_by_person.length ? (
-        <Card className="lg:col-span-2">
+        <Card className="md:col-span-2">
           <CardHeader><CardTitle>Hours logged by person</CardTitle></CardHeader>
           <CardContent>
             <Bars rows={s.hours_by_person.map((r) => ({ label: r.user?.display_name ?? "Someone", count: Math.round(r.hours * 10) / 10, color: "var(--chart-green)" }))} />
           </CardContent>
         </Card>
       ) : null}
-      <Card className="lg:col-span-2">
+      <Card className="md:col-span-2">
         <CardHeader><CardTitle>Overdue</CardTitle></CardHeader>
         <CardContent>
           {s.overdue.length ? (

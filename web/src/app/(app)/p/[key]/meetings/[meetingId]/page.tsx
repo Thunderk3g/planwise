@@ -119,7 +119,7 @@ export default function MeetingPage() {
 
       {meeting.status === "queued" || meeting.status === "processing" ? (
         <Card>
-          <CardContent className="flex flex-col gap-2 pt-5">
+          <CardContent className="flex flex-col gap-2 pt-4 sm:pt-5">
             <p className="font-medium" role="status">
               {meeting.status === "queued" ? "Waiting for its turn" : (STAGE_LABEL[meeting.stage] ?? "Working")}…
             </p>

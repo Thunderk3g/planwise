@@ -119,7 +119,7 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
             {project.role === "admin" ? " until you unarchive it in Settings." : "."}
           </Alert>
         ) : null}
-        <nav aria-label="Project" className="-mx-1 flex gap-1 overflow-x-auto border-b">
+        <nav aria-label="Project" className="-mx-1 flex gap-0.5 overflow-x-auto border-b [scrollbar-width:thin] sm:gap-1">
           {visibleTabs.map((tab) => {
             const active =
               tab.href === `/p/${project.key}` ? pathname === tab.href : pathname.startsWith(tab.href);
@@ -129,7 +129,7 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "-mb-px whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:border-input hover:text-foreground",
+                  "-mb-px whitespace-nowrap border-b-2 border-transparent px-2.5 py-2 text-sm sm:px-3 text-muted-foreground hover:border-input hover:text-foreground",
                   active && "border-primary font-medium text-primary hover:border-primary hover:text-primary",
                 )}
               >

@@ -32,9 +32,9 @@ export const FILTER_KEYS = ["status", "assignee", "label", "type", "priority", "
 
 export function FilterSelect({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: ReactNode }) {
   return (
-    <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+    <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">
       {label}
-      <Select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 min-w-36 text-foreground">
+      <Select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-full text-foreground sm:w-auto sm:min-w-36">
         {children}
       </Select>
     </label>
@@ -59,7 +59,7 @@ export function IssueFilters({
   extra?: ReactNode;
 }) {
   return (
-    <div className="mb-4 flex flex-wrap items-end gap-3" role="search" aria-label="Filters">
+    <div className="mb-3 grid grid-cols-2 items-end gap-2 sm:flex sm:flex-wrap sm:gap-3" role="search" aria-label="Filters">
       {extra}
       {statuses ? (
         <FilterSelect label="Status" value={values.status} onChange={(v) => set({ status: v })}>

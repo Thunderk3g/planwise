@@ -12,7 +12,7 @@ export function Card({ className, ...props }: React.HTMLAttributes<HTMLDivElemen
 }
 
 export function CardHeader({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("flex flex-col gap-1.5 px-5 pb-3 pt-5", className)} {...props} />;
+  return <div className={cn("flex flex-col gap-1 px-4 pb-3 pt-4 sm:px-5", className)} {...props} />;
 }
 
 export function CardTitle({
@@ -24,5 +24,5 @@ export function CardTitle({
 }
 
 export function CardContent({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("p-5 pt-0", className)} {...props} />;
+  return <div className={cn("px-4 pb-4 sm:px-5 sm:pb-5", className)} {...props} />;
 }

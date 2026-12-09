@@ -356,7 +356,7 @@ function BoardColumn({
   return (
     <section
       aria-label={`${column.name} column`}
-      className={cn("flex shrink-0 flex-col gap-2 rounded-md bg-muted p-2", wide ? "w-72" : "w-full", isOver && "ring-2 ring-ring")}
+      className={cn("flex shrink-0 flex-col gap-2 rounded-md bg-muted p-2", wide ? "max-w-[32rem] min-w-64 flex-1 basis-72" : "w-full", isOver && "ring-2 ring-ring")}
     >
       <h2 className="flex items-center justify-between px-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         <span>{column.name}</span>
@@ -455,7 +455,7 @@ function CardBody({
   onTitleClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
-    <div className={cn("flex flex-col gap-2 rounded-[3px] bg-card p-3 text-sm shadow-[0_1px_1px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)] hover:bg-muted/60 dark:border", dragging && "rotate-1 shadow-lg")}>
+    <div className={cn("flex flex-col gap-1.5 rounded-[3px] bg-card px-3 py-2.5 text-sm shadow-[0_1px_1px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)] hover:bg-muted/60 dark:border", dragging && "rotate-1 shadow-lg")}>
       <Link
         href={`/i/${issue.key}`}
         className="font-medium leading-snug hover:underline"

@@ -31,10 +31,10 @@ export default function MyWorkPage() {
           Items assigned to you, or that you asked for, will show here. Use the Create button to ask a team for something.
         </EmptyState>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="gap-4 lg:columns-2 2xl:columns-3">
           {SECTIONS.map((section) =>
             work.data[section.key].length ? (
-              <section key={section.key} aria-labelledby={`section-${section.key}`} className="flex flex-col gap-2">
+              <section key={section.key} aria-labelledby={`section-${section.key}`} className="mb-4 flex break-inside-avoid flex-col gap-2">
                 <h2 id={`section-${section.key}`} className="text-lg font-semibold">
                   {section.title} <span className="text-sm font-normal text-muted-foreground">({work.data[section.key].length})</span>
                 </h2>

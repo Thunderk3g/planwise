@@ -176,7 +176,7 @@ export function AppShell({
         Skip to content
       </a>
       {/* One navigation frame on every screen: places on the left, the work on the right. */}
-      <aside className="sticky top-0 hidden h-dvh w-56 shrink-0 flex-col overflow-y-auto border-r bg-sidebar px-3 pb-4 md:flex print:hidden">
+      <aside className="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col overflow-y-auto border-r bg-sidebar px-2.5 pb-4 lg:flex 2xl:w-56 print:hidden">
         <Link href="/" className="flex h-14 shrink-0 items-center px-2.5 text-lg font-bold tracking-tight">
           Planwise
         </Link>
@@ -188,11 +188,11 @@ export function AppShell({
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur print:hidden">
-          <div className="flex h-14 items-center gap-3 px-3 sm:px-4 lg:px-8">
+          <div className="flex h-14 items-center gap-2 px-3 sm:gap-3 sm:px-4 lg:px-6">
             <Button
               variant="ghost"
               size="icon"
-              className="md:hidden"
+              className="lg:hidden"
               aria-label="Menu"
               aria-expanded={menuOpen}
               onClick={() => setMenuOpen((open) => !open)}
@@ -201,7 +201,7 @@ export function AppShell({
                 ☰
               </span>
             </Button>
-            <Link href="/" className="font-bold tracking-tight md:hidden">
+            <Link href="/" className="font-bold tracking-tight lg:hidden">
               Planwise
             </Link>
             <HeaderSearch />
@@ -213,14 +213,14 @@ export function AppShell({
             </div>
           </div>
           {menuOpen ? (
-            <nav aria-label="Main" className="flex flex-col border-t px-3 py-2 md:hidden">
+            <nav aria-label="Main" className="grid max-h-[calc(100dvh-3.5rem)] gap-x-2 overflow-y-auto border-t px-3 py-2 sm:grid-cols-2 lg:hidden">
               <NavLinks items={items} pathname={pathname} roomy />
-              <BuiltBy className="px-2.5 pb-1 pt-3" />
+              <div className="sm:col-span-2"><BuiltBy className="px-2.5 pb-1 pt-3" /></div>
             </nav>
           ) : null}
         </header>
         {me.user.is_admin ? <AdminBanner /> : null}
-        <main id="main" className="mx-auto w-full max-w-[84rem] flex-1 px-3 py-6 sm:px-4 lg:px-8 print:max-w-none print:p-0">
+        <main id="main" className="mx-auto w-full max-w-[120rem] flex-1 px-3 py-4 sm:px-4 sm:py-5 lg:px-6 print:max-w-none print:p-0">
           {children}
           <p className="mt-8 hidden text-center text-xs text-muted-foreground print:block">Planwise · Built by Wisp-tech</p>
         </main>
