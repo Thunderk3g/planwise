@@ -88,9 +88,11 @@ All routes are under `/api/v1`. Errors use the normal error envelope.
 Lists every desk that is enabled and not archived, with its active request types in
 `position` order. A desk with no active request types is left out.
 
-`POST /portal/desks/{key}/uploads` (`portal.uploads.create`): multipart field `file`. It works
-like `POST /projects/{key}/uploads` and returns `{ "id", "filename", "size_bytes",
-"content_type" }`. Use `attachment:{id}` in the description.
+`POST /portal/desks/{key}/uploads` (`portal.uploads.create`) works exactly like
+`POST /projects/{key}/uploads`. The raw file bytes are the request body, and the file name
+travels URL-encoded in the `X-Filename` header. It returns the attachment (`id`, `filename`,
+`mime_type`, `size_bytes`, `is_image`, `markdown`, …) with `url` pointing at the portal
+download route. Use `attachment:{id}` in the description.
 
 `POST /portal/desks/{key}/tickets` (`portal.tickets.create`)
 
@@ -123,7 +125,7 @@ the signed-in person's tickets, newest activity first.
   "waiting_on": "agent|requester", "resolved": false,
   "created_at": "…", "updated_at": "…", "resolved_at": "…" | null,
   "satisfaction": 1-5 | null, "satisfaction_comment": "",
-  "attachments": [{ "id", "filename", "size_bytes", "content_type", "created_at" }],
+  "attachments": [attachment, with "url": "/api/v1/portal/attachments/{id}/content"],
   "comments": [{ "id", "author": { "id", "display_name" }, "is_agent": true,
                  "body": "…", "body_html": "…", "created_at": "…" }] }
 ```
