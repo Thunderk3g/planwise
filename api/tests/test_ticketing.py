@@ -245,6 +245,37 @@ def test_my_tickets_come_in_pages_with_a_total(app: FastAPI, db: Session) -> Non
     assert api.get("/portal/tickets", params={"offset": 1000000}).json() == []
 
 
+def test_internal_work_does_not_move_a_ticket_in_the_requesters_list(
+    app: FastAPI, db: Session
+) -> None:
+    """The list is in the order of what the requester can see: the last public activity,
+    then the newest ticket. Page by page it is the same list."""
+    desk = set_up(app, db)
+    for n in range(1, 4):
+        raise_ticket(desk, f"Ticket {n}")
+    api = desk.requester_api
+
+    def paged() -> list[str]:
+        keys = [t["key"] for t in api.get("/portal/tickets").json()]
+        one_by_one = [
+            api.get("/portal/tickets", params={"limit": 1, "offset": n}).json()[0]["key"]
+            for n in range(3)
+        ]
+        assert one_by_one == keys
+        return keys
+
+    assert paged() == ["IT-3", "IT-2", "IT-1"]
+    note = desk.agent_api.post(
+        "/issues/IT-1/comments", json={"body_md": "Ask finance first", "is_internal": True}
+    )
+    assert note.status_code == 201, note.text
+    assert desk.agent_api.patch("/issues/IT-1", json={"priority": 1}).status_code == 200
+    assert paged() == ["IT-3", "IT-2", "IT-1"]
+    reply = desk.agent_api.post("/issues/IT-1/comments", json={"body_md": "On it."})
+    assert reply.status_code == 201, reply.text
+    assert paged() == ["IT-1", "IT-3", "IT-2"]
+
+
 def test_internal_notes_stay_out_of_the_portal(app: FastAPI, db: Session) -> None:
     desk = set_up(app, db)
     raise_ticket(desk)
