@@ -89,6 +89,16 @@ export default function MyTicketsPage() {
           })}
         </ul>
       )}
+      {tickets.hasMore ? (
+        <div className="mt-4 flex flex-col items-center gap-2">
+          <p className="text-sm text-muted-foreground">
+            Showing {tickets.data.length} of {tickets.total} requests.
+          </p>
+          <Button variant="outline" disabled={tickets.loadingMore} onClick={tickets.loadMore}>
+            {tickets.loadingMore ? "Loading…" : "Show more"}
+          </Button>
+        </div>
+      ) : null}
     </>
   );
 }

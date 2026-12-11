@@ -30,7 +30,7 @@ export default function StatusPage() {
   });
 
   if (status.isPending) return <ListSkeleton rows={6} />;
-  if (status.error) return <ErrorState error={status.error} onRetry={() => void status.refetch()} />;
+  if (status.error && !status.data) return <ErrorState error={status.error} onRetry={() => void status.refetch()} />;
 
   const critical = status.data.checks.filter((check) => check.level === "critical").length;
   const warn = status.data.checks.filter((check) => check.level === "warn").length;

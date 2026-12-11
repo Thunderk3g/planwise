@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon, ClockIcon } from "lucide-react";
 import { useState } from "react";
 
+import { ChoiceSelect } from "@/components/commit-inputs";
 import { Field, FormActions } from "@/components/form";
 import { Detail } from "@/components/issue/detail";
 import { spanHours } from "@/components/issue/planning-panels";
@@ -14,7 +15,6 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { apiPatch, apiPost, errorText } from "@/lib/api";
 import { formatDateTime, todayIso } from "@/lib/format";
 import { notify } from "@/lib/notify";
@@ -47,6 +47,9 @@ export function TicketPanel({
 }) {
   const queryClient = useQueryClient();
   const clients = useClients(canWrite);
+  // Client and level are ChoiceSelects: one save for the option the person stops on. A plain
+  // select saved every option an arrow key passed, and each save writes history and moves
+  // the SLA targets.
   const update = useMutation({
     mutationFn: (changes: { client_id?: string | null; level?: SupportLevel }) =>
       apiPatch<Ticket>(`/issues/${encodeURIComponent(issueKey)}/ticket`, changes),
@@ -79,12 +82,12 @@ export function TicketPanel({
           <div className="col-span-2 grid grid-cols-[minmax(0,1fr)_5rem] gap-x-3">
             <Detail label="Client">
               {(props) => (
-                <NativeSelect
+                <ChoiceSelect
                   {...props}
                   size="sm"
                   value={ticket.client?.id ?? ""}
                   disabled={update.isPending || clients.isPending}
-                  onChange={(e) => update.mutate({ client_id: e.target.value || null })}
+                  onChoose={(id) => update.mutate({ client_id: id || null })}
                 >
                   <option value="">No client</option>
                   {clientOptions(clients.data, ticket.client).map((c) => (
@@ -92,7 +95,7 @@ export function TicketPanel({
                       {c.name}
                     </option>
                   ))}
-                </NativeSelect>
+                </ChoiceSelect>
               )}
             </Detail>
             <Detail label="Level">

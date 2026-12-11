@@ -3,6 +3,7 @@
 /** Small parts the project settings sections share: a bordered list, its skeleton, the role picker. */
 import type { ReactNode } from "react";
 
+import { useHeldChoice } from "@/components/commit-inputs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import type { Role } from "@/lib/types";
@@ -53,9 +54,11 @@ export function RoleSelect({
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
 }) {
+  // A role typed on the closed button (type-ahead) is reported once, where the person stops.
+  const held = useHeldChoice(value, (next) => onValueChange(next as Role));
   return (
-    <Select value={value} onValueChange={(next) => onValueChange(next as Role)} disabled={disabled}>
-      <SelectTrigger size={size} className={className} {...trigger}>
+    <Select {...held.select} disabled={disabled}>
+      <SelectTrigger size={size} className={className} {...trigger} {...held.trigger}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

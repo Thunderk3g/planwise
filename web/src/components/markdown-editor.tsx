@@ -9,12 +9,14 @@
  */
 import { useMutation } from "@tanstack/react-query";
 import { BoldIcon, ItalicIcon, LinkIcon, ListIcon, ListOrderedIcon, PaperclipIcon } from "lucide-react";
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Markdown } from "@/components/issue/bits";
+import { ACCEPT } from "@/components/issue/uploads";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { apiPost, errorText } from "@/lib/api";
+import { MENTION_BEFORE_CARET } from "@/lib/mentions";
 import { cn } from "@/lib/utils";
 
 export type MentionPerson = { id: string; display_name: string };
@@ -33,8 +35,6 @@ type Props = {
   describedBy?: string;
 };
 
-const MENTION_BEFORE_CARET = /(^|\s)@([\p{L}\p{N}._-]{0,30})$/u;
-
 export function MarkdownEditor({
   value,
   onChange,
@@ -51,6 +51,11 @@ export function MarkdownEditor({
   const generatedId = useId();
   const textareaId = id ?? generatedId;
   const ref = useRef<HTMLTextAreaElement>(null);
+  // The text as it is now, for work that finishes later than the render that started it.
+  const latest = useRef(value);
+  useEffect(() => {
+    latest.current = value;
+  }, [value]);
   const [tab, setTab] = useState<"write" | "preview">("write");
   const [mention, setMention] = useState<{ query: string; start: number } | null>(null);
   const [highlight, setHighlight] = useState(0);
@@ -64,8 +69,8 @@ export function MarkdownEditor({
     return people.filter((p) => p.display_name.toLowerCase().includes(query)).slice(0, 6);
   }, [mention, people]);
 
-  function replaceRange(start: number, end: number, insert: string, caretOffset = insert.length) {
-    const next = value.slice(0, start) + insert + value.slice(end);
+  function replaceRange(start: number, end: number, insert: string, caretOffset = insert.length, text = value) {
+    const next = text.slice(0, start) + insert + text.slice(end);
     onChange(next);
     requestAnimationFrame(() => {
       const el = ref.current;
@@ -118,10 +123,13 @@ export function MarkdownEditor({
     setUploading((n) => n + files.length);
     try {
       const snippets = await onUpload(files);
+      // The upload took a while and the person may have kept typing: build on the text as
+      // it is now, not on the text from when the file was chosen (that would wipe it out).
       const el = ref.current;
-      const at = el ? el.selectionStart : value.length;
+      const text = el ? el.value : latest.current;
+      const at = el ? el.selectionStart : text.length;
       const insert = snippets.map((s) => `${s}\n`).join("");
-      replaceRange(at, at, (at > 0 && value[at - 1] !== "\n" ? "\n" : "") + insert);
+      replaceRange(at, at, (at > 0 && text[at - 1] !== "\n" ? "\n" : "") + insert, undefined, text);
     } catch (error) {
       setUploadError(errorText(error));
     } finally {
@@ -184,7 +192,7 @@ export function MarkdownEditor({
                 type="file"
                 multiple
                 className="sr-only"
-                accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,.docx,.xlsx,.pptx,.odt,.ods"
+                accept={ACCEPT}
                 onChange={(e) => {
                   void upload(Array.from(e.target.files ?? []));
                   e.target.value = "";

@@ -4,8 +4,6 @@ hours into support and implementation work."""
 
 from __future__ import annotations
 
-import base64
-import json
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -24,8 +22,10 @@ from app.models.support import LEVELS
 from app.services import clients
 from app.services.common import counted_time, field_error, user_brief, users_by_id, utcnow
 from app.services.ticket_levels import ClientFilter
+from app.services.tickets import tickets_out, urgency_order
 
 MAX_TIME_REPORT_DAYS = 92
+CLIENT_TICKETS_PER_DESK = 50
 CATEGORY_ORDER = {"todo": 0, "in_progress": 1, "done": 2}
 
 
@@ -46,7 +46,6 @@ def check_range(start: date | None, end: date | None) -> None:
 
 MAX_SLA_ROWS = 1000  # targets in one SLA report answer
 SLA_ROWS = 500
-MAX_SLA_OFFSET = 1_000_000
 
 
 def _crossed(due: Any, met: Any, now: datetime) -> Any:
@@ -183,27 +182,85 @@ def overview(
     }
 
 
-def _encode_offset(offset: int) -> str:
-    raw = json.dumps(["sla", offset], separators=(",", ":")).encode()
-    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+def desks(db: Session, actor: Actor) -> list[dict[str, Any]]:
+    """The service desks the person can see, `[{key, name}]` by name: live projects with the
+    help portal on, and any project that has tickets (a desk whose portal was turned off, or
+    that was archived, still has them). The same desks as the overview's `by_desk`."""
+    with_tickets = (
+        select(Ticket.project_id)
+        .join(Issue, Issue.id == Ticket.issue_id)
+        .where(Issue.deleted_at.is_(None))
+    )
+    rows = db.scalars(
+        select(Project).where(
+            Project.id.in_(visible_project_ids(actor)),
+            or_(
+                and_(Project.service_desk_enabled.is_(True), Project.is_archived.is_(False)),
+                Project.id.in_(with_tickets),
+            ),
+        )
+    ).all()
+    return [
+        {"key": project.key, "name": project.name}
+        for project in sorted(rows, key=lambda p: (p.name.lower(), p.key))
+    ]
 
 
-def _decode_offset(cursor: str) -> int:
-    try:
-        padded = cursor + "=" * (-len(cursor) % 4)
-        value = json.loads(base64.urlsafe_b64decode(padded.encode()))
-        if (
-            not isinstance(value, list)
-            or len(value) != 2
-            or value[0] != "sla"
-            or not isinstance(value[1], int)
-            or isinstance(value[1], bool)
-            or not 0 <= value[1] <= MAX_SLA_OFFSET
-        ):
-            raise ValueError("bad cursor")
-        return value[1]
-    except (ValueError, TypeError) as exc:
-        raise field_error("cursor", "This list changed. Reload the page.") from exc
+def client_tickets(
+    db: Session, actor: Actor, client: ClientFilter, limit: int = CLIENT_TICKETS_PER_DESK
+) -> dict[str, Any]:
+    """One client's open tickets on every desk the person can see, in one answer: per desk
+    the first `limit` in the queue's order, and `more` when the desk has others. Desks
+    without an open ticket of the client are left out. The items have the queue's shape."""
+    from app.services.issues import issues_out
+
+    place = (
+        func.row_number()
+        .over(partition_by=Ticket.project_id, order_by=urgency_order())
+        .label("place")
+    )
+    ranked = (
+        select(Ticket.issue_id.label("issue_id"), place)
+        .join(Issue, Issue.id == Ticket.issue_id)
+        .join(Status, Status.id == Issue.status_id)
+        .where(
+            Ticket.project_id.in_(visible_project_ids(actor)),
+            Issue.deleted_at.is_(None),
+            Status.category != "done",
+            client.condition(Ticket.client_id),
+        )
+        .subquery()
+    )
+    rows = db.execute(
+        select(Ticket, Issue, Project)
+        .join(Issue, Issue.id == Ticket.issue_id)
+        .join(Project, Project.id == Ticket.project_id)
+        .join(ranked, ranked.c.issue_id == Ticket.issue_id)
+        .where(ranked.c.place <= limit + 1)
+        .order_by(func.lower(Project.name), Project.key, ranked.c.place)
+    ).all()
+    shown: list[tuple[Ticket, Issue]] = []
+    groups: dict[uuid.UUID, dict[str, Any]] = {}
+    for ticket, issue, project in rows:
+        group = groups.setdefault(
+            project.id,
+            {"project": {"key": project.key, "name": project.name}, "items": [], "more": False},
+        )
+        if len(group["items"]) < limit:
+            group["items"].append(issue.id)
+            shown.append((ticket, issue))
+        else:
+            group["more"] = True
+    issues = {
+        pair[1].id: out
+        for pair, out in zip(shown, issues_out(db, [issue for _, issue in shown]), strict=True)
+    }
+    tickets = tickets_out(db, shown)
+    for group in groups.values():
+        group["items"] = [
+            {"issue": issues[issue_id], "ticket": tickets[issue_id]} for issue_id in group["items"]
+        ]
+    return {"desks": list(groups.values())}
 
 
 def sla_report(
@@ -215,15 +272,14 @@ def sla_report(
     project_key: str | None,
     start: date | None,
     end: date | None,
-    cursor: str | None = None,
     limit: int = SLA_ROWS,
+    offset: int = 0,
 ) -> dict[str, Any]:
     """Every target that crossed its SLA, found, filtered, counted and sorted in the database.
 
-    One answer holds at most `limit` targets: `total` says how many there are and
-    `next_cursor` fetches the next ones. `summary` always counts all of them."""
+    One answer holds at most `limit` targets, starting at `offset` in the report's order.
+    `total` says how many there are; `total` and `summary` always count all of them."""
     now = utcnow()
-    offset = _decode_offset(cursor) if cursor else 0
 
     def in_range(due: Any) -> Any:
         """`from` and `to` are days in the app's time zone, compared with the due time."""
@@ -352,7 +408,6 @@ def sla_report(
         "items": items,
         "summary": {lvl: per_level.get(lvl, 0) for lvl in LEVELS},
         "total": total,
-        "next_cursor": _encode_offset(offset + limit) if offset + len(rows) < total else None,
     }
 
 
@@ -381,7 +436,10 @@ def time_report(
     end: date,
     user_id: uuid.UUID | None,
     client: ClientFilter | None,
+    include_rows: bool = True,
 ) -> dict[str, Any]:
+    """`include_rows=False` leaves out `rows`, the detail the totals are built from: the
+    support page shows the totals only."""
     check_range(start, end)
     if (end - start).days > MAX_TIME_REPORT_DAYS:
         raise field_error("to", f"Choose at most {MAX_TIME_REPORT_DAYS} days.")
@@ -441,25 +499,29 @@ def time_report(
             groups.setdefault(keys(log), []).append(log)
         return groups
 
-    rows = [
-        {
-            "date": day,
-            "user": user_out(user),
-            "client": clients.brief(client_of(client_id)),
-            "kind": kind,
-            "hours": _hours(_sum(group_logs)),
-        }
-        for (day, user, client_id, kind), group_logs in sorted(
-            group(lambda log: (log.date, log.user_id, log.client_id, log.kind), logs).items(),
-            key=lambda kv: (
-                kv[0][0],
-                user_name(kv[0][1]),
-                str(kv[0][1]),
-                client_sort(kv[0][2]),
-                kv[0][3],
-            ),
-        )
-    ]
+    rows = (
+        [
+            {
+                "date": day,
+                "user": user_out(user),
+                "client": clients.brief(client_of(client_id)),
+                "kind": kind,
+                "hours": _hours(_sum(group_logs)),
+            }
+            for (day, user, client_id, kind), group_logs in sorted(
+                group(lambda log: (log.date, log.user_id, log.client_id, log.kind), logs).items(),
+                key=lambda kv: (
+                    kv[0][0],
+                    user_name(kv[0][1]),
+                    str(kv[0][1]),
+                    client_sort(kv[0][2]),
+                    kv[0][3],
+                ),
+            )
+        ]
+        if include_rows
+        else None
+    )
     by_user_day = [
         {
             "date": day,
@@ -497,7 +559,7 @@ def time_report(
         )
     ]
     return {
-        "rows": rows,
+        **({"rows": rows} if rows is not None else {}),
         "by_user_day": by_user_day,
         "by_client": by_client,
         "totals": {

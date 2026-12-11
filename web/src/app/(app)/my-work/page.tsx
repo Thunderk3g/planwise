@@ -29,7 +29,7 @@ export default function MyWorkPage() {
           <ListSkeleton rows={4} />
           <ListSkeleton rows={3} className="max-lg:hidden" />
         </div>
-      ) : work.error ? (
+      ) : work.error && !work.data ? (
         <ErrorState error={work.error} onRetry={() => void work.refetch()} />
       ) : SECTIONS.every((s) => work.data[s.key].length === 0) ? (
         <EmptyState icon={<CircleCheckBigIcon />} title="Nothing needs you right now">

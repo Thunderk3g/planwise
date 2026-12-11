@@ -12,6 +12,7 @@ import { useProject } from "@/components/project/context";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
+import { CAPS, cutNote } from "@/lib/caps";
 import { formatDate } from "@/lib/format";
 import type { ProjectDocument } from "@/lib/types";
 
@@ -38,6 +39,7 @@ export default function DocumentsPage() {
       </EmptyState>
     );
   }
+  const cut = cutNote(documents.data.length, CAPS.documents, "files", "Older files are on their tasks.");
   const query = text.trim().toLowerCase();
   const shown = documents.data.filter((d) => !query || d.filename.toLowerCase().includes(query) || d.issue.title.toLowerCase().includes(query));
   return (
@@ -58,6 +60,7 @@ export default function DocumentsPage() {
           {query
             ? `${shown.length} of ${documents.data.length} file${documents.data.length === 1 ? "" : "s"}`
             : `${documents.data.length} file${documents.data.length === 1 ? "" : "s"} attached to tasks in this project.`}
+          {cut ? ` ${cut}` : ""}
         </p>
       </FilterBar>
       <DataTable

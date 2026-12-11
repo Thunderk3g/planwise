@@ -129,6 +129,8 @@ _ALL: tuple[Action, ...] = (
     # Support operations (docs/support-operations.md): staff only, never requesters.
     _user("clients.list"),
     _user("support.overview"),
+    _user("support.desks"),
+    _user("support.client_tickets"),
     _user("support.sla_report"),
     _user("support.time_report"),
     # Global admin

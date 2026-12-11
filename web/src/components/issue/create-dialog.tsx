@@ -78,6 +78,8 @@ export function CreateButton() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
+      // Not while another dialog is open, and not when something else already used the key.
+      if (event.defaultPrevented || document.querySelector("dialog[open], [aria-modal='true'], [role='dialog'], [role='alertdialog']")) return;
       // Not while typing, and not inside a menu, a list of options or a dialog, where a
       // letter jumps to the option that starts with it.
       const busy = /input|textarea|select/i.test(target.tagName) || target.isContentEditable || !!target.closest(BUSY_PLACES);

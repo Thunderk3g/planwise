@@ -12,13 +12,13 @@ import { useEffect, type ReactNode } from "react";
 
 import { TableCard } from "@/components/data-table";
 import { FilterBar } from "@/components/filter-bar";
+import { SavedDateInput } from "@/components/commit-inputs";
 import { Field } from "@/components/form";
 import { IssueLink } from "@/components/issue/bits";
 import { useUrlFilters } from "@/components/issue/filters";
 import { EmptyState, ErrorState, PageHeader, StatStrip, TableSkeleton } from "@/components/page";
 import { Progress, hours } from "@/components/project/planning";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { apiGet } from "@/lib/api";
@@ -133,24 +133,10 @@ export function ReportFrame({
       <FilterBar label="Choose what the report covers" className="items-end rounded-lg border bg-card px-3 py-3 print:hidden">
         {controls}
         <Field compact label="From" className="min-w-36 flex-1 sm:flex-none">
-          {(props) => (
-            <Input
-              {...props}
-              type="date"
-              value={values.start || data?.period.start_date || ""}
-              onChange={(event) => set({ start: event.target.value })}
-            />
-          )}
+          {(props) => <SavedDateInput {...props} value={values.start || data?.period.start_date || null} onSave={(day) => set({ start: day ?? "" })} />}
         </Field>
         <Field compact label="To" className="min-w-36 flex-1 sm:flex-none">
-          {(props) => (
-            <Input
-              {...props}
-              type="date"
-              value={values.end || data?.period.end_date || ""}
-              onChange={(event) => set({ end: event.target.value })}
-            />
-          )}
+          {(props) => <SavedDateInput {...props} value={values.end || data?.period.end_date || null} onSave={(day) => set({ end: day ?? "" })} />}
         </Field>
         <div role="group" aria-label="Quick periods" className="flex flex-wrap gap-1">
           {presets(todayIso()).map((preset) => (

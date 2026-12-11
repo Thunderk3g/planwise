@@ -166,6 +166,116 @@ def test_people_see_only_their_own_tickets(app: FastAPI, db: Session) -> None:
     assert desk.requester_api.get("/portal/tickets?state=bogus").status_code == 422
 
 
+def test_a_request_sent_twice_with_one_request_id_is_one_ticket(app: FastAPI, db: Session) -> None:
+    """A form sent again after a timeout must not raise a second ticket."""
+    desk = set_up(app, db)
+    form = {"request_type_id": desk.type_id, "title": "Laptop is dead", "request_id": "form-0001"}
+    first = desk.requester_api.post("/portal/desks/IT/tickets", json=form)
+    assert first.status_code == 201, first.text
+    again = desk.requester_api.post("/portal/desks/IT/tickets", json=form)
+    assert again.status_code == 200, again.text
+    assert again.json()["key"] == first.json()["key"] == "IT-1"
+    assert len(desk.requester_api.get("/portal/tickets").json()) == 1
+    # The desk was told about one ticket, not two.
+    told = db.scalars(select(Notification).where(Notification.kind == "ticket_created")).all()
+    assert len({n.user_id for n in told}) == len(told) > 0
+
+    # Another id, or none, is another ticket, even with the same words.
+    other = desk.requester_api.post(
+        "/portal/desks/IT/tickets", json={**form, "request_id": "form-0002"}
+    )
+    plain = desk.requester_api.post(
+        "/portal/desks/IT/tickets", json={k: v for k, v in form.items() if k != "request_id"}
+    )
+    assert [other.status_code, plain.status_code] == [201, 201]
+    assert [other.json()["key"], plain.json()["key"]] == ["IT-2", "IT-3"]
+
+    # The id belongs to the person who sent it: someone else's same id is their own ticket.
+    colleague = signed_in(app, make_user(db, "other@example.com", account_type="requester"))
+    theirs = colleague.post("/portal/desks/IT/tickets", json=form)
+    assert theirs.status_code == 201 and theirs.json()["key"] == "IT-4"
+
+    # A deleted ticket is not handed back: the form raises a new one.
+    issue = db.scalars(select(Issue).where(Issue.number == 1)).one()
+    issue.deleted_at = datetime.now(UTC)
+    db.commit()
+    renewed = desk.requester_api.post("/portal/desks/IT/tickets", json=form)
+    assert renewed.status_code == 201 and renewed.json()["key"] == "IT-5"
+
+    for bad in ("short", "has spaces in it", "x" * 65):
+        refused = desk.requester_api.post(
+            "/portal/desks/IT/tickets", json={**form, "request_id": bad}
+        )
+        assert refused.status_code == 422
+
+
+def test_my_tickets_come_in_pages_with_a_total(app: FastAPI, db: Session) -> None:
+    """The list says how many tickets there are, and every one can be reached page by page."""
+    desk = set_up(app, db)
+    for n in range(1, 6):
+        raise_ticket(desk, f"Ticket {n}")
+    api = desk.requester_api
+
+    everything = api.get("/portal/tickets")  # as before: no parameters, the whole list
+    assert everything.headers["x-total-count"] == "5"
+    keys = [t["key"] for t in everything.json()]
+    assert sorted(keys) == ["IT-1", "IT-2", "IT-3", "IT-4", "IT-5"]
+
+    first = api.get("/portal/tickets", params={"limit": 2})
+    rest = api.get("/portal/tickets", params={"limit": 2, "offset": 2})
+    last = api.get("/portal/tickets", params={"limit": 2, "offset": 4})
+    assert [first.headers["x-total-count"], last.headers["x-total-count"]] == ["5", "5"]
+    assert [t["key"] for t in [*first.json(), *rest.json(), *last.json()]] == keys
+    assert api.get("/portal/tickets", params={"offset": 5}).json() == []
+
+    # The total follows the state filter, and counts only the person's own tickets.
+    closed = api.get("/portal/tickets", params={"state": "closed", "limit": 1})
+    assert closed.json() == [] and closed.headers["x-total-count"] == "0"
+    other = signed_in(app, make_user(db, "other@example.com", account_type="requester"))
+    assert other.get("/portal/tickets?state=all").headers["x-total-count"] == "0"
+
+    for bad in (
+        {"limit": 0},
+        {"limit": 501},
+        {"offset": -1},
+        {"offset": 1000001},
+        {"offset": 2**63},
+    ):
+        assert api.get("/portal/tickets", params=bad).status_code == 422
+    assert api.get("/portal/tickets", params={"offset": 1000000}).json() == []
+
+
+def test_internal_work_does_not_move_a_ticket_in_the_requesters_list(
+    app: FastAPI, db: Session
+) -> None:
+    """The list is in the order of what the requester can see: the last public activity,
+    then the newest ticket. Page by page it is the same list."""
+    desk = set_up(app, db)
+    for n in range(1, 4):
+        raise_ticket(desk, f"Ticket {n}")
+    api = desk.requester_api
+
+    def paged() -> list[str]:
+        keys = [t["key"] for t in api.get("/portal/tickets").json()]
+        one_by_one = [
+            api.get("/portal/tickets", params={"limit": 1, "offset": n}).json()[0]["key"]
+            for n in range(3)
+        ]
+        assert one_by_one == keys
+        return keys
+
+    assert paged() == ["IT-3", "IT-2", "IT-1"]
+    note = desk.agent_api.post(
+        "/issues/IT-1/comments", json={"body_md": "Ask finance first", "is_internal": True}
+    )
+    assert note.status_code == 201, note.text
+    assert desk.agent_api.patch("/issues/IT-1", json={"priority": 1}).status_code == 200
+    assert paged() == ["IT-3", "IT-2", "IT-1"]
+    reply = desk.agent_api.post("/issues/IT-1/comments", json={"body_md": "On it."})
+    assert reply.status_code == 201, reply.text
+    assert paged() == ["IT-1", "IT-3", "IT-2"]
+
+
 def test_internal_notes_stay_out_of_the_portal(app: FastAPI, db: Session) -> None:
     desk = set_up(app, db)
     raise_ticket(desk)

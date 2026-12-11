@@ -14,6 +14,9 @@ from app.core.errors import AppError
 from app.models import AuditEvent, TimeLog, User
 
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
+# The furthest `offset` a paged list takes. No real list is this long, and a number too
+# large for the database's offset made the query fail (an internal error, not a 422).
+MAX_OFFSET = 1_000_000
 
 
 def utcnow() -> datetime:

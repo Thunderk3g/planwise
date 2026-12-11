@@ -2,7 +2,6 @@
 
 import { ArrowLeftIcon } from "lucide-react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Field, PasswordInput } from "@/components/form";
@@ -78,7 +77,6 @@ function RequestLink() {
 }
 
 function ChooseNewPassword({ token }: { token: string }) {
-  const router = useRouter();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -97,7 +95,9 @@ function ChooseNewPassword({ token }: { token: string }) {
     try {
       await apiPost("/auth/password-reset/complete", { token, password }, { retryAfterSignIn: false });
       window.history.replaceState(null, "", "/reset");
-      router.replace("/");
+      // A full page load, so the tab starts clean for this person (see the sign-in page).
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- on purpose: drops every cached answer
+      window.location.assign("/");
     } catch (err) {
       setErrors(fieldErrors(err));
       setError(errorText(err));

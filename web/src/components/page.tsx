@@ -153,6 +153,10 @@ export function StatStrip({ stats, className }: { stats: Stat[]; className?: str
  * What a list shows when it has nothing: say what would be here, and what to do next.
  * `action` is the button that fixes it ("New project"); leave it out for people who cannot.
  * `compact` is for an empty list inside a card or panel.
+ *
+ * The title is a heading. `headingLevel` puts it in the page's outline: `h2` (the default)
+ * straight under the page title, `h3` inside a Section or a card that has its own `h2`, `h4`
+ * one level further in, and `h1` only when the empty state is the whole page (not found).
  */
 export function EmptyState({
   title,
@@ -160,6 +164,7 @@ export function EmptyState({
   action,
   icon,
   compact = false,
+  headingLevel = "h2",
   className,
 }: {
   title: string;
@@ -168,13 +173,16 @@ export function EmptyState({
   /** A lucide icon element, for example <FolderIcon />. */
   icon?: ReactNode;
   compact?: boolean;
+  headingLevel?: "h1" | "h2" | "h3" | "h4";
   className?: string;
 }) {
   return (
     <Empty className={cn("border bg-card", compact ? "gap-3 p-4 md:p-6" : "", className)}>
       <EmptyHeader>
         {icon ? <EmptyMedia variant="icon">{icon}</EmptyMedia> : null}
-        <EmptyTitle className={cn(compact && "text-base")}>{title}</EmptyTitle>
+        <EmptyTitle as={headingLevel} className={cn(compact && "text-base")}>
+          {title}
+        </EmptyTitle>
         {children ? <EmptyDescription>{children}</EmptyDescription> : null}
       </EmptyHeader>
       {action ? <EmptyContent>{action}</EmptyContent> : null}

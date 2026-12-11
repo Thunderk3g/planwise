@@ -44,8 +44,11 @@ export function PortalTicketView({ issueKey }: { issueKey: string }) {
       </PageSkeleton>
     );
   }
-  if (ticket.error) {
-    if (ticket.error instanceof ApiError && ticket.error.status === 404) {
+  // A failed refresh must not take the ticket (and a reply being written) off the screen;
+  // a ticket that is no longer there is the one failure that does.
+  const gone = ticket.error instanceof ApiError && ticket.error.status === 404;
+  if (!ticket.data || gone) {
+    if (gone) {
       return (
         <Alert variant="destructive">
           We can&apos;t find the request {issueKey}. Only the person who raised a request can see it here.
@@ -136,10 +139,13 @@ function Conversation({ ticket, onReplied }: { ticket: PortalTicket; onReplied: 
   const draft = useDraft<string>(me.user.id, `portal:ticket:${ticket.key}:reply`, "");
   const uploader = useDeskUploader(ticket.desk.key);
   const send = useMutation({
-    mutationFn: () => apiPost<PortalComment>(`/portal/tickets/${encodeURIComponent(ticket.key)}/comments`, { body: draft.value }),
-    onSuccess: () => {
-      draft.clear();
-      draft.reset("");
+    mutationFn: (body: string) => apiPost<PortalComment>(`/portal/tickets/${encodeURIComponent(ticket.key)}/comments`, { body }),
+    onSuccess: (_comment, sent) => {
+      // Text typed while the reply was on its way is already the next reply: it stays.
+      if (draft.value === sent) {
+        draft.clear();
+        draft.reset("");
+      }
       onReplied();
       notify.success(ticket.resolved ? "Reply sent. Your request is open again." : "Reply sent.");
     },
@@ -176,7 +182,7 @@ function Conversation({ ticket, onReplied }: { ticket: PortalTicket; onReplied: 
         className="flex flex-col gap-3"
         onSubmit={(e) => {
           e.preventDefault();
-          send.mutate();
+          send.mutate(draft.value);
         }}
       >
         {ticket.resolved ? (

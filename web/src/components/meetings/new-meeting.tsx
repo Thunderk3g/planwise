@@ -65,6 +65,10 @@ export function NewMeetingDialog({
   const sound = useRef<Capture | null>(null);
   const meter = useRef<HTMLSpanElement>(null);
   const stopping = useRef(false);
+  // True once the dialog is closed (Cancel, Escape, navigation) or the recording discarded.
+  // Starting waits for the microphone and for the server; whatever comes back after the
+  // dialog has gone must be undone, never carried on with: nobody would see it running.
+  const gone = useRef(false);
 
   const busy = phase !== "form";
   const errors = fieldErrors(error);
@@ -117,15 +121,30 @@ export function NewMeetingDialog({
     return () => window.cancelAnimationFrame(frame);
   }, [phase]);
 
-  // Closing the dialog's page (navigation) must not leave the microphone on.
-  useEffect(
-    () => () => {
+  // Closing the dialog (Cancel, Escape, navigation) must not leave the microphone on.
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
       uploader.current?.cancel();
       if (recorder.current?.state === "recording") recorder.current.stop();
       sound.current?.stop();
-    },
-    [],
-  );
+    };
+  }, []);
+
+  /** The dialog went away while something was starting: release and delete what was started. */
+  function abandon() {
+    uploader.current?.cancel();
+    if (recorder.current?.state === "recording") recorder.current.stop();
+    sound.current?.stop();
+    sound.current = null;
+    const made = meeting.current;
+    meeting.current = null;
+    if (!made) return;
+    void apiDelete(`${base}/${made.id}`)
+      .catch(() => undefined) // It stays in the list as "Not finished", where it can be deleted.
+      .finally(() => void queryClient.invalidateQueries({ queryKey: ["project", projectKey, "meetings"] }));
+  }
 
   function fail(problem: unknown) {
     setError(problem);
@@ -148,6 +167,7 @@ export function NewMeetingDialog({
   }
 
   async function discard() {
+    gone.current = true;
     uploader.current?.cancel();
     if (recorder.current?.state === "recording") recorder.current.stop();
     sound.current?.stop();
@@ -169,6 +189,9 @@ export function NewMeetingDialog({
     setPhase("sending");
     try {
       await uploader.current.drain();
+      // Left the page while sending: what was stored stays as "Not finished"; don't send it
+      // for minutes or pull the person back here.
+      if (gone.current) return;
       await apiPost(`${base}/${made.id}/finish`);
       void queryClient.invalidateQueries({ queryKey: ["project", projectKey, "meetings"] });
       router.push(`/p/${projectKey}/meetings/${made.id}`);
@@ -197,18 +220,22 @@ export function NewMeetingDialog({
     setPhase("starting");
     const type = recorderType();
     if (!type) return fail(new Error("This browser can't record. Use a current version of Chrome, Edge or Firefox."));
+    let captured: Capture;
     try {
       // Ask for the microphone before anything is created, so a refusal leaves nothing behind.
-      sound.current = await capture(source);
+      captured = await capture(source);
+      sound.current = captured;
+      if (gone.current) return abandon();
       await createMeeting("recording");
+      if (gone.current) return abandon();
     } catch (problem) {
       sound.current?.stop();
       sound.current = null;
       return fail(problem);
     }
-    const media = new MediaRecorder(sound.current.stream, { mimeType: type, audioBitsPerSecond: 48_000 });
+    const media = new MediaRecorder(captured.stream, { mimeType: type, audioBitsPerSecond: 48_000 });
     media.addEventListener("dataavailable", (event) => uploader.current?.push(event.data));
-    sound.current.onEnded(() => void finish());
+    captured.onEnded(() => void finish());
     recorder.current = media;
     stopping.current = false;
     media.start(5000);
@@ -222,6 +249,7 @@ export function NewMeetingDialog({
     setPhase("starting");
     try {
       await createMeeting("upload");
+      if (gone.current) return abandon();
     } catch (problem) {
       return fail(problem);
     }
@@ -270,6 +298,7 @@ export function NewMeetingDialog({
             </p>
           </div>
         )}
+        {upload.held ? <Alert variant="warning">The server is busy and asked Planwise to wait a moment. Sending continues by itself; keep this tab open.</Alert> : null}
         {upload.retrying ? <Alert variant="warning">The connection dropped. Planwise keeps trying; nothing recorded is lost while this tab stays open.</Alert> : null}
         {failure ? <Alert variant="destructive">{failure}</Alert> : null}
         <FormActions

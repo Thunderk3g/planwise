@@ -20,8 +20,9 @@ import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { UserAvatar } from "@/components/user-avatar";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { directoryCut, useDirectory } from "@/lib/directory";
 import { notify } from "@/lib/notify";
-import type { DirectoryUser, Team } from "@/lib/types";
+import type { Team } from "@/lib/types";
 
 export default function TeamsPage() {
   const queryClient = useQueryClient();
@@ -122,7 +123,12 @@ export default function TeamsPage() {
 }
 
 function TeamDialog({ team, onClose, onDone }: { team?: Team; onClose: () => void; onDone: () => void }) {
-  const people = useQuery({ queryKey: ["users", ""], queryFn: () => apiGet<DirectoryUser[]>("/users") });
+  const people = useDirectory();
+  // Members who are not in the list (deactivated since they were added) keep a checkbox,
+  // so they can still be taken off the team.
+  const listed = new Set(people.data?.people.map((person) => person.id));
+  const unlisted = people.data ? (team?.members ?? []).filter((member) => !listed.has(member.id)) : [];
+  const cut = directoryCut(people.data);
   const [name, setName] = useState(team?.name ?? "");
   const [description, setDescription] = useState(team?.description ?? "");
   const [chosen, setChosen] = useState<Set<string>>(new Set(team?.members.map((m) => m.id)));
@@ -173,7 +179,7 @@ function TeamDialog({ team, onClose, onDone }: { team?: Team; onClose: () => voi
                 <Skeleton className="h-5 w-1/2" />
               </div>
             ) : null}
-            {(people.data ?? []).map((person) => (
+            {[...(people.data?.people ?? []), ...unlisted.map((member) => ({ ...member, email: "" }))].map((person) => (
               <label
                 key={person.id}
                 htmlFor={`${id}-${person.id}`}
@@ -198,6 +204,7 @@ function TeamDialog({ team, onClose, onDone }: { team?: Team; onClose: () => voi
               </label>
             ))}
           </div>
+          {cut ? <p className="text-sm text-muted-foreground">{cut}</p> : null}
           {errors.user_ids ? (
             <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
               {errors.user_ids}

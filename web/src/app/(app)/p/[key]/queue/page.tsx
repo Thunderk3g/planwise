@@ -1,6 +1,5 @@
 "use client";
 
-import { useInfiniteQuery } from "@tanstack/react-query";
 import { InboxIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
@@ -13,15 +12,15 @@ import { useProject } from "@/components/project/context";
 import { LevelBadge, SlaBadge, WaitingOnBadge } from "@/components/tickets/bits";
 import { useClients } from "@/components/tickets/client-data";
 import { useServiceDesk } from "@/components/tickets/desk-data";
+import { useQueue } from "@/components/tickets/queue-data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UserAvatar } from "@/components/user-avatar";
-import { apiGet } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { NO_CLIENT, QUEUE_VIEWS, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
-import type { Assignee, ClientRef, QueueItem, QueuePage, QueueView, SupportLevel } from "@/lib/types";
+import type { Assignee, ClientRef, QueueItem, QueueView, SupportLevel } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const EMPTY: Record<QueueView, { title: string; text: string }> = {
@@ -57,22 +56,9 @@ export default function QueuePage() {
     router.replace(search ? `${pathname}?${search}` : pathname, { scroll: false });
   };
 
-  const query = useInfiniteQuery({
-    queryKey: ["queue", project.key, view, requestType, clientId, level],
-    queryFn: ({ pageParam }) => {
-      const search = new URLSearchParams({ view });
-      if (requestType) search.set("request_type_id", requestType);
-      if (clientId) search.set("client_id", clientId);
-      if (level) search.set("level", level);
-      if (pageParam) search.set("cursor", pageParam);
-      return apiGet<QueuePage>(`/projects/${encodeURIComponent(project.key)}/queue?${search.toString()}`);
-    },
-    initialPageParam: "",
-    getNextPageParam: (last) => last.next_cursor ?? undefined,
-    refetchInterval: 60_000,
-  });
-  const counts = query.data?.pages[0]?.counts;
-  const items = query.data?.pages.flatMap((p) => p.items) ?? [];
+  const queue = useQueue(project.key, { view, requestType, clientId, level });
+  const counts = queue.counts;
+  const items = queue.items;
   const types = desk.data?.request_types ?? [];
   // A client in the link (for example from the support overview) that is not in the active list.
   const clientChoices: ClientRef[] = [...(clients.data ?? [])];
@@ -157,10 +143,14 @@ export default function QueuePage() {
           />
         </FilterBar>
         <TabsContent value={view} className="flex min-w-0 flex-col gap-4">
-          {query.isPending ? (
+          {queue.error && queue.loaded ? (
+            <Alert variant="warning">Can&apos;t refresh the queue right now. Planwise keeps trying; what you see may be out of date.</Alert>
+          ) : null}
+          {queue.isPending ? (
             <TableSkeleton rows={6} columns={5} />
-          ) : query.error ? (
-            <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+          ) : !queue.loaded ? (
+            // A failed refresh must not take a loaded queue away: only a queue that never loaded shows the error.
+            <ErrorState error={queue.error} onRetry={queue.retry} />
           ) : items.length === 0 ? (
             filtered ? (
               <EmptyState
@@ -183,9 +173,9 @@ export default function QueuePage() {
           ) : (
             <>
               <QueueTable items={items} />
-              {query.hasNextPage ? (
-                <Button variant="outline" className="self-center" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-                  {query.isFetchingNextPage ? "Loading more…" : "Load more"}
+              {queue.hasMore ? (
+                <Button variant="outline" className="self-center" disabled={queue.loadingMore} onClick={queue.loadMore}>
+                  {queue.loadingMore ? "Loading more…" : "Load more"}
                 </Button>
               ) : null}
             </>

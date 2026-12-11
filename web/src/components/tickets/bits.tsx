@@ -1,8 +1,12 @@
+"use client";
+
 import { StarIcon } from "lucide-react";
 
+import { useHeldChoice } from "@/components/commit-inputs";
 import type { FieldControlProps } from "@/components/form";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useMinuteClock } from "@/lib/clock";
 import { formatDateTime } from "@/lib/format";
 import {
   SATISFACTION_LABEL,
@@ -12,6 +16,7 @@ import {
   SUPPORT_LEVELS,
   WAITING_ON_AGENT_LABEL,
   WAITING_ON_PORTAL_LABEL,
+  slaStateAt,
   slaText,
   type SlaTargetName,
 } from "@/lib/tickets";
@@ -22,13 +27,16 @@ import { cn } from "@/lib/utils";
 export function SlaBadge({ name, target, compact = false }: { name: SlaTargetName; target: SlaTarget; compact?: boolean }) {
   const label = SLA_TARGET_LABEL[name];
   const due = target.due_at ? `due ${formatDateTime(target.due_at)}` : "no target";
-  const text = slaText(target);
+  // The shared clock: the badge counts down between two refreshes of the list it is in.
+  const now = useMinuteClock();
+  const text = slaText(target, now);
+  const state = slaStateAt(target, now);
   return (
-    <Badge variant={SLA_TONE[target.state]} title={`${label}: ${SLA_STATE_LABEL[target.state]}, ${due}`}>
+    <Badge variant={SLA_TONE[state]} title={`${label}: ${SLA_STATE_LABEL[state]}, ${due}`}>
       <span className="sr-only">{label}: </span>
       {compact ? null : <span aria-hidden>{label}: </span>}
       {text}
-      <span className="sr-only"> ({SLA_STATE_LABEL[target.state]}, {due})</span>
+      <span className="sr-only"> ({SLA_STATE_LABEL[state]}, {due})</span>
     </Badge>
   );
 }
@@ -67,9 +75,12 @@ export function LevelSelect({
   size?: "sm" | "default";
   "aria-label"?: string;
 }) {
+  // The level moves the SLA targets and is written to the history: letters typed on the closed
+  // button (L, L) pass other levels on the way, and only the one the person stops on is reported.
+  const held = useHeldChoice(value, (next) => onChange(next as SupportLevel));
   return (
-    <Select value={value} disabled={disabled} onValueChange={(next) => onChange(next as SupportLevel)}>
-      <SelectTrigger {...trigger} size={size} className="w-full">
+    <Select {...held.select} disabled={disabled}>
+      <SelectTrigger {...trigger} {...held.trigger} size={size} className="w-full">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

@@ -1,3 +1,4 @@
+import { todayIso } from "@/lib/format";
 import type { Category, IssueType } from "@/lib/types";
 
 export const PRIORITIES: { value: number; label: string; symbol: string }[] = [
@@ -48,7 +49,5 @@ export function projectKeyOf(issueKey: string): string {
 
 export function isOverdue(due: string | null, category: Category): boolean {
   if (!due || category === "done") return false;
-  const today = new Date();
-  const iso = new Date(today.getTime() - today.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
-  return due < iso;
+  return due < todayIso();
 }

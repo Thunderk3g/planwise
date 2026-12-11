@@ -101,9 +101,18 @@ It is sent once per person, ticket and target (dedupe key `sla:{issue_id}:{targe
 * `by_client` has one entry with `client: null` for tickets without a client, if there are any. It is sorted by open tickets, most first, then by name.
 * `by_status` is grouped by status name and category.
 
+`GET /support/desks` (action `support.desks`): any staff member. The service desks the person can see, `[{key, name}]` by name: live projects with the help portal on, and any project that has tickets. These are the desks of the overview's `by_desk`. The support pages use it for the desk picker and for links.
+
+`GET /support/client-tickets?client_id=&limit=` (action `support.client_tickets`): any staff member. One client's open tickets on every desk the person can see, in one answer.
+
+* `client_id` is required: a uuid, or `none` for tickets without a client.
+* `limit` is per desk, 1 to 100, default 50.
+* The response is `{desks: [{project: {key, name}, items: [{issue, ticket}], more}]}`. Desks come by name; a desk without an open ticket of the client is left out.
+* `items` have the shape and the order of the desk's queue (`GET /projects/{key}/queue?view=open&client_id=`). `more` is true when the desk has more than `limit`.
+
 ## 6. SLA report
 
-`GET /support/sla-report?level=&client_id=&project_key=&from=&to=`: any staff member, on the same desks as the overview.
+`GET /support/sla-report?level=&client_id=&project_key=&from=&to=&limit=&offset=`: any staff member, on the same desks as the overview.
 
 * It lists every ticket target that crossed its SLA:
   * `missed`: met after its due time;
@@ -112,15 +121,16 @@ It is sent once per person, ticket and target (dedupe key `sla:{issue_id}:{targe
   * `target` is `first_response` or `resolution`.
   * `overdue_hours` is `met_at - due_at` for a missed target, or `now - due_at` for a breached one, to one decimal place.
 * Items are sorted by level, then by how long they are overdue, most first (then by desk key, ticket number and target, so the order is fixed).
-* The response is `{items, summary: {L1: n, L2: n, L3: n}, total, next_cursor}`.
+* The response is `{items, summary: {L1: n, L2: n, L3: n}, total}`.
   * `summary` and `total` count every target that matches the filters, not only the ones in `items`.
-  * `items` holds at most `limit` targets (query parameter, 1 to 1000, default 500). When there are more, `next_cursor` is a string: send it back as `cursor` with the same filters for the next ones. It is `null` on the last page. A `cursor` that is not one of these is a 422 on `cursor`.
+  * `items` is one page: at most `limit` targets (1 to 1000, default 500), starting at `offset` in that order (0 to 1000000, default 0). An `offset` at or past `total` gives an empty `items`. A value outside these ranges is a 422 on that parameter.
+  * There is more to fetch while `offset` plus the number of items received is less than `total`.
 * `from` and `to` filter by `due_at` date, in the app's time zone.
-* The tickets are found, filtered, counted and sorted in the database; the overview is counted there too (one row per desk, client, level and status).
+* The tickets are found, filtered, counted, sorted and cut to the page in the database; the overview is counted there too (one row per desk, client, level and status).
 
 ## 7. Time report
 
-`GET /support/time-report?from=&to=&user_id=&client_id=` (action `support.time_report`)
+`GET /support/time-report?from=&to=&user_id=&client_id=&include_rows=` (action `support.time_report`)
 
 This is the support team's report. It used to be at `GET /reports/time`; that address now belongs
 to the Reports area's "time by person" report (`reports.time`, with `start_date`, `end_date`,
@@ -145,7 +155,7 @@ to the Reports area's "time by person" report (`reports.time`, with `start_date`
 }
 ```
 
-* `rows` has one entry per (date, user, client, kind) with the hours summed. It is sorted by date, then by user's display name.
+* `rows` has one entry per (date, user, client, kind) with the hours summed. It is sorted by date, then by user's display name. With `include_rows=false` the response has no `rows`; the rest is the same. The support page asks for it that way.
 * Hours are rounded to two decimal places.
 
 ## Web app
@@ -155,6 +165,8 @@ to the Reports area's "time by person" report (`reports.time`, with `start_date`
 * **Ticket panel on an issue:** client and level pickers, elapsed and logged hours, and a quick time-log form that uses the existing time-log route (hours, or a start and end time that the hours are worked out from).
 * **Queue:** client and level filters, with client and level shown on each row.
 * **Support** (`/support`, in the main navigation for staff), with three tabs:
-  * the overview by client, with a drill-down into that client's queue rows;
-  * the SLA report, filtered by level, client and desk;
+  * the overview by client, with a drill-down into that client's open tickets on every desk (`/support/client-tickets`);
+  * the SLA report, filtered by level, client and desk. It starts with targets due in the last 30 days and shows 100 rows at a time, up to 500 (`limit=100`, `200`, ... with no `offset`; `total` says how many there are);
   * the time report, by person and day, split into support and implementation, with a drill-down by client.
+
+  The filters of all three tabs are in the address (`/support?tab=sla&level=L1&from=2026-11-01`), so a filtered report can be sent as a link. The SLA report without `from` means the last 30 days and `from=all` means no start date; the time report without dates means the current week.

@@ -404,6 +404,32 @@ def test_parts_arrive_in_order(team: dict[str, Any], settings: Settings, outside
     assert admin.post(f"{base}/finish").status_code == 409
 
 
+def test_parts_do_not_use_up_the_write_limit(
+    team: dict[str, Any], outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A long recording is hundreds of parts: they have their own limit, and other changes
+    by the same person still go through while it uploads."""
+    admin: Api = team["admin"]
+    set_up(admin)
+    meeting_id = new_meeting(admin)["id"]
+    # Three ordinary writes so far (two keys saved, the meeting created); allow two more.
+    monkeypatch.setattr("app.core.ratelimit.WRITES_PER_MINUTE", 5)
+    monkeypatch.setattr("app.core.ratelimit.RECORDING_PARTS_PER_MINUTE", 4)
+    audio = tone(2)
+    for seq in range(4):
+        assert send(admin, meeting_id, seq, audio[seq * 1000 : (seq + 1) * 1000]).status_code == 200
+    # Four parts later the ordinary limit is untouched ...
+    assert admin.post("/auth/activity").status_code == 200
+    assert admin.post("/auth/activity").status_code == 200
+    assert admin.post("/auth/activity").status_code == 429
+    # ... and the parts have a ceiling of their own, with the time to wait.
+    held = send(admin, meeting_id, 4, audio[4000:5000])
+    assert held.status_code == 429 and error_code(held) == "rate_limited"
+    assert int(held.headers["retry-after"]) >= 1
+    # Only POST .../parts/{seq} is counted apart: finishing is an ordinary write.
+    assert admin.post(f"/projects/MKT/meetings/{meeting_id}/finish").status_code == 429
+
+
 def test_no_database_connection_is_held_while_a_part_arrives(
     app: FastAPI, team: dict[str, Any], outside: Outside, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -462,6 +488,16 @@ def test_a_recording_becomes_minutes_and_proposed_tasks(
     assert detail["decisions"] == ["Launch on 15 December."]
     assert detail["usage"]["speech_calls"] == 3 and detail["usage"]["ai_calls"] == 2
     assert detail["audio_available"] is True and detail["open_proposals"] == 2
+
+    # The light view for polling: what the list shows, none of the long text.
+    light = admin.get(f"/projects/MKT/meetings/{meeting_id}", params={"view": "status"}).json()
+    listed = admin.get("/projects/MKT/meetings").json()["meetings"][0]
+    assert light == listed and light["status"] == "ready" and light["open_proposals"] == 2
+    assert not {"transcript", "transcript_clean", "minutes_html", "proposals"} & set(light)
+    full = admin.get(f"/projects/MKT/meetings/{meeting_id}", params={"view": "full"}).json()
+    assert full == detail
+    bad_view = admin.get(f"/projects/MKT/meetings/{meeting_id}", params={"view": "all"})
+    assert bad_view.status_code == 422
 
     first, second = detail["proposals"]
     assert first["assignee"]["display_name"] == "Asha" and first["due_date"] == "2026-12-11"

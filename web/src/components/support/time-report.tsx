@@ -7,6 +7,7 @@ import { Fragment, useState } from "react";
 
 import { TableCard } from "@/components/data-table";
 import { FilterBar } from "@/components/filter-bar";
+import { useUrlFilters } from "@/components/issue/filters";
 import { EmptyState, ErrorState, Section, StatStrip, TableSkeleton } from "@/components/page";
 import { hours } from "@/components/project/planning";
 import { ClientFilter, DateFilter, FilterField, NumberCell } from "@/components/support/shared";
@@ -20,7 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { UserAvatar } from "@/components/user-avatar";
 import { apiGet } from "@/lib/api";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
-import { NO_CLIENT, clientName, daysBetween, weekOf } from "@/lib/tickets";
+import { NO_CLIENT, clientName, daysBetween, timeRange, weekOf } from "@/lib/tickets";
 import type { AdminUser, TimeReport } from "@/lib/types";
 
 const MAX_DAYS = 92;
@@ -34,10 +35,24 @@ export function TimeReportTab() {
   const me = useMe();
   const isAdmin = me.user.is_admin;
   const thisWeek = weekOf(todayIso());
-  const [from, setFrom] = useState(thisWeek.from);
-  const [to, setTo] = useState(thisWeek.to);
-  const [userId, setUserId] = useState("");
-  const [clientId, setClientId] = useState("");
+  // The filters are in the address: a link to a week, a person or a client opens just that,
+  // and a reload keeps it. No dates there means this week.
+  const url = useUrlFilters(["from", "to", "user_id", "client_id"]);
+  const range = timeRange(url.values.from, url.values.to, todayIso());
+  // A date field that was emptied: nothing to put in the address until a new date is chosen.
+  const [emptied, setEmptied] = useState({ from: false, to: false });
+  const from = emptied.from ? "" : range.from;
+  const to = emptied.to ? "" : range.to;
+  const setDates = (next: { from: string; to: string }) => {
+    setEmptied({ from: !next.from, to: !next.to });
+    url.set({ ...(next.from ? { from: next.from } : {}), ...(next.to ? { to: next.to } : {}) });
+  };
+  const setFrom = (day: string) => setDates({ from: day, to });
+  const setTo = (day: string) => setDates({ from, to: day });
+  const userId = url.values.user_id;
+  const setUserId = (id: string) => url.set({ user_id: id });
+  const clientId = url.values.client_id;
+  const setClientId = (id: string) => url.set({ client_id: id });
   const people = useQuery({
     queryKey: ["admin", "users"],
     queryFn: () => apiGet<{ users: AdminUser[] }>("/admin/users"),
@@ -54,6 +69,8 @@ export function TimeReportTab() {
   const search = new URLSearchParams({ from, to });
   if (isAdmin && userId) search.set("user_id", userId);
   if (clientId) search.set("client_id", clientId);
+  // The detail rows behind the totals are not shown here: don't download them.
+  search.set("include_rows", "false");
   const query = search.toString();
   const report = useQuery({
     queryKey: ["support", "time", query],
@@ -61,19 +78,16 @@ export function TimeReportTab() {
     enabled: !problem,
   });
   const shiftWeek = (weeks: number) => {
-    const week = weekOf(addDays(from || thisWeek.from, weeks * 7));
-    setFrom(week.from);
-    setTo(week.to);
+    setDates(weekOf(addDays(from || thisWeek.from, weeks * 7)));
   };
   const staff = (people.data?.users ?? []).filter((u) => u.account_type !== "requester");
 
   const thisWeekShown = from === thisWeek.from && to === thisWeek.to;
   const narrowed = !!(userId || clientId) || !thisWeekShown;
+  // One change to the address: this week (no dates there), everyone, every client.
   const clear = () => {
-    setFrom(thisWeek.from);
-    setTo(thisWeek.to);
-    setUserId("");
-    setClientId("");
+    setEmptied({ from: false, to: false });
+    url.set({ from: null, to: null, user_id: null, client_id: null });
   };
 
   return (
@@ -99,8 +113,8 @@ export function TimeReportTab() {
             size="sm"
             aria-pressed={thisWeekShown}
             onClick={() => {
-              setFrom(thisWeek.from);
-              setTo(thisWeek.to);
+              setEmptied({ from: false, to: false });
+              url.set({ from: null, to: null });
             }}
           >
             This week

@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, SparklesIcon, StarIcon, Trash2Icon, XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
+import { ChoiceSelect, SavedDateInput } from "@/components/commit-inputs";
 import { useConfirm } from "@/components/confirm-dialog";
 import { CheckboxField, Field, type FieldControlProps } from "@/components/form";
 import { IssueLink, StatusBadge, TypeIcon } from "@/components/issue/bits";
@@ -487,7 +488,7 @@ export function PlanningDetails({
     <>
       <Detail label="Start date">
         {canWrite
-          ? (props) => <Input {...props} type="date" value={issue.start_date ?? ""} onChange={(e) => patch({ start_date: e.target.value || null })} />
+          ? (props) => <SavedDateInput {...props} value={issue.start_date} onSave={(start) => patch({ start_date: start })} />
           : issue.start_date
             ? <span>{formatDueDate(issue.start_date)}</span>
             : none}
@@ -556,18 +557,18 @@ function CustomFieldInput({
   }
   if (field.kind === "select") {
     return (
-      <NativeSelect {...control} value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value)}>
+      <ChoiceSelect {...control} value={value === undefined ? "" : String(value)} onChoose={onChange}>
         <option value="">None</option>
         {field.options.map((option) => (
           <option key={option} value={option}>
             {option}
           </option>
         ))}
-      </NativeSelect>
+      </ChoiceSelect>
     );
   }
   if (field.kind === "date") {
-    return <Input {...control} type="date" value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value)} />;
+    return <SavedDateInput {...control} value={value === undefined || value === "" ? null : String(value)} onSave={(day) => onChange(day ?? "")} />;
   }
   return (
     <Input
@@ -597,16 +598,16 @@ function RepeatControl({
   if (!canWrite) return <span>{text}</span>;
   return (
     <div className="flex flex-col gap-1">
-      <NativeSelect
+      <ChoiceSelect
         {...control}
         value={value ? value.unit : ""}
-        onChange={(e) => onChange(e.target.value ? { unit: e.target.value as Recurrence["unit"], interval: value?.interval ?? 1, remaining: value?.remaining ?? null } : null)}
+        onChoose={(unit) => onChange(unit ? { unit: unit as Recurrence["unit"], interval: value?.interval ?? 1, remaining: value?.remaining ?? null } : null)}
       >
         <option value="">Does not repeat</option>
         <option value="day">Every day</option>
         <option value="week">Every week</option>
         <option value="month">Every month</option>
-      </NativeSelect>
+      </ChoiceSelect>
       {value ? <span className="text-xs text-muted-foreground">Finishing this task creates the next one, with its dates moved on.</span> : null}
     </div>
   );

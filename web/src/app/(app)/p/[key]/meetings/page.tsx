@@ -16,6 +16,7 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiGet } from "@/lib/api";
+import { CAPS, cutNote } from "@/lib/caps";
 import { formatDueDate } from "@/lib/format";
 import { clock } from "@/lib/meeting-upload";
 import type { MeetingList } from "@/lib/types";
@@ -46,6 +47,7 @@ export default function MeetingsPage() {
       Record meeting
     </Button>
   );
+  const cut = cutNote(list.meetings.length, CAPS.meetings, "meetings");
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -81,6 +83,7 @@ export default function MeetingsPage() {
         </Alert>
       ) : null}
 
+      {cut ? <Alert variant="warning">{cut}</Alert> : null}
       <DataTable
         caption="Meetings of this project, with their date, length, status and the number of proposed tasks still to review"
         columns={[

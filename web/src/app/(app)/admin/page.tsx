@@ -35,6 +35,7 @@ import { UserAvatar } from "@/components/user-avatar";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import { notify } from "@/lib/notify";
+import { clientChangeQuestion } from "@/lib/tickets";
 import type { AccountType, AdminUser, Invite, Project, Role } from "@/lib/types";
 
 type PeopleData = { users: AdminUser[]; invites: Invite[] };
@@ -359,6 +360,7 @@ function PeopleTable({ users, onInvite }: { users: AdminUser[]; onInvite: () => 
       actions.push({
         label: user.is_admin ? "Remove admin" : "Make admin",
         icon: user.is_admin ? <ShieldOffIcon aria-hidden /> : <ShieldCheckIcon aria-hidden />,
+        disabled: update.isPending,
         onSelect: async () => {
           const ok = await ask(
             user,
@@ -386,6 +388,7 @@ function PeopleTable({ users, onInvite }: { users: AdminUser[]; onInvite: () => 
       actions.push({
         label: user.ai_access ? "Remove Meetings and AI" : "Allow Meetings and AI",
         icon: <MicIcon aria-hidden />,
+        disabled: update.isPending,
         onSelect: async () => {
           if (
             !user.ai_access &&
@@ -410,6 +413,7 @@ function PeopleTable({ users, onInvite }: { users: AdminUser[]; onInvite: () => 
       label: user.is_active ? "Deactivate" : "Reactivate",
       icon: user.is_active ? <UserXIcon aria-hidden /> : <UserCheckIcon aria-hidden />,
       destructive: user.is_active,
+      disabled: update.isPending,
       onSelect: async () => {
         if (
           user.is_active &&
@@ -559,6 +563,7 @@ function ClientDialog({
   onSave: (clientId: string) => void;
 }) {
   const [clientId, setClientId] = useState(user.client?.id ?? "");
+  const changed = clientId !== (user.client?.id ?? "");
   return (
     <Modal open onClose={onClose} title={`Client for ${user.display_name}`} size="sm">
       <form
@@ -570,7 +575,12 @@ function ClientDialog({
       >
         <Field
           label="Client"
-          hint="The company this person belongs to, if they are a customer. Requests they raise from now on are filed under this client."
+          // Nothing is saved while a client is being picked; the hint then says what Save will do.
+          hint={
+            changed
+              ? clientChangeQuestion(user.display_name, user.client, options.find((c) => c.id === clientId) ?? null)
+              : "The company this person belongs to, if they are a customer. Requests they raise from now on are filed under this client."
+          }
         >
           {(props) => (
             <NativeSelect {...props} value={clientId} disabled={pending} onChange={(e) => setClientId(e.target.value)}>
@@ -588,7 +598,7 @@ function ClientDialog({
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={pending || clientId === (user.client?.id ?? "")}>
+          <Button type="submit" disabled={pending || !changed}>
             {pending ? "Saving…" : "Save"}
           </Button>
         </FormActions>

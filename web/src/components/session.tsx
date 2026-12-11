@@ -6,11 +6,14 @@
  * - a warning 2 minutes before the idle limit, with "Stay signed in";
  * - a warning 10 minutes before the 8-hour limit (cannot be extended);
  * - a sign-in dialog when the session ends, after which a failed write is sent again;
- * - a "Planwise was updated" banner when the server's build changes.
+ * - a "Planwise was updated" banner when the server's build changes;
+ * - when the browser's session turns out to belong to someone else (another tab signed in
+ *   with a different account), everything cached for the first person is dropped and the
+ *   app starts again for the new one.
  */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, Fragment, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Field, FormActions, PasswordInput } from "@/components/form";
 import { Modal } from "@/components/modal";
@@ -21,15 +24,18 @@ import {
   ApiError,
   apiGet,
   apiPost,
+  currentUserId,
   errorText,
+  onAccountChanged,
   onDeadlines,
   onSignInNeeded,
+  reportAccountChanged,
   setSession,
   signedInAgain,
   signInCancelled,
 } from "@/lib/api";
 import { clearDrafts } from "@/lib/drafts";
-import { formatTime } from "@/lib/format";
+import { formatTime, setOfficeTimeZone } from "@/lib/format";
 import type { Me } from "@/lib/types";
 
 const SessionContext = createContext<{ me: Me; signOut: () => Promise<void> } | null>(null);
@@ -46,6 +52,16 @@ export function useSignOut(): () => Promise<void> {
   return value.signOut;
 }
 
+/**
+ * Forget everything this tab holds about the signed-in person: the CSRF token and every
+ * cached answer. Every way out of an account (sign out, "Sign in as someone else") goes
+ * through here, so the next person never sees the previous person's screens.
+ */
+export function resetClientState(queryClient: QueryClient) {
+  setSession(null, null);
+  queryClient.clear();
+}
+
 const ACTIVITY_INTERVAL = 60_000;
 const IDLE_WARNING = 2 * 60_000;
 const ABSOLUTE_WARNING = 10 * 60_000;
@@ -56,10 +72,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const firstBuild = useRef<string | null>(null);
   const [updated, setUpdated] = useState(false);
+  const [switched, setSwitched] = useState<{ writeRefused: boolean } | null>(null);
 
   const meQuery = useQuery({
     queryKey: ["me"],
-    queryFn: () => apiGet<Me>("/auth/me"),
+    queryFn: async () => {
+      const fresh = await apiGet<Me>("/auth/me");
+      // Before anything is drawn: "today" on every screen is the office's day.
+      setOfficeTimeZone(fresh.time_zone);
+      const before = currentUserId();
+      if (before !== null && before !== fresh.user.id) {
+        // Another tab signed in as someone else. Nothing fetched for the first person may be
+        // shown to the new one: drop it all before this answer reaches the screen.
+        setSession(fresh.csrf_token, fresh.user.id);
+        queryClient.removeQueries({ predicate: (query) => query.queryKey[0] !== "me" });
+        reportAccountChanged({ previousUserId: before, userId: fresh.user.id, writeRefused: false });
+      }
+      return fresh;
+    },
     retry: false,
     refetchInterval: 5 * 60_000,
     refetchOnWindowFocus: true,
@@ -73,10 +103,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     else if (firstBuild.current !== me.build) setUpdated(true);
   }, [me]);
 
+  useEffect(
+    () =>
+      onAccountChanged((change) => {
+        setSwitched((previous) => ({ writeRefused: change.writeRefused || (previous?.writeRefused ?? false) }));
+        // A write was refused because the session is someone else's: load that account now.
+        if (change.writeRefused) void queryClient.invalidateQueries({ queryKey: ["me"] });
+      }),
+    [queryClient],
+  );
+
   const loadError = meQuery.error;
   useEffect(() => {
     if (loadError instanceof ApiError && loadError.status === 401 && !me) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      // With the query string, so filters in the address are still there after signing in.
+      router.replace(`/login?next=${encodeURIComponent(pathname + window.location.search)}`);
     }
   }, [loadError, me, pathname, router]);
 
@@ -87,8 +128,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Already signed out: carry on.
     }
     if (me) clearDrafts(me.user.id);
-    setSession(null, null);
-    queryClient.clear();
+    resetClientState(queryClient);
     router.replace("/login");
   }, [me, queryClient, router]);
 
@@ -124,8 +164,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           </Button>
         </div>
       ) : null}
-      {children}
-      <SessionWatch me={me} />
+      {switched ? (
+        <div role="alert" className="flex flex-wrap items-center justify-center gap-3 bg-primary px-4 py-2 text-sm text-primary-foreground">
+          {switched.writeRefused
+            ? `This browser is now signed in as ${me.user.display_name}, so the change you just made in this tab was not saved.`
+            : `This browser was signed in to another account, so this tab now shows Planwise for ${me.user.display_name}.`}
+          <Button size="sm" variant="secondary" onClick={() => setSwitched(null)}>
+            OK
+          </Button>
+        </div>
+      ) : null}
+      {/* Keyed by person: when the account changes, every screen starts again from nothing. */}
+      <Fragment key={me.user.id}>
+        {children}
+        <SessionWatch me={me} />
+      </Fragment>
     </SessionContext.Provider>
   );
 }
@@ -271,6 +324,7 @@ function SignInDialog({
   onDone: (me: Me) => void;
 }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -322,6 +376,8 @@ function SignInDialog({
               variant="ghost"
               onClick={() => {
                 signInCancelled();
+                // The next person must not be shown anything this person loaded.
+                resetClientState(queryClient);
                 router.replace("/login");
               }}
             >

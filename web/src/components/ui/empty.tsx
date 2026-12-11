@@ -58,12 +58,12 @@ function EmptyMedia({
   )
 }
 
-// Planwise: a real heading (h2 unless `as` says otherwise).
+// Planwise: a real heading (h2 unless `as` says otherwise; h1 only for a page that is nothing else).
 function EmptyTitle({
   className,
   as: Tag = "h2",
   ...props
-}: React.ComponentProps<"h2"> & { as?: "h2" | "h3" | "div" }) {
+}: React.ComponentProps<"h2"> & { as?: "h1" | "h2" | "h3" | "h4" | "div" }) {
   return (
     <Tag
       data-slot="empty-title"

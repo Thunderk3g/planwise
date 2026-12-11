@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.authz import Ctx, require
 from app.services import clients, support
+from app.services.common import MAX_OFFSET
 from app.services.ticket_levels import ClientFilter, update_ticket
 
 router = APIRouter(tags=["support"])
@@ -73,6 +74,25 @@ def overview(
     return support.overview(ctx.db, ctx.settings, ctx.actor, from_, to)
 
 
+@router.get("/support/desks")
+def desks(ctx: Ctx = require("support.desks")) -> list[Any]:
+    """Names for the support pages' desk pickers and links."""
+    return support.desks(ctx.db, ctx.actor)
+
+
+@router.get("/support/client-tickets")
+def client_tickets(
+    client_id: str = Query(min_length=1, max_length=100),
+    limit: int = Query(default=support.CLIENT_TICKETS_PER_DESK, ge=1, le=100),
+    ctx: Ctx = require("support.client_tickets"),
+) -> dict[str, Any]:
+    """One client's open tickets (or, with `none`, those without a client) on every desk the
+    person can see. `limit` is per desk."""
+    client = ClientFilter.parse(client_id)
+    assert client is not None
+    return support.client_tickets(ctx.db, ctx.actor, client, limit)
+
+
 @router.get("/support/sla-report")
 def sla_report(
     level: Level | None = None,
@@ -80,14 +100,16 @@ def sla_report(
     project_key: str | None = Query(default=None, max_length=10),
     from_: FromDate = None,
     to: date | None = None,
-    cursor: str | None = Query(default=None, max_length=200),
     limit: int = Query(default=support.SLA_ROWS, ge=1, le=support.MAX_SLA_ROWS),
+    offset: int = Query(default=0, ge=0, le=MAX_OFFSET),
     ctx: Ctx = require("support.sla_report"),
 ) -> dict[str, Any]:
+    """One page of the report: `limit` targets from `offset` on. `total` and `summary` count
+    every target that matches the filters."""
     client = ClientFilter.parse(client_id)
     support.check_range(from_, to)
     return support.sla_report(
-        ctx.db, ctx.settings, ctx.actor, level, client, project_key, from_, to, cursor, limit
+        ctx.db, ctx.settings, ctx.actor, level, client, project_key, from_, to, limit, offset
     )
 
 
@@ -98,7 +120,9 @@ def time_report(
     to: date,
     user_id: uuid.UUID | None = None,
     client_id: str | None = Query(default=None, max_length=100),
+    include_rows: bool = True,
     ctx: Ctx = require("support.time_report"),
 ) -> dict[str, Any]:
+    """`include_rows=false` leaves `rows` out of the answer; the totals are the same."""
     client = ClientFilter.parse(client_id)
-    return support.time_report(ctx.db, ctx.actor, from_, to, user_id, client)
+    return support.time_report(ctx.db, ctx.actor, from_, to, user_id, client, include_rows)

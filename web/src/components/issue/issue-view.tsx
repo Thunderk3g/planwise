@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon, ChevronUpIcon, PencilIcon, SparklesIcon, Trash2Icon } from "lucide-react";
 import { useId, useState } from "react";
 
+import { ChoiceSelect, SavedDateInput } from "@/components/commit-inputs";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Field, FormActions } from "@/components/form";
 import { Attachments } from "@/components/issue/attachments";
@@ -11,7 +12,6 @@ import { DueDate, IssueLink, LabelChip, Markdown, Person, PriorityLabel, RepeatI
 import { Comments } from "@/components/issue/comments";
 import { Detail } from "@/components/issue/detail";
 import {
-  DueDateInput,
   EpicSelect,
   LabelPicker,
   PersonSelect,
@@ -31,14 +31,13 @@ import { Alert, AlertActions } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { markProjectStale, progressChanged, refreshProgress } from "@/lib/progress";
 import { useDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, formatDueDate } from "@/lib/format";
 import { notify } from "@/lib/notify";
-import { refreshProgress } from "@/lib/progress";
 import type { IssueDetail, Project, Sprint } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -80,13 +79,18 @@ export function IssueView({ issueKey }: { issueKey: string }) {
     void queryClient.invalidateQueries({ queryKey: ["history", issueKey] });
     // Status, sprint, title, delete and restore all change what the board shows.
     void queryClient.invalidateQueries({ queryKey: ["board", next.project.key] });
-    // A new status changes the project's percentage complete wherever it is shown.
-    refreshProgress(queryClient, next.project.key);
+    // A new status (or list, epic, sprint, delete, restore) changes the project's percentage
+    // complete wherever it is shown. Any other field only makes those screens out of date.
+    if (progressChanged(issue, next)) refreshProgress(queryClient, next.project.key);
+    else markProjectStale(queryClient, next.project.key);
   };
 
   // Every control in the Details panel saves as soon as it changes. A toast confirms it; a
   // failure stays in the panel, next to the control, until the next change.
   const patch = useMutation({
+    // One change to an item at a time, in the order they were made: two saves in flight
+    // could answer out of order and leave the older state on screen.
+    scope: { id: `issue:${issueKey}` },
     mutationFn: (changes: Record<string, unknown>) => apiPatch<IssueDetail>(`/issues/${issueKey}`, changes),
     onMutate: () => setError(null),
     onSuccess: (data, changes) => {
@@ -177,7 +181,7 @@ export function IssueView({ issueKey }: { issueKey: string }) {
             </Detail>
             <Detail label="Due date">
               {canWrite
-                ? (props) => <DueDateInput {...props} value={issue.due_date} onChange={(due) => patch.mutate({ due_date: due })} />
+                ? (props) => <SavedDateInput {...props} value={issue.due_date} onSave={(due) => patch.mutate({ due_date: due })} />
                 : issue.due_date
                   ? <DueDate due={issue.due_date} category={issue.status.category} />
                   : none}
@@ -668,7 +672,7 @@ function SprintSelect({
   const sprints = useSprints(projectKey);
   const current = sprints.data?.find((s) => s.id === value);
   return (
-    <NativeSelect {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <ChoiceSelect {...rest} value={value ?? ""} onChoose={(id) => onChange(id || null)}>
       <option value="">Backlog (no sprint)</option>
       {current?.state === "completed" ? <option value={current.id}>{current.name} (completed)</option> : null}
       {(sprints.data ?? [])
@@ -679,7 +683,7 @@ function SprintSelect({
             {s.state === "active" ? " (active)" : ""}
           </option>
         ))}
-    </NativeSelect>
+    </ChoiceSelect>
   );
 }
 

@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
+import { CAPS, cutNote } from "@/lib/caps";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
 import type { Issue, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -161,6 +162,7 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
   const loading = (show.tasks && items.isPending) || ((show.events || show.reminders) && events.isPending);
   const error = items.error ?? events.error;
   const nothing = !show.tasks && !show.events && !show.reminders;
+  const cut = show.tasks ? cutNote(items.data?.length ?? 0, CAPS.calendar, "tasks", "Later days of the month may be missing some: choose one project or Only my tasks.") : null;
 
   const canAddHere = !!project && canAdd;
   const filtered = mine || hideDone || !!chosenProject || !show.tasks || !show.events || !show.reminders;
@@ -227,6 +229,11 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
         <SwitchField label="Only my tasks" checked={mine} disabled={!show.tasks} onCheckedChange={setMine} className="items-center" />
         <SwitchField label="Hide done" checked={hideDone} disabled={!show.tasks} onCheckedChange={setHideDone} className="items-center" />
       </FilterBar>
+      {cut ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {cut}
+        </p>
+      ) : null}
       {nothing ? (
         <EmptyState compact icon={<CalendarDaysIcon />} title="Nothing is switched on">
           Choose Tasks, Events or Reminders above to see them here.

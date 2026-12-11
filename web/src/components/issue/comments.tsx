@@ -2,7 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LockIcon, MessageSquareReplyIcon, SendIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { useConfirm } from "@/components/confirm-dialog";
 import { FormActions } from "@/components/form";
@@ -17,9 +17,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
-import { useDraft } from "@/lib/drafts";
+import { useDraft, useTextDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/format";
 import { notify } from "@/lib/notify";
+import { composerMode, restoredDraftNote } from "@/lib/tickets";
 import type { Comment, IssueDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -53,19 +54,26 @@ export function Comments({ issue, canWrite, people }: { issue: IssueDetail; canW
 
 function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: MentionPerson[]; onSaved: () => void }) {
   const me = useMe();
-  const draft = useDraft<string>(me.user.id, `issue:${issue.id}:comment`, "");
+  // Who the text is for (the requester, or the team only) is kept in the draft with the text.
+  // Kept apart, a note written for the team came back after a reload under "Reply to
+  // requester", one click away from being sent to the customer.
+  const draft = useTextDraft<{ internal: boolean | null }>(me.user.id, `issue:${issue.id}:comment`, { internal: null });
   const uploader = useUploader(issue.project.key);
   // On a help-desk ticket the agent chooses who sees the comment: the requester, or the team only.
   const isTicket = !!issue.ticket;
-  const [internal, setInternal] = useState(false);
+  const restoredText = draft.restored && draft.text.trim() !== "";
+  const mode = composerMode(isTicket, draft.extra.internal, restoredText);
+  const internal = mode.internal;
+  const restoredNote = isTicket && restoredText ? restoredDraftNote(mode, issue.ticket!.requester.display_name) : null;
   const save = useMutation({
-    mutationFn: () =>
-      apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: draft.value, is_internal: internal } : { body_md: draft.value }),
-    onSuccess: () => {
-      draft.clear();
-      draft.reset("");
+    mutationFn: (sent: { text: string; internal: boolean }) =>
+      apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: sent.text, is_internal: sent.internal } : { body_md: sent.text }),
+    onSuccess: (_comment, sent) => {
+      // The next one starts in the mode just used, as before; nothing is stored until it is typed.
+      // Text typed while this one was on its way is already the next one: it stays, with its mode.
+      if (draft.text === sent.text) draft.clear(isTicket ? { internal } : undefined);
       onSaved();
-      notify.success(!isTicket ? "Comment added." : internal ? "Internal note added." : "Reply sent.");
+      notify.success(!isTicket ? "Comment added." : sent.internal ? "Internal note added." : "Reply sent.");
     },
   });
   const label = !isTicket ? "Add a comment" : internal ? "Add an internal note" : `Reply to ${issue.ticket!.requester.display_name}`;
@@ -79,24 +87,27 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
       )}
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate();
+        save.mutate({ text: draft.text, internal });
       }}
     >
-      {isTicket ? <AudienceSwitch internal={internal} onChange={setInternal} requester={issue.ticket!.requester.display_name} /> : null}
+      {isTicket ? (
+        <AudienceSwitch internal={internal} onChange={(next) => draft.setExtra({ internal: next })} requester={issue.ticket!.requester.display_name} />
+      ) : null}
       <MarkdownEditor
         label={label}
-        value={draft.value}
-        onChange={draft.setValue}
+        value={draft.text}
+        onChange={(text) => (isTicket && !mode.unknown ? draft.setBoth(text, { internal }) : draft.setText(text))}
         people={people}
         onUpload={uploader}
         rows={4}
         placeholder={isTicket && !internal ? "Write a reply to the requester." : "Add a comment. Type @ to mention someone."}
       />
+      {restoredNote ? <Alert variant={internal ? "warning" : "info"}>{restoredNote}</Alert> : null}
       {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
       <FormActions className="sm:justify-start">
         <Button
           type="submit"
-          disabled={save.isPending || !draft.value.trim()}
+          disabled={save.isPending || !draft.text.trim()}
           className={cn(isTicket && internal && "bg-warning text-background hover:bg-warning/90")}
         >
           {!isTicket ? null : internal ? <LockIcon aria-hidden /> : <SendIcon aria-hidden />}

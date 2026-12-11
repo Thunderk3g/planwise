@@ -11,7 +11,7 @@ from datetime import date
 from typing import Any, Literal
 
 import anyio
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -73,9 +73,13 @@ def create_meeting(
 
 @router.get("/projects/{key}/meetings/{meeting_id}")
 def get_meeting(
-    key: str, meeting_id: uuid.UUID, ctx: Ctx = require("meeting.read")
+    key: str,
+    meeting_id: uuid.UUID,
+    view: Literal["full", "status"] = Query(default="full"),
+    ctx: Ctx = require("meeting.read"),
 ) -> dict[str, Any]:
-    return service.detail(ctx)
+    """`view=status` is for polling while a meeting is worked on: the list's fields only."""
+    return service.status(ctx) if view == "status" else service.detail(ctx)
 
 
 @router.post("/projects/{key}/meetings/{meeting_id}/parts/{seq}")

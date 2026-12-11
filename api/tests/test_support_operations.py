@@ -739,6 +739,112 @@ def test_the_overview_lists_desks_without_tickets(app: FastAPI, db: Session) -> 
     ]
 
 
+def second_desk(app: FastAPI, db: Session) -> tuple[Api, str]:
+    """A desk the agent is not a member of: its lead's session and its request type."""
+    hr_lead = make_user(db, "hr@example.com", "Hari HR")
+    make_project(db, "HR", {hr_lead: "admin"}, name="People help")
+    hr_api = signed_in(app, hr_lead)
+    ok(hr_api.patch("/projects/HR/service-desk", json={"enabled": True}))
+    hr_type = ok(hr_api.post("/projects/HR/request-types", json={"name": "Payslip"}), 201)
+    return hr_api, hr_type["id"]
+
+
+def test_the_desks_list_names_the_desks_a_person_can_see(app: FastAPI, db: Session) -> None:
+    desk = set_up(app, db)
+    hr_api, hr_type = second_desk(app, db)
+    # A plain project is not a desk; a desk whose portal was turned off after tickets were
+    # raised still is one; so is an archived desk with tickets.
+    make_project(db, "APP", {desk.agent: "member"}, name="App build")
+    make_project(db, "OLD", {desk.agent: "admin"}, name="alpha desk")
+    ok(desk.agent_api.patch("/projects/OLD/service-desk", json={"enabled": True}))
+    old_type = ok(desk.agent_api.post("/projects/OLD/request-types", json={"name": "Any"}), 201)
+    raise_ticket(desk.requester_api, old_type["id"], "Before it closed", "OLD")
+    ok(desk.agent_api.patch("/projects/OLD/service-desk", json={"enabled": False}))
+
+    assert ok(desk.agent_api.get("/support/desks")) == [
+        {"key": "OLD", "name": "alpha desk"},
+        {"key": "IT", "name": "IT help"},
+    ]
+    assert ok(hr_api.get("/support/desks")) == [{"key": "HR", "name": "People help"}]
+    assert [d["key"] for d in ok(desk.boss_api.get("/support/desks"))] == ["OLD", "IT", "HR"]
+    # The same desks as the overview lists.
+    overview = ok(desk.boss_api.get("/support/overview"))
+    assert [d["project"]["key"] for d in overview["by_desk"]] == ["OLD", "IT", "HR"]
+
+    outsider = signed_in(app, make_user(db, "outsider@example.com"))
+    assert ok(outsider.get("/support/desks")) == []
+    assert desk.requester_api.get("/support/desks").status_code == 403
+    raise_ticket(desk.requester_api, hr_type, "Payslip missing", "HR")
+    assert [d["key"] for d in ok(desk.agent_api.get("/support/desks"))] == ["OLD", "IT"]
+
+
+def test_a_clients_open_tickets_on_every_desk_come_in_one_answer(
+    app: FastAPI, db: Session, database: Database
+) -> None:
+    desk = set_up(app, db)
+    hr_api, hr_type = second_desk(app, db)
+    acme = make_client(db, "Acme")
+    beta = make_client(db, "Beta")
+    for n in range(1, 6):
+        raise_ticket(desk.requester_api, desk.type_id, f"IT {n}")
+    raise_ticket(desk.requester_api, hr_type, "Payslip missing", "HR")
+    for key in ("IT-1", "IT-2", "IT-3", "IT-5"):
+        ok(desk.agent_api.patch(f"/issues/{key}/ticket", json={"client_id": str(acme.id)}))
+    ok(desk.agent_api.patch("/issues/IT-4/ticket", json={"client_id": str(beta.id)}))
+    ok(hr_api.patch("/issues/HR-1/ticket", json={"client_id": str(acme.id)}))
+    # IT-3 is resolved and IT-5 deleted: neither is an open ticket. IT-2 is due before IT-1.
+    done = statuses(db, desk.project)["Done"]
+    ok(desk.agent_api.patch("/issues/IT-3", json={"status_id": str(done.id)}))
+    edit(database, "IT-5", lambda _, issue: setattr(issue, "deleted_at", datetime.now(UTC)))
+    edit(
+        database,
+        "IT-2",
+        lambda ticket, _: setattr(
+            ticket, "first_response_due_at", datetime.now(UTC) - timedelta(hours=1)
+        ),
+    )
+
+    def keys(api: Api, query: str) -> dict[str, list[str]]:
+        answer = ok(api.get(f"/support/client-tickets?{query}"))
+        return {
+            d["project"]["key"]: [i["issue"]["key"] for i in d["items"]] for d in answer["desks"]
+        }
+
+    # The agent sees their own desk only, in the queue's order; a global admin both desks.
+    assert keys(desk.agent_api, f"client_id={acme.id}") == {"IT": ["IT-2", "IT-1"]}
+    assert keys(desk.boss_api, f"client_id={acme.id}") == {"IT": ["IT-2", "IT-1"], "HR": ["HR-1"]}
+    assert keys(desk.agent_api, f"client_id={beta.id}") == {"IT": ["IT-4"]}
+    assert keys(desk.agent_api, "client_id=none") == {}
+    ok(desk.agent_api.patch("/issues/IT-4/ticket", json={"client_id": None}))
+    assert keys(desk.agent_api, "client_id=none") == {"IT": ["IT-4"]}
+    assert keys(desk.agent_api, f"client_id={uuid.uuid4()}") == {}
+
+    # The items are the queue's items, and the desks come by name.
+    answer = ok(desk.boss_api.get(f"/support/client-tickets?client_id={acme.id}"))
+    assert [d["project"] for d in answer["desks"]] == [
+        {"key": "IT", "name": "IT help"},
+        {"key": "HR", "name": "People help"},
+    ]
+    assert [d["more"] for d in answer["desks"]] == [False, False]
+    queue = ok(desk.agent_api.get(f"/projects/IT/queue?view=open&client_id={acme.id}"))
+    assert answer["desks"][0]["items"] == queue["items"]
+
+    # `limit` is per desk; `more` says the desk has others.
+    cut = ok(desk.boss_api.get(f"/support/client-tickets?client_id={acme.id}&limit=1"))
+    assert [(d["project"]["key"], len(d["items"]), d["more"]) for d in cut["desks"]] == [
+        ("IT", 1, True),
+        ("HR", 1, False),
+    ]
+    assert cut["desks"][0]["items"][0]["issue"]["key"] == "IT-2"
+
+    assert first_field(desk.agent_api.get("/support/client-tickets")) == "client_id"
+    assert first_field(desk.agent_api.get("/support/client-tickets?client_id=x")) == "client_id"
+    for bad in ("limit=0", "limit=101"):
+        response = desk.agent_api.get(f"/support/client-tickets?client_id=none&{bad}")
+        assert response.status_code == 422
+    assert desk.requester_api.get("/support/client-tickets?client_id=none").status_code == 403
+
+
 def test_the_overview_filters_by_local_creation_date(
     app: FastAPI, db: Session, database: Database
 ) -> None:
@@ -829,6 +935,17 @@ def test_the_sla_report_lists_targets_that_crossed_their_sla(
     assert items[2]["overdue_hours"] == 5.0
     assert items[2]["client"] is None
     assert report["summary"] == {"L1": 2, "L2": 1, "L3": 0}
+    assert report["total"] == 3
+
+    # One page at a time: the total and the summary still count every item.
+    page = ok(desk.agent_api.get("/support/sla-report?limit=2"))
+    assert [i["issue"]["key"] for i in page["items"]] == ["IT-1", "IT-1"]
+    assert page["total"] == 3 and page["summary"] == report["summary"]
+    rest = ok(desk.agent_api.get("/support/sla-report?limit=2&offset=2"))
+    assert [i["issue"]["key"] for i in rest["items"]] == ["IT-2"] and rest["total"] == 3
+    assert ok(desk.agent_api.get("/support/sla-report?offset=3"))["items"] == []
+    for bad in ("limit=0", "limit=1001", "offset=-1", "offset=1000001"):
+        assert desk.agent_api.get(f"/support/sla-report?{bad}").status_code == 422
 
     def count(query: str) -> int:
         return len(ok(desk.agent_api.get(f"/support/sla-report{query}"))["items"])
@@ -852,12 +969,7 @@ def test_the_sla_report_lists_targets_that_crossed_their_sla(
     # Only desks the person can see.
     outsider = signed_in(app, make_user(db, "outsider@example.com"))
     hidden = ok(outsider.get("/support/sla-report"))
-    assert hidden == {
-        "items": [],
-        "summary": {"L1": 0, "L2": 0, "L3": 0},
-        "total": 0,
-        "next_cursor": None,
-    }
+    assert hidden == {"items": [], "summary": {"L1": 0, "L2": 0, "L3": 0}, "total": 0}
     assert len(ok(desk.boss_api.get("/support/sla-report"))["items"]) == 3
     assert desk.requester_api.get("/support/sla-report").status_code == 403
 
@@ -936,6 +1048,11 @@ def test_the_time_report_splits_support_and_implementation_by_client(
         "implementation_hours": 3.5,
         "total_hours": 7.08,
     }
+
+    # Without the detail rows the rest is the same.
+    short = ok(desk.boss_api.get(f"/support/time-report?{span}&include_rows=false"))
+    assert "rows" not in short
+    assert short == {name: value for name, value in report.items() if name != "rows"}
 
     # Filters: a person (admins only), a client, or no client.
     def total(api: Api, query: str) -> float:
@@ -1063,7 +1180,7 @@ def test_the_sla_report_comes_in_pages(app: FastAPI, db: Session, database: Data
         return f"{item['issue']['key']}:{item['target']}"
 
     whole = ok(desk.agent_api.get("/support/sla-report"))
-    assert whole["total"] == 10 and whole["next_cursor"] is None
+    assert whole["total"] == 10 and set(whole) == {"items", "summary", "total"}
     assert whole["summary"] == {"L1": 8, "L2": 0, "L3": 2}
     everything = [label(i) for i in whole["items"]]
     # By level, then the most overdue first.
@@ -1071,25 +1188,156 @@ def test_the_sla_report_comes_in_pages(app: FastAPI, db: Session, database: Data
     assert everything[-2:] == ["IT-5:first_response", "IT-5:resolution"]
 
     pages: list[str] = []
-    query = "?limit=4"
-    for expected in (4, 4, 2):
-        page = ok(desk.agent_api.get(f"/support/sla-report{query}"))
+    for offset, expected in ((0, 4), (4, 4), (8, 2), (12, 0)):
+        page = ok(desk.agent_api.get(f"/support/sla-report?limit=4&offset={offset}"))
         assert len(page["items"]) == expected
         # The counts are of every target, not of the page.
         assert page["total"] == 10 and page["summary"] == whole["summary"]
         pages += [label(i) for i in page["items"]]
-        query = f"?limit=4&cursor={page['next_cursor']}"
-    assert page["next_cursor"] is None
     assert pages == everything
+    # `offset` alone: the rest of the list, up to the default limit.
+    assert [label(i) for i in ok(desk.agent_api.get("/support/sla-report?offset=7"))["items"]] == (
+        everything[7:]
+    )
     exact = ok(desk.agent_api.get("/support/sla-report?limit=10"))
-    assert len(exact["items"]) == 10 and exact["next_cursor"] is None
-    filtered = ok(desk.agent_api.get("/support/sla-report?level=L3&limit=1"))
+    assert len(exact["items"]) == 10 and exact["total"] == 10
+    # The filters come first, then the page: the total is of the filtered list.
+    filtered = ok(desk.agent_api.get("/support/sla-report?level=L3&limit=1&offset=1"))
+    assert [label(i) for i in filtered["items"]] == ["IT-5:resolution"]
     assert filtered["total"] == 2 and filtered["summary"] == {"L1": 0, "L2": 0, "L3": 2}
-    assert filtered["next_cursor"] is not None
 
-    for bad in ("?cursor=nonsense", "?cursor=WyJxdWV1ZSIsNF0", "?limit=0", "?limit=1001"):
+    for bad in ("?limit=0", "?limit=1001", "?limit=x", "?offset=-1", "?offset=1000001"):
         response = desk.agent_api.get(f"/support/sla-report{bad}")
         assert first_field(response) == bad[1:].split("=")[0]
+    # The cursor of the first draft of this report is not a parameter: it changes nothing.
+    ignored = ok(desk.agent_api.get("/support/sla-report?limit=4&cursor=WyJzbGEiLDRd"))
+    assert [label(i) for i in ignored["items"]] == everything[:4]
+
+
+def test_an_sla_report_page_is_cut_in_the_database(
+    app: FastAPI, db: Session, database: Database
+) -> None:
+    """`limit`, `offset` and `total` are worked out by the database: a page reads its own
+    rows only, and the statements are the same however many targets there are."""
+    from sqlalchemy import event
+
+    desk = set_up(app, db)
+    now = datetime.now(UTC)
+
+    def raise_late(first: int, last: int) -> None:
+        for n in range(first, last + 1):
+            raise_ticket(desk.requester_api, desk.type_id, f"Ticket {n}")
+            edit(
+                database,
+                f"IT-{n}",
+                lambda ticket, _, n=n: setattr(
+                    ticket, "resolution_due_at", now - timedelta(hours=n)
+                ),
+            )
+
+    def read(query: str) -> tuple[Any, list[str], list[Any]]:
+        statements: list[str] = []
+        parameters: list[Any] = []
+
+        def note(_c: Any, _cur: Any, statement: str, params: Any, *_: Any) -> None:
+            if "tickets" in statement:
+                statements.append(statement)
+                parameters.append(params)
+
+        engine = app.state.db.engine
+        event.listen(engine, "before_cursor_execute", note)
+        try:
+            report = ok(desk.agent_api.get(f"/support/sla-report{query}"))
+        finally:
+            event.remove(engine, "before_cursor_execute", note)
+        return report, statements, parameters
+
+    raise_late(1, 3)
+    few, with_three, _ = read("?limit=2&offset=1")
+    assert [i["issue"]["key"] for i in few["items"]] == ["IT-2", "IT-1"] and few["total"] == 3
+    raise_late(4, 9)
+    page, with_nine, parameters = read("?limit=2&offset=1")
+    # Most overdue first: IT-9, then IT-8 and IT-7 on this page.
+    assert [i["issue"]["key"] for i in page["items"]] == ["IT-8", "IT-7"]
+    assert page["total"] == 9 and page["summary"] == {"L1": 9, "L2": 0, "L3": 0}
+    assert with_nine == with_three
+    # One statement counts the targets by level, one reads the page: nothing reads them all.
+    counted, listed = with_nine
+    assert "count(*)" in counted and "GROUP BY" in counted
+    assert "LIMIT" not in counted and "OFFSET" not in counted
+    assert "ORDER BY" in listed and "LIMIT" in listed and "OFFSET" in listed
+    assert not any("description_md" in s or "search_" in s for s in with_nine)
+    # The page's size and start go to the database as they were asked for.
+    assert {2, 1} <= set(parameters[1].values())
+    # Past the end nothing is read: the count alone answers.
+    past, statements, _ = read("?limit=2&offset=9")
+    assert past["items"] == [] and past["total"] == 9
+    assert len(statements) == 1 and "count(*)" in statements[0]
+
+
+def test_the_sla_report_names_the_desk_and_the_status_on_every_page(
+    app: FastAPI, db: Session, database: Database
+) -> None:
+    """Desk and status both have a name: each goes to its own place, whatever the page."""
+    desk = set_up(app, db)
+    hr_api, hr_type = second_desk(app, db)
+    now = datetime.now(UTC)
+    for n in range(1, 4):
+        raise_ticket(desk.requester_api, desk.type_id, f"Ticket {n}")
+    raise_ticket(desk.requester_api, hr_type, "Payslip missing", "HR")
+    status = statuses(db, desk.project)
+    ok(desk.agent_api.patch("/issues/IT-2", json={"status_id": str(status["In Progress"].id)}))
+    ok(desk.agent_api.patch("/issues/IT-3", json={"status_id": str(status["Done"].id)}))
+    # Overdue by 4, 3, 2 and 1 hours: IT-1, IT-2, IT-3 (resolved late), HR-1.
+    for key, hours in (("IT-1", 4), ("IT-2", 3), ("HR-1", 1)):
+        edit(
+            database,
+            key,
+            lambda ticket, _, hours=hours: setattr(
+                ticket, "resolution_due_at", now - timedelta(hours=hours)
+            ),
+        )
+
+    def resolved_late(ticket: Ticket, issue: Issue) -> None:
+        assert issue.resolved_at is not None
+        ticket.resolution_due_at = issue.resolved_at - timedelta(hours=2)
+
+    edit(database, "IT-3", resolved_late)
+
+    def rows(query: str) -> list[tuple[str, str, str, str, str]]:
+        report = ok(desk.boss_api.get(f"/support/sla-report{query}"))
+        assert report["total"] == 4 and report["summary"] == {"L1": 4, "L2": 0, "L3": 0}
+        return [
+            (
+                item["issue"]["key"],
+                item["issue"]["status"]["name"],
+                item["issue"]["status"]["category"],
+                item["project"]["name"],
+                item["state"],
+            )
+            for item in report["items"]
+        ]
+
+    expected = [
+        ("IT-1", "To Do", "todo", "IT help", "breached"),
+        ("IT-2", "In Progress", "in_progress", "IT help", "breached"),
+        ("IT-3", "Done", "done", "IT help", "missed"),
+        ("HR-1", "To Do", "todo", "People help", "breached"),
+    ]
+    assert rows("") == expected
+    assert rows("?limit=2") == expected[:2]
+    assert rows("?limit=2&offset=2") == expected[2:]
+    assert rows("?limit=1&offset=3") == expected[3:]
+    # The desk filter and the page together; the other desk's lead sees only that desk.
+    only_hr = ok(hr_api.get("/support/sla-report?limit=1"))
+    assert only_hr["total"] == 1 and only_hr["items"][0]["project"] == {
+        "key": "HR",
+        "name": "People help",
+    }
+    one_desk = ok(desk.boss_api.get("/support/sla-report?project_key=IT&limit=1&offset=2"))
+    assert one_desk["total"] == 3
+    assert one_desk["items"][0]["issue"]["key"] == "IT-3"
+    assert one_desk["items"][0]["project"] == {"key": "IT", "name": "IT help"}
 
 
 def test_the_sla_report_filters_by_the_local_due_date(

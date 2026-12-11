@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 
 import { Field, PasswordInput } from "@/components/form";
@@ -16,7 +16,6 @@ import { AuthCard } from "../auth-card";
 
 export default function LoginPage() {
   const params = useSearchParams();
-  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +27,9 @@ export default function LoginPage() {
     setError(null);
     try {
       await apiPost("/auth/login", { email, password }, { retryAfterSignIn: false });
-      router.replace(safeNext(params.get("next")));
+      // A full page load, not a client-side move: the tab starts clean, so nothing cached for
+      // whoever used it before (their name, menus, figures) can be shown to this person.
+      window.location.assign(safeNext(params.get("next")));
     } catch (err) {
       setError(errorText(err));
       setBusy(false);

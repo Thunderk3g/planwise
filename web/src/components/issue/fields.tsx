@@ -13,12 +13,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDownIcon } from "lucide-react";
 import { useId, useState } from "react";
 
+import { ChoiceSelect, useHeldChoice } from "@/components/commit-inputs";
 import { LabelChip, PriorityIcon, StatusDot, TypeIcon } from "@/components/issue/bits";
 import { outlineKey } from "@/components/project/planning";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiGet, apiPost, errorText } from "@/lib/api";
@@ -35,9 +35,10 @@ export function StatusSelect({
   disabled,
   ...trigger
 }: Common & { statuses: Status[]; value: string; onChange: (id: string) => void }) {
+  const held = useHeldChoice(value, onChange);
   return (
-    <Select value={value} onValueChange={onChange} disabled={disabled}>
-      <SelectTrigger {...trigger}>
+    <Select {...held.select} disabled={disabled}>
+      <SelectTrigger {...trigger} {...held.trigger}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -69,21 +70,22 @@ export function PersonSelect({
     options.push({ id: current.id, display_name: `${current.display_name} (no longer a member)` });
   }
   return (
-    <NativeSelect {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <ChoiceSelect {...rest} value={value ?? ""} onChoose={(id) => onChange(id || null)}>
       <option value="">Unassigned</option>
       {options.map((p) => (
         <option key={p.id} value={p.id}>
           {p.display_name}
         </option>
       ))}
-    </NativeSelect>
+    </ChoiceSelect>
   );
 }
 
 export function PrioritySelect({ value, onChange, disabled, ...trigger }: Common & { value: number; onChange: (v: number) => void }) {
+  const held = useHeldChoice(String(value), (next) => onChange(Number(next)));
   return (
-    <Select value={String(value)} onValueChange={(next) => onChange(Number(next))} disabled={disabled}>
-      <SelectTrigger {...trigger}>
+    <Select {...held.select} disabled={disabled}>
+      <SelectTrigger {...trigger} {...held.trigger}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -99,9 +101,10 @@ export function PrioritySelect({ value, onChange, disabled, ...trigger }: Common
 }
 
 export function TypeSelect({ value, onChange, disabled, ...trigger }: Common & { value: IssueType; onChange: (v: IssueType) => void }) {
+  const held = useHeldChoice(value, (next) => onChange(next as IssueType));
   return (
-    <Select value={value} onValueChange={(next) => onChange(next as IssueType)} disabled={disabled}>
-      <SelectTrigger {...trigger}>
+    <Select {...held.select} disabled={disabled}>
+      <SelectTrigger {...trigger} {...held.trigger}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -116,6 +119,7 @@ export function TypeSelect({ value, onChange, disabled, ...trigger }: Common & {
   );
 }
 
+/** A due date inside a form that has its own save button. A date that saves by itself is a SavedDateInput. */
 export function DueDateInput({ value, onChange, ...rest }: Common & { value: string | null; onChange: (v: string | null) => void }) {
   return <Input {...rest} type="date" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} />;
 }
@@ -220,12 +224,12 @@ export function TaskListSelect({
     );
   }
   return (
-    <NativeSelect
+    <ChoiceSelect
       {...rest}
       value={value ?? ""}
-      onChange={(e) => {
-        if (e.target.value === NEW) setAdding(true);
-        else onChange(e.target.value || null);
+      onChoose={(id) => {
+        if (id === NEW) setAdding(true);
+        else onChange(id || null);
       }}
     >
       <option value="">No task list</option>
@@ -239,7 +243,7 @@ export function TaskListSelect({
         );
       })}
       {canCreate ? <option value={NEW}>+ New task list…</option> : null}
-    </NativeSelect>
+    </ChoiceSelect>
   );
 }
 
@@ -282,12 +286,12 @@ export function EpicSelect({
     );
   }
   return (
-    <NativeSelect
+    <ChoiceSelect
       {...rest}
       value={value ?? ""}
-      onChange={(e) => {
-        if (e.target.value === NEW) setAdding(true);
-        else onChange(e.target.value || null);
+      onChoose={(id) => {
+        if (id === NEW) setAdding(true);
+        else onChange(id || null);
       }}
     >
       <option value="">No epic</option>
@@ -299,7 +303,7 @@ export function EpicSelect({
           </option>
         ))}
       {canCreate ? <option value={NEW}>+ Create epic…</option> : null}
-    </NativeSelect>
+    </ChoiceSelect>
   );
 }
 

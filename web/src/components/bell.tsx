@@ -1,6 +1,6 @@
 "use client";
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellIcon, BellOffIcon, CheckCheckIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet, apiPost } from "@/lib/api";
 import { formatDateTime, relativeTime } from "@/lib/format";
 import { notify } from "@/lib/notify";
+import { pollEvery } from "@/lib/polling";
 import { TICKET_NOTIFICATION_TAG } from "@/lib/tickets";
 import type { NotificationItem, NotificationPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -23,7 +24,22 @@ export function useMarkRead() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => apiPost(`/notifications/${id}/read`),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+    // Mark the item in the lists already loaded instead of fetching every loaded page again;
+    // only the unread count is asked for. The lists are refreshed the next time they are opened.
+    onSuccess: (_data, id) => {
+      const at = new Date().toISOString();
+      const mark = (page: NotificationPage): NotificationPage => ({
+        ...page,
+        items: page.items.map((item) => (item.id === id && !item.read_at ? { ...item, read_at: at } : item)),
+      });
+      queryClient.setQueriesData<NotificationPage>({ queryKey: ["notifications", "latest"] }, (page) => page && mark(page));
+      queryClient.setQueriesData<InfiniteData<NotificationPage>>(
+        { queryKey: ["notifications", "all"] },
+        (data) => data && { ...data, pages: data.pages.map(mark) },
+      );
+      void queryClient.invalidateQueries({ queryKey: ["notifications"], refetchType: "none" });
+      void queryClient.invalidateQueries({ queryKey: ["notifications", "count"] });
+    },
   });
 }
 
@@ -43,7 +59,7 @@ function useUnreadCount() {
   return useQuery({
     queryKey: ["notifications", "count"],
     queryFn: () => apiGet<{ unread: number }>("/notifications/unread-count"),
-    refetchInterval: (query) => (query.state.error ? false : 60_000),
+    refetchInterval: pollEvery(60_000),
   });
 }
 

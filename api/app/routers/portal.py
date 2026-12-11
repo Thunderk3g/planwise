@@ -10,7 +10,7 @@ import uuid
 from typing import Any, Literal
 
 import anyio
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -18,6 +18,7 @@ from app.authz import Ctx, require
 from app.core.errors import AppError
 from app.services import attachments as files
 from app.services import tickets as service
+from app.services.common import MAX_OFFSET
 
 router = APIRouter(prefix="/portal", tags=["portal"])
 
@@ -26,6 +27,10 @@ class TicketIn(BaseModel):
     request_type_id: uuid.UUID
     title: str = Field(max_length=1000)
     description: str | None = Field(default=None, max_length=200_000)
+    # Made up by the client, one per form it sends: the same id again gets the same ticket.
+    request_id: str | None = Field(
+        default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
+    )
 
 
 class PortalCommentIn(BaseModel):
@@ -61,18 +66,29 @@ async def upload(
 
 @router.post("/desks/{key}/tickets", status_code=201)
 def create_ticket(
-    key: str, body: TicketIn, ctx: Ctx = require("portal.tickets.create")
+    key: str, body: TicketIn, response: Response, ctx: Ctx = require("portal.tickets.create")
 ) -> dict[str, Any]:
+    """201 with the new ticket; 200 with the earlier ticket when this `request_id` already
+    created one (the form was sent again after its first answer was lost)."""
     assert ctx.project is not None
-    ticket, issue = service.create_ticket(ctx, body.model_dump())
+    ticket, issue, created = service.create_ticket(ctx, body.model_dump())
+    if not created:
+        response.status_code = 200
     return service.portal_ticket_out(ctx.db, ctx.project, ticket, issue)
 
 
 @router.get("/tickets")
 def list_tickets(
-    state: Literal["open", "closed", "all"] = "open", ctx: Ctx = require("portal.tickets.list")
+    response: Response,
+    state: Literal["open", "closed", "all"] = "open",
+    limit: int = Query(default=service.MY_TICKETS_MAX, ge=1, le=service.MY_TICKETS_MAX),
+    offset: int = Query(default=0, ge=0, le=MAX_OFFSET),
+    ctx: Ctx = require("portal.tickets.list"),
 ) -> list[Any]:
-    return service.my_tickets(ctx.db, ctx.actor.user_id, state)
+    """The person's tickets. X-Total-Count says how many there are, whatever the page."""
+    tickets, total = service.my_tickets(ctx.db, ctx.actor.user_id, state, limit, offset)
+    response.headers["X-Total-Count"] = str(total)
+    return tickets
 
 
 @router.get("/tickets/{issue_key}")

@@ -1,7 +1,7 @@
 "use client";
 
 /** Support overview: tickets by client, status and desk (docs/support-operations.md 5). */
-import { useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDownIcon, ChevronRightIcon, TicketIcon } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useState } from "react";
@@ -9,6 +9,7 @@ import { Fragment, useState } from "react";
 import { DataTable, TableCard } from "@/components/data-table";
 import { FilterBar } from "@/components/filter-bar";
 import { IssueLink, StatusBadge } from "@/components/issue/bits";
+import { useUrlFilters } from "@/components/issue/filters";
 import { EmptyState, ErrorState, ListSkeleton, Section, StatStrip, TableSkeleton } from "@/components/page";
 import { DateFilter, NumberCell, useDesks, useOverview, type Desk } from "@/components/support/shared";
 import { LevelBadge, SlaBadge } from "@/components/tickets/bits";
@@ -17,19 +18,20 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { UserAvatar } from "@/components/user-avatar";
 import { apiGet } from "@/lib/api";
-import { NO_CLIENT, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
-import type { ClientRef, QueuePage, SupportOverview, TicketCounts } from "@/lib/types";
+import { NO_CLIENT, SUPPORT_LEVELS, clientName, urlDay } from "@/lib/tickets";
+import type { ClientRef, ClientTickets as ClientTicketsAnswer, QueueItem, SupportOverview, TicketCounts } from "@/lib/types";
 
 export function OverviewTab() {
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // In the address, so a link to these dates opens these dates and a reload keeps them.
+  const { values, set } = useUrlFilters(["from", "to"]);
+  const from = urlDay(values.from);
+  const to = urlDay(values.to);
+  const setFrom = (day: string) => set({ from: day });
+  const setTo = (day: string) => set({ to: day });
   const badRange = !!from && !!to && from > to;
   const overview = useOverview(from, to, !badRange);
 
-  const clearDates = () => {
-    setFrom("");
-    setTo("");
-  };
+  const clearDates = () => set({ from: null, to: null });
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -171,22 +173,16 @@ function ByClient({ rows }: { rows: SupportOverview["by_client"] }) {
   );
 }
 
-/** The client's open tickets on each desk, from the desks' queues. */
+/** The client's open tickets on each desk: one request, whatever the number of desks. */
 function ClientTickets({ client, levels }: { client: ClientRef | null; levels: SupportOverview["by_client"][number]["by_level"] }) {
-  const { desks, isPending: desksPending } = useDesks();
+  const { desks } = useDesks();
   const clientId = clientParam(client);
-  const queues = useQueries({
-    queries: desks.map((desk) => ({
-      // Not the queue page's key: that one holds infinite-query pages.
-      queryKey: ["support", "client-queue", desk.key, clientId],
-      queryFn: () =>
-        apiGet<QueuePage>(`/projects/${encodeURIComponent(desk.key)}/queue?${new URLSearchParams({ view: "open", client_id: clientId }).toString()}`),
-    })),
+  const tickets = useQuery({
+    queryKey: ["support", "client-tickets", clientId],
+    queryFn: () => apiGet<ClientTicketsAnswer>(`/support/client-tickets?${new URLSearchParams({ client_id: clientId }).toString()}`),
   });
-  const loading = desksPending || queues.some((q) => q.isPending);
-  const withTickets = desks
-    .map((desk, i) => ({ desk, query: queues[i] }))
-    .filter(({ query }) => query.error || (query.data && query.data.items.length > 0));
+  const loading = tickets.isPending;
+  const withTickets = tickets.data?.desks ?? [];
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
@@ -202,11 +198,13 @@ function ClientTickets({ client, levels }: { client: ClientRef | null; levels: S
         ))}
       </dl>
       <h3 className="font-semibold">Open tickets for {clientName(client)}</h3>
-      {withTickets.map(({ desk, query }) => (
-        <DeskTickets key={desk.key} desk={desk} clientId={clientId} page={query.data} error={query.error} onRetry={() => void query.refetch()} />
+      {withTickets.map(({ project, items, more }) => (
+        <DeskTickets key={project.key} desk={project} clientId={clientId} items={items} more={more} />
       ))}
       {loading ? (
         <ListSkeleton rows={2} />
+      ) : tickets.error ? (
+        <ErrorState error={tickets.error} onRetry={() => void tickets.refetch()} />
       ) : withTickets.length === 0 ? (
         <p className="text-sm text-muted-foreground">No open tickets right now.</p>
       ) : null}
@@ -231,8 +229,7 @@ function ClientTickets({ client, levels }: { client: ClientRef | null; levels: S
   );
 }
 
-function DeskTickets({ desk, clientId, page, error, onRetry }: { desk: Desk; clientId: string; page?: QueuePage; error: unknown; onRetry: () => void }) {
-  const more = !!page?.next_cursor;
+function DeskTickets({ desk, clientId, items, more }: { desk: Desk; clientId: string; items: QueueItem[]; more: boolean }) {
   return (
     <section aria-label={`${desk.name} tickets`} className="flex min-w-0 flex-col gap-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -241,36 +238,32 @@ function DeskTickets({ desk, clientId, page, error, onRetry }: { desk: Desk; cli
           {more ? "See all in the queue" : "Open in the queue"}
         </Link>
       </div>
-      {error ? (
-        <ErrorState error={error} onRetry={onRetry} />
-      ) : (
-        <ul className="flex flex-col divide-y rounded-md border bg-card">
-          {page?.items.map(({ issue, ticket }) => (
-            <li key={issue.id} className="flex flex-col gap-1.5 px-3 py-2 text-sm sm:flex-row sm:items-center sm:gap-3">
-              <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                <span className="shrink-0 font-mono text-xs text-muted-foreground">{issue.key}</span>
-                <IssueLink issueKey={issue.key} className="min-w-0 font-medium break-words">
-                  {issue.title}
-                </IssueLink>
-              </span>
-              <span className="flex flex-wrap items-center gap-1.5">
-                <LevelBadge level={ticket.level} />
-                <StatusBadge status={issue.status} />
-                <SlaBadge name="first_response" target={ticket.first_response} compact />
-                <SlaBadge name="resolution" target={ticket.resolution} compact />
-                {issue.assignee ? (
-                  <span className="inline-flex items-center gap-1.5">
-                    <UserAvatar name={issue.assignee.display_name} />
-                    {issue.assignee.display_name}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">Unassigned</span>
-                )}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="flex flex-col divide-y rounded-md border bg-card">
+        {items.map(({ issue, ticket }) => (
+          <li key={issue.id} className="flex flex-col gap-1.5 px-3 py-2 text-sm sm:flex-row sm:items-center sm:gap-3">
+            <span className="flex min-w-0 flex-1 items-baseline gap-2">
+              <span className="shrink-0 font-mono text-xs text-muted-foreground">{issue.key}</span>
+              <IssueLink issueKey={issue.key} className="min-w-0 font-medium break-words">
+                {issue.title}
+              </IssueLink>
+            </span>
+            <span className="flex flex-wrap items-center gap-1.5">
+              <LevelBadge level={ticket.level} />
+              <StatusBadge status={issue.status} />
+              <SlaBadge name="first_response" target={ticket.first_response} compact />
+              <SlaBadge name="resolution" target={ticket.resolution} compact />
+              {issue.assignee ? (
+                <span className="inline-flex items-center gap-1.5">
+                  <UserAvatar name={issue.assignee.display_name} />
+                  {issue.assignee.display_name}
+                </span>
+              ) : (
+                <span className="text-muted-foreground">Unassigned</span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

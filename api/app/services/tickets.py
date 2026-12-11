@@ -592,6 +592,21 @@ def _view_conditions(view: str, actor_id: uuid.UUID, now: datetime) -> list[Any]
     return [not_done]
 
 
+def urgency_order() -> tuple[Any, ...]:
+    """The open queue's order. Most urgent SLA first: the earliest unmet due time, then
+    priority, then the oldest."""
+    first_response_first = and_(
+        Ticket.first_responded_at.is_(None),
+        Ticket.first_response_due_at.is_not(None),
+        or_(
+            Ticket.resolution_due_at.is_(None),
+            Ticket.first_response_due_at < Ticket.resolution_due_at,
+        ),
+    )
+    due = case((first_response_first, Ticket.first_response_due_at), else_=Ticket.resolution_due_at)
+    return (due.is_(None), due, Issue.priority, Ticket.created_at, Issue.id)
+
+
 def _encode_offset(offset: int) -> str:
     raw = json.dumps(["queue", offset], separators=(",", ":")).encode()
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
@@ -657,19 +672,7 @@ def queue(
     if view == "resolved":
         ordered = selected.order_by(Issue.resolved_at.desc(), Issue.id.desc())
     else:
-        # Most urgent SLA first: the earliest unmet due time, then priority, then the oldest.
-        first_response_first = and_(
-            Ticket.first_responded_at.is_(None),
-            Ticket.first_response_due_at.is_not(None),
-            or_(
-                Ticket.resolution_due_at.is_(None),
-                Ticket.first_response_due_at < Ticket.resolution_due_at,
-            ),
-        )
-        due = case(
-            (first_response_first, Ticket.first_response_due_at), else_=Ticket.resolution_due_at
-        )
-        ordered = selected.order_by(due.is_(None), due, Issue.priority, Ticket.created_at, Issue.id)
+        ordered = selected.order_by(*urgency_order())
     offset = _decode_offset(cursor) if cursor else 0
     page = db.execute(ordered.offset(offset).limit(limit + 1)).all()
     shown = [(row[0], row[1]) for row in page[:limit]]
@@ -726,8 +729,43 @@ def desks(db: Session) -> list[dict[str, Any]]:
     ]
 
 
-def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue]:
-    """The issue and its ticket row, from a requester's form (docs/ticketing.md, lifecycle 1)."""
+# How long a request id sent with a new ticket is remembered.
+REQUEST_ID_SECONDS = 24 * 60 * 60
+
+
+def _request_key(ctx: Ctx, request_id: str) -> str:
+    return f"ticket:{ctx.actor.user_id}:{request_id}"
+
+
+def _raised_before(ctx: Ctx, project: Project, request_id: str) -> tuple[Ticket, Issue] | None:
+    """The ticket an earlier request with this id created, if it is still there."""
+    remembered = ctx.request.app.state.limiter.recall(_request_key(ctx, request_id))
+    try:
+        issue_id = uuid.UUID(remembered) if remembered else None
+    except ValueError:
+        issue_id = None
+    if issue_id is None:
+        return None
+    row = ctx.db.execute(
+        select(Ticket, Issue)
+        .join(Issue, Issue.id == Ticket.issue_id)
+        .where(
+            Ticket.issue_id == issue_id,
+            Ticket.project_id == project.id,
+            Ticket.requester_id == ctx.actor.user_id,
+            Issue.deleted_at.is_(None),
+        )
+    ).first()
+    return (row[0], row[1]) if row else None
+
+
+def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue, bool]:
+    """The issue and its ticket row, from a requester's form (docs/ticketing.md, lifecycle 1).
+
+    With a `request_id` the form can be sent again safely: when the answer to the first try
+    was lost (a timeout), the second try gets the ticket the first one created instead of a
+    second ticket. The last value says whether a ticket was created now.
+    """
     from app.services import automation
     from app.services.attachments import claim_for_text
     from app.services.issues import insert_issue
@@ -755,6 +793,13 @@ def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue]:
         raise field_error("description", f"Use at most {MAX_PORTAL_DESCRIPTION} characters.")
 
     project = lock_project(db, ctx.project.id)
+    # Under the project lock: a second try that arrives while the first is still being saved
+    # waits here until that one is committed, and then finds its ticket.
+    request_id = data.get("request_id")
+    if request_id:
+        earlier = _raised_before(ctx, project, request_id)
+        if earlier is not None:
+            return earlier[0], earlier[1], False
     # The default assignee may have left the desk since the type was set up.
     assignee = request_type.default_assignee_id
     if assignee is not None and not is_member(db, project.id, assignee):
@@ -789,7 +834,11 @@ def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue]:
         ctx.actor.display_name,
     )
     db.flush()
-    return ticket, issue
+    if request_id:
+        ctx.request.app.state.limiter.remember(
+            _request_key(ctx, request_id), str(issue.id), REQUEST_ID_SECONDS
+        )
+    return ticket, issue, True
 
 
 def add_ticket(
@@ -896,8 +945,14 @@ def raise_ticket(
 
 
 # --- requester side: their tickets and the conversation -------------------------------------
-def my_tickets(db: Session, user_id: uuid.UUID, state: str) -> list[dict[str, Any]]:
-    """The signed-in person's tickets, newest activity first."""
+MY_TICKETS_MAX = 500
+
+
+def my_tickets(
+    db: Session, user_id: uuid.UUID, state: str, limit: int = MY_TICKETS_MAX, offset: int = 0
+) -> tuple[list[dict[str, Any]], int]:
+    """One page of the signed-in person's tickets, newest activity first, and how many there
+    are in all: the list used to stop at 500 without saying so."""
     query = (
         select(Ticket, Issue, Status, Project)
         .join(Issue, Issue.id == Ticket.issue_id)
@@ -909,8 +964,14 @@ def my_tickets(db: Session, user_id: uuid.UUID, state: str) -> list[dict[str, An
         query = query.where(Status.category == "done")
     elif state != "all":
         query = query.where(Status.category != "done")
+    total = int(db.scalar(select(func.count()).select_from(query.subquery())) or 0)
+    # The id breaks ties, so tickets keep one order from page to page.
     rows = db.execute(
-        query.order_by(Ticket.last_public_activity_at.desc(), Ticket.created_at.desc()).limit(500)
+        query.order_by(
+            Ticket.last_public_activity_at.desc(), Ticket.created_at.desc(), Issue.id.desc()
+        )
+        .offset(offset)
+        .limit(limit)
     ).all()
     type_ids = {row[0].request_type_id for row in rows if row[0].request_type_id}
     types = (
@@ -938,7 +999,7 @@ def my_tickets(db: Session, user_id: uuid.UUID, state: str) -> list[dict[str, An
                 "resolved": status.category == "done",
             }
         )
-    return result
+    return result, total
 
 
 def _portal_comment_out(

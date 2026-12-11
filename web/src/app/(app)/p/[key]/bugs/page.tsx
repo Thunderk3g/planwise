@@ -12,6 +12,7 @@ import { useProject } from "@/components/project/context";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
+import { CAPS, cappedCount } from "@/lib/caps";
 import type { IssuePage } from "@/lib/types";
 
 /** Every bug in the project: the items whose type is Bug. */
@@ -20,17 +21,21 @@ export default function BugsPage() {
   const [sort, setSort] = useState<SortKey>("priority");
   const [openOnly, setOpenOnly] = useState(true);
   const base = `/projects/${project.key}/issues`;
-  const count = (extra: string) => apiGet<IssuePage>(`${base}?type=bug&limit=200${extra}`).then((page) => page.items.length);
+  const count = (extra: string) => apiGet<IssuePage>(`${base}?type=bug&limit=${CAPS.issues}${extra}`).then((page) => page.items.length);
   const open = useQuery({ queryKey: ["issues", project.key, "bugs", "open"], queryFn: () => count("&open_only=true") });
   const all = useQuery({ queryKey: ["issues", project.key, "bugs", "all"], queryFn: () => count("") });
   const urgent = useQuery({ queryKey: ["issues", project.key, "bugs", "urgent"], queryFn: () => count("&open_only=true&priority=1&priority=2") });
   const params = new URLSearchParams({ type: "bug", sort, limit: "50" });
   if (openOnly) params.set("open_only", "true");
-  const figure = (value: number | undefined) => (value === undefined ? <Skeleton className="my-1 h-6 w-10" /> : value);
+  const figure = (value: string | undefined) => (value === undefined ? <Skeleton className="my-1 h-6 w-10" /> : value);
   const tiles = [
-    { label: "Open bugs", value: figure(open.data) },
-    { label: "High priority and open", value: figure(urgent.data) },
-    { label: "Fixed", value: figure(all.data !== undefined && open.data !== undefined ? all.data - open.data : undefined) },
+    // Counted from lists the server cuts at CAPS.issues: say "200+" instead of a wrong number.
+    { label: "Open bugs", value: figure(cappedCount(open.data, CAPS.issues)) },
+    { label: "High priority and open", value: figure(cappedCount(urgent.data, CAPS.issues)) },
+    {
+      label: "Fixed",
+      value: figure(all.data === undefined || open.data === undefined ? undefined : `${all.data - open.data}${all.data >= CAPS.issues ? "+" : ""}`),
+    },
   ];
   return (
     <div className="flex min-w-0 flex-col gap-4">

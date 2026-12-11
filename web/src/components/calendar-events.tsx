@@ -161,7 +161,7 @@ export function EntryDialog({
           ]}
         />
         <Field label="Title">
-          {(props) => <Input {...props} required maxLength={200} value={form.title} onChange={(e) => set({ title: e.target.value })} />}
+          {(props) => <Input {...props} required maxLength={400} value={form.title} onChange={(e) => set({ title: e.target.value })} />}
         </Field>
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <Field label="Date" className="col-span-2 sm:col-span-1">
@@ -183,7 +183,7 @@ export function EntryDialog({
           </Field>
         </div>
         <Field label="Note" optional>
-          {(props) => <Textarea {...props} maxLength={2000} value={form.note} onChange={(e) => set({ note: e.target.value })} />}
+          {(props) => <Textarea {...props} maxLength={4000} value={form.note} onChange={(e) => set({ note: e.target.value })} />}
         </Field>
         {form.kind === "reminder" ? (
           <p className="text-sm text-muted-foreground">
