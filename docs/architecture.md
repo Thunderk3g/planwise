@@ -109,7 +109,7 @@ Each built image runs as a fixed non-root user ID. Postgres and Valkey run as th
 | Service | `mem_limit` | Notes |
 |---|---|---|
 | postgres | 1 GB | `shared_buffers=256MB`, `work_mem=8MB`, `max_connections=40`, `oom_score_adj=-500` |
-| api | 768 MB | 2 processes; up to 2 argon2 hashes at a time per process |
+| api | 768 MB | 1 process; up to 2 argon2 hashes at a time |
 | worker | 384 MB | |
 | web | 384 MB | |
 | valkey | 96 MB | `maxmemory 64mb`, `noeviction`, `--save '' --appendonly no` |
@@ -117,7 +117,7 @@ Each built image runs as a fixed non-root user ID. Postgres and Valkey run as th
 | backup | 512 MB | Briefly starts a scratch Postgres to verify each dump |
 | **Total of limits** | **≈3.2 GB** | The services stay well under their limits in normal use. The install creates a 2 GB swap file |
 
-Connection pools: api uses 5 connections plus 2 overflow per process (14 at most). The worker uses 3, migrate 2 and backup 2, for a total of 21 out of 40. The app's database role has `statement_timeout=15s` and `idle_in_transaction_session_timeout=60s`. `migrate` sets `lock_timeout=5s`. Postgres logs queries that take longer than 500 ms.
+Connection pools: the api is one process with one pool of at most 14 connections, set with `DB_POOL_SIZE` (10) and `DB_MAX_OVERFLOW` (4) in `.env`; only their sum matters, and the two names are the Python release's, so one `.env` sizes either build. The worker uses 3, migrate 2 and backup 2, for a total of 21 out of 40; keep `DB_POOL_SIZE + DB_MAX_OVERFLOW` plus those 7 under `max_connections`. A request holds a connection only between its first statement and its commit, and gives it back before the answer is sent. A request that finds no free connection waits up to 10 seconds, then gets 503 `service_unavailable` with `Retry-After: 5` (4.3). Why 14 and not the 7 of one Python process: in a trial with 200 signed-in people the two sizes answered equally fast, but when ten saves waited on one locked row, a pool of 7 made every other request wait until the lock was released, and a pool of 14 did not. The app's database role has `statement_timeout=15s` and `idle_in_transaction_session_timeout=60s`. `migrate` sets `lock_timeout=5s`. Postgres logs queries that take longer than 500 ms.
 
 ### 3.3 Backend structure
 
@@ -204,8 +204,15 @@ People who only file requests join as Members (O5). History records every change
 
 * **Client IP:** the API trusts `X-Forwarded-For` only from Caddy's fixed address on the compose network (`FORWARDED_ALLOW_IPS`).
 * **Per account:** 5 failed logins in 15 minutes locks the account. The message says when to try again ("Try again after 14:35"), and admins have a **Clear sign-in lock** action.
-* **Per IP and overall:** login slows down with increasing delays rather than blocking, so an office behind one public IP isn't locked out. A test checks that two users behind one IP can still sign in while a third user's attempts are failing.
-* **Writes:** a per-user write limit that normal use never reaches.
+* **Per IP:** an address is slowed down, never locked out, so an office behind one public IP keeps working.
+  * 30 failed logins from one address in 15 minutes start a slow-down of 60 seconds for that address, and the count starts again. Each further slow-down within the hour is twice as long (120 s, 240 s, ...), up to 15 minutes.
+  * During a slow-down the address can still sign in every account that has signed in from it successfully in the last 30 days. Any other account gets 429 with `Retry-After` until the slow-down ends. So colleagues at their usual place are not held up by someone's typing mistakes or a broken script, while trying one password on many accounts from one address stays slow. The per-account lock applies as always.
+  * Valkey keys: `login:ipfail:<ip>` (count, 15 min), `login:ipstrikes:<ip>` (slow-downs this hour), `login:ipwait:<ip>` (the slow-down), `login:known:<ip>:<email>` (set on each successful login, 30 days).
+  * Tests check that people known at an address sign in while others' attempts from it are failing, and that an account new to the address waits.
+* **Password hashing and the database:** two password hashes run at a time in the API process; the rest queue without holding a thread. No database connection is held while a request waits for or computes a hash (login, change password, accept invite, complete reset), so a wave of sign-ins cannot use up the connection pool. The invite and the reset link are read again, locked, after the hash.
+* **Change password:** 10 tries per person in 15 minutes, then 429 with `Retry-After`.
+* **When every database connection is busy:** a request waits up to 10 seconds for one, then gets 503 with `Retry-After: 5`, and the log has one warning line for it. No request keeps a connection while its body arrives or its answer is sent: a body is read before the request's transaction begins (a file upload gives its connection back while the file arrives), and the transaction is committed before the answer is written.
+* **Writes:** a per-user write limit that normal use never reaches: 120 changes a minute. The parts of a meeting recording (`POST …/meetings/{id}/parts/{seq}`) are not counted in it; they have their own limit of 1200 a minute per person.
 * **Response:** 429 with `Retry-After`.
 * **When Valkey is down:** login fails closed with 503 "Try again in a minute", and write limits fail open.
 
@@ -607,6 +614,7 @@ All settings live in `.env`. `.env.example` documents every key. Secrets exist o
 | Database passwords | `POSTGRES_SUPERUSER_PASSWORD`, `PLANWISE_OWNER_PASSWORD`, `PLANWISE_APP_PASSWORD`, `PLANWISE_BACKUP_PASSWORD` |
 | App secret | `PLANWISE_SECRET_KEY` |
 | Email (optional) | `SMTP_*` |
+| Sizing | `DB_POOL_SIZE`, `DB_MAX_OVERFLOW` (3.2) |
 | Backups | `BACKUP_AGE_RECIPIENTS`, `BACKUP_GITHUB_REPO`, `BACKUP_GITHUB_TOKEN` |
 
 ### 9.2 TLS (M4, O9)

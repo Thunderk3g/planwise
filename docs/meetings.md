@@ -79,6 +79,7 @@ Planwise makes the person starting a recording tick a box saying that everyone p
 * The text and minutes are in the database, so they are in database backups.
 * **Delete meeting** removes the recording, text, minutes and proposals from the server at once. Copies of the text stay in existing database backups until those are replaced by newer ones.
 * While a meeting is being processed, the server also holds uncompressed pieces of it (about 115 MB per hour). They are removed when the text is ready. New recordings are refused when the disk is nearly full.
+* Converting stops one piece (29 seconds) past the longest meeting allowed, so a small file that holds days of near-silence is not written out in full. A recording that is too long or has no sound in it is removed from the server at once; **Try again** on such a meeting says the recording is no longer on the server.
 
 ## Limits and cost
 
