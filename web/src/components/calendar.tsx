@@ -4,14 +4,19 @@
  * on wide screens, an agenda list on phones (M16). Filters choose what shows (tasks, events,
  * reminders, one project); a day cell shows a few entries and "+N more" opens the whole day. */
 import { useQuery } from "@tanstack/react-query";
+import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, TriangleAlertIcon } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { EntryChip, EntryDialog, type CalendarEntry } from "@/components/calendar-events";
+import { FilterBar } from "@/components/filter-bar";
+import { FormActions, SwitchField } from "@/components/form";
 import { IssueLink, TypeIcon } from "@/components/issue/bits";
-import { ErrorState, Loading } from "@/components/page";
-import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/modal";
+import { EmptyState, ErrorState, ListSkeleton } from "@/components/page";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
 import type { Issue, Project } from "@/lib/types";
@@ -157,70 +162,94 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
   const error = items.error ?? events.error;
   const nothing = !show.tasks && !show.events && !show.reminders;
 
+  const canAddHere = !!project && canAdd;
+  const filtered = mine || hideDone || !!chosenProject || !show.tasks || !show.events || !show.reminders;
+  const clearFilters = () => {
+    setMine(false);
+    setHideDone(false);
+    setChosenProject("");
+    setShow(ALL);
+  };
+
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="outline" size="sm" aria-label="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>
-          ←
-        </Button>
-        <h2 className="min-w-40 text-center text-lg font-semibold" aria-live="polite">
-          {label}
-        </h2>
-        <Button variant="outline" size="sm" aria-label="Next month" onClick={() => setMonth(shiftMonth(month, 1))}>
-          →
-        </Button>
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-3">
+        <div className="flex items-center gap-1">
+          <Button variant="outline" size="icon-sm" aria-label="Previous month" title="Previous month" onClick={() => setMonth(shiftMonth(month, -1))}>
+            <ChevronLeftIcon aria-hidden />
+          </Button>
+          <h2 className="min-w-36 text-center text-lg leading-tight font-semibold sm:min-w-40" aria-live="polite">
+            {label}
+          </h2>
+          <Button variant="outline" size="icon-sm" aria-label="Next month" title="Next month" onClick={() => setMonth(shiftMonth(month, 1))}>
+            <ChevronRightIcon aria-hidden />
+          </Button>
+        </div>
         <Button variant="ghost" size="sm" onClick={() => setMonth(monthStart(today))}>
           Today
         </Button>
-        {project && canAdd ? (
-          <Button size="sm" className="ml-auto" onClick={() => setOpen({ day: month.slice(0, 7) === today.slice(0, 7) ? today : month })}>
-            + Event or reminder
+        {canAddHere ? (
+          <Button className="ml-auto" onClick={() => setOpen({ day: month.slice(0, 7) === today.slice(0, 7) ? today : month })}>
+            <PlusIcon aria-hidden />
+            Add event or reminder
           </Button>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border bg-card px-3 py-2">
+      <FilterBar label="Choose what the calendar shows" active={filtered} onClear={clearFilters} className="mb-0 rounded-lg border bg-card px-3 py-2.5">
         <div role="group" aria-label="Show on the calendar" className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Show</span>
-          <FilterPill on={show.tasks} dot="bg-[#4c9aff]" count={show.tasks ? counts.tasks : undefined} onToggle={() => setShow({ ...show, tasks: !show.tasks })}>
+          <span className="mr-1 text-sm text-muted-foreground">Show</span>
+          <ShowToggle on={show.tasks} dot="bg-info" count={show.tasks ? counts.tasks : undefined} onToggle={() => setShow({ ...show, tasks: !show.tasks })}>
             Tasks
-          </FilterPill>
-          <FilterPill on={show.events} dot="bg-primary" count={show.events ? counts.events : undefined} onToggle={() => setShow({ ...show, events: !show.events })}>
+          </ShowToggle>
+          <ShowToggle on={show.events} dot="bg-primary" count={show.events ? counts.events : undefined} onToggle={() => setShow({ ...show, events: !show.events })}>
             Events
-          </FilterPill>
-          <FilterPill on={show.reminders} dot="bg-amber-500" count={show.reminders ? counts.reminders : undefined} onToggle={() => setShow({ ...show, reminders: !show.reminders })}>
+          </ShowToggle>
+          <ShowToggle on={show.reminders} dot="bg-warning" count={show.reminders ? counts.reminders : undefined} onToggle={() => setShow({ ...show, reminders: !show.reminders })}>
             Reminders
-          </FilterPill>
+          </ShowToggle>
         </div>
         {!project ? (
-          <label className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Project</span>
-            <NativeSelect aria-label="Project" wrapperClassName="w-auto min-w-44" value={chosenProject} onChange={(e) => setChosenProject(e.target.value)}>
-              <option value="">All projects</option>
-              {(projects.data ?? []).map((p) => (
-                <option key={p.key} value={p.key}>
-                  {p.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
+          <NativeSelect
+            aria-label="Project"
+            size="sm"
+            wrapperClassName="w-full sm:w-auto sm:min-w-44"
+            value={chosenProject}
+            onChange={(e) => setChosenProject(e.target.value)}
+          >
+            <option value="">All projects</option>
+            {(projects.data ?? []).map((p) => (
+              <option key={p.key} value={p.key}>
+                {p.name}
+              </option>
+            ))}
+          </NativeSelect>
         ) : null}
-        <div className="flex items-center gap-4 sm:ml-auto">
-          <label className={cn("flex items-center gap-2 text-sm", !show.tasks && "opacity-50")}>
-            <input type="checkbox" disabled={!show.tasks} checked={mine} onChange={(e) => setMine(e.target.checked)} /> Only my tasks
-          </label>
-          <label className={cn("flex items-center gap-2 text-sm", !show.tasks && "opacity-50")}>
-            <input type="checkbox" disabled={!show.tasks} checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> Hide done
-          </label>
-        </div>
-      </div>
+        <SwitchField label="Only my tasks" checked={mine} disabled={!show.tasks} onCheckedChange={setMine} className="items-center" />
+        <SwitchField label="Hide done" checked={hideDone} disabled={!show.tasks} onCheckedChange={setHideDone} className="items-center" />
+      </FilterBar>
       {nothing ? (
-        <p className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">Choose Tasks, Events or Reminders above to see them here.</p>
+        <EmptyState compact icon={<CalendarDaysIcon />} title="Nothing is switched on">
+          Choose Tasks, Events or Reminders above to see them here.
+        </EmptyState>
       ) : loading ? (
-        <Loading />
+        wide ? (
+          <div role="status" aria-busy="true">
+            <span className="sr-only">Loading the calendar</span>
+            <Skeleton className="h-[36rem] w-full rounded-lg" />
+          </div>
+        ) : (
+          <ListSkeleton rows={5} />
+        )
       ) : error ? (
-        <ErrorState error={error} />
+        <ErrorState
+          error={error}
+          onRetry={() => {
+            if (items.error) void items.refetch();
+            if (events.error) void events.refetch();
+          }}
+        />
       ) : wide ? (
-        <div className="grid grid-cols-7 overflow-hidden rounded-lg border bg-card text-sm shadow-[0_1px_2px_rgb(16_32_20/0.05)]" role="grid" aria-label={label}>
+        <div className="grid grid-cols-7 overflow-hidden rounded-lg border bg-card text-sm shadow-xs" role="grid" aria-label={label}>
           {WEEKDAYS.map((d) => (
             <div key={d} role="columnheader" className="border-b bg-muted/60 px-2 py-1.5 text-xs font-semibold text-muted-foreground">
               {d}
@@ -235,7 +264,7 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
                 role="gridcell"
                 aria-label={formatDueDate(day)}
                 className={cn(
-                  "group flex min-h-32 flex-col border-b border-r p-1.5",
+                  "group flex min-h-32 min-w-0 flex-col border-r border-b p-1.5",
                   outside && "bg-muted/30 text-muted-foreground",
                   day === today && "bg-selected/40",
                 )}
@@ -255,19 +284,21 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
                       onClick={() => setDayOpen(day)}
                       title={`Too much due on one day: ${overloaded.get(day)!.join("; ")}`}
                       aria-label={`Too much due on ${formatDueDate(day)}: ${overloaded.get(day)!.join("; ")}`}
-                      className="rounded-full bg-danger/10 px-1.5 text-[11px] font-semibold leading-5 text-danger hover:bg-danger/20"
+                      className="inline-flex items-center gap-0.5 rounded-full bg-destructive/10 px-1.5 text-[11px] leading-5 font-semibold text-destructive outline-none hover:bg-destructive/20 focus-visible:ring-[3px] focus-visible:ring-ring/50"
                     >
-                      ⚠ {overloaded.get(day)!.length}
+                      <TriangleAlertIcon aria-hidden className="size-3" />
+                      {overloaded.get(day)!.length}
                     </button>
                   ) : null}
-                  {project && canAdd ? (
+                  {canAddHere ? (
                     <button
                       type="button"
                       aria-label={`Add an event or reminder on ${formatDueDate(day)}`}
-                      className="ml-auto rounded px-1.5 text-sm leading-5 text-muted-foreground opacity-0 hover:bg-accent focus:opacity-100 group-hover:opacity-100"
+                      title="Add an event or reminder"
+                      className="ml-auto inline-flex size-6 items-center justify-center rounded-md text-muted-foreground opacity-0 outline-none group-hover:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 focus-visible:ring-[3px] focus-visible:ring-ring/50"
                       onClick={() => setOpen({ day })}
                     >
-                      +
+                      <PlusIcon aria-hidden className="size-4" />
                     </button>
                   ) : null}
                 </div>
@@ -275,7 +306,7 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
                 {hidden ? (
                   <button
                     type="button"
-                    className="mt-auto self-start rounded px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+                    className="mt-auto self-start rounded-md px-1.5 py-0.5 text-xs font-medium text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50"
                     onClick={() => setDayOpen(day)}
                   >
                     +{hidden} more
@@ -286,29 +317,39 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
           })}
         </div>
       ) : byDay.size === 0 && entriesByDay.size === 0 ? (
-        <p className="text-muted-foreground">Nothing this month.</p>
+        <EmptyState compact icon={<CalendarDaysIcon />} title="Nothing this month">
+          {filtered ? "Nothing matches what you chose to show. Clear the filters, or look at another month." : canAddHere ? "No task is due and no event or reminder is set. Add one above, or look at another month." : "No task is due and no event or reminder is set. Look at another month."}
+        </EmptyState>
       ) : (
         <ol className="flex flex-col gap-4">
           {[...new Set([...byDay.keys(), ...entriesByDay.keys()])]
             .sort((a, b) => a.localeCompare(b))
             .map((day) => (
-              <li key={day}>
-                <h3 className={cn("mb-1 text-sm font-semibold", day < today && "text-muted-foreground", day === today && "text-primary")}>{formatDueDate(day)}</h3>
-                {overloaded.has(day) ? <p className="mb-1 text-xs font-medium text-danger">⚠ Too much due for {overloaded.get(day)!.join("; ")}</p> : null}
-                <ul className="flex flex-col gap-0.5 rounded-lg border bg-card p-1.5">{dayRows(day).shown}</ul>
+              <li key={day} className="min-w-0">
+                <h3 className={cn("mb-1 text-sm font-semibold", day < today && "text-muted-foreground", day === today && "text-primary")}>
+                  {formatDueDate(day)}
+                  {day === today ? " · Today" : ""}
+                </h3>
+                {overloaded.has(day) ? (
+                  <p className="mb-1 flex items-start gap-1 text-xs font-medium text-destructive">
+                    <TriangleAlertIcon aria-hidden className="mt-0.5 size-3 shrink-0" />
+                    <span>Too much due for {overloaded.get(day)!.join("; ")}</span>
+                  </p>
+                ) : null}
+                <ul className="flex flex-col gap-0.5 rounded-lg border bg-card p-1.5 [&_a]:py-1.5 [&_button]:py-1.5">{dayRows(day).shown}</ul>
               </li>
             ))}
         </ol>
       )}
       {dayOpen ? (
         <Modal open onClose={() => setDayOpen(null)} title={formatDueDate(dayOpen)} description={dayOpen === today ? "Today" : undefined}>
-          <div className="flex flex-col gap-3">
+          <div className="flex min-w-0 flex-col gap-4">
             {overloaded.has(dayOpen) ? (
-              <p className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">⚠ Too much due for {overloaded.get(dayOpen)!.join("; ")}</p>
+              <Alert variant="warning">Too much due for {overloaded.get(dayOpen)!.join("; ")}</Alert>
             ) : null}
-            <ul className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto text-sm">{dayRows(dayOpen).shown}</ul>
-            <div className="flex justify-end gap-2">
-              {project && canAdd ? (
+            <ul className="flex max-h-[60vh] flex-col gap-1 overflow-y-auto text-sm [&_a]:py-1 [&_button]:py-1">{dayRows(dayOpen).shown}</ul>
+            <FormActions>
+              {canAddHere ? (
                 <Button
                   variant="outline"
                   onClick={() => {
@@ -316,11 +357,12 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
                     setDayOpen(null);
                   }}
                 >
-                  + Event or reminder
+                  <PlusIcon aria-hidden />
+                  Add event or reminder
                 </Button>
               ) : null}
               <Button onClick={() => setDayOpen(null)}>Close</Button>
-            </div>
+            </FormActions>
           </div>
         </Modal>
       ) : null}
@@ -336,7 +378,8 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
   );
 }
 
-function FilterPill({
+/** One of "Tasks / Events / Reminders": a pressed button shows that kind, with its colour and how many there are. */
+function ShowToggle({
   on,
   dot,
   count,
@@ -350,19 +393,17 @@ function FilterPill({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant={on ? "secondary" : "outline"}
+      size="sm"
       aria-pressed={on}
       onClick={onToggle}
-      className={cn(
-        "inline-flex h-8 items-center gap-1.5 rounded-full border px-3 text-sm transition-colors",
-        on ? "border-primary/40 bg-selected font-medium text-selected-foreground" : "bg-card text-muted-foreground hover:bg-accent",
-      )}
+      className={cn("rounded-full", on ? "border border-primary/40 bg-selected text-selected-foreground hover:bg-selected" : "font-normal text-muted-foreground")}
     >
       <span aria-hidden className={cn("size-2 rounded-full", on ? dot : "bg-muted-foreground/40")} />
       {children}
-      {count !== undefined ? <span className="tabular-nums text-xs opacity-70">{count}</span> : null}
-    </button>
+      {count !== undefined ? <span className="text-xs tabular-nums opacity-70">{count}</span> : null}
+    </Button>
   );
 }
 
@@ -373,7 +414,7 @@ function CalendarItem({ issue, showProject }: { issue: Issue; showProject: boole
       <IssueLink
         issueKey={issue.key}
         className={cn(
-          "flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs hover:bg-accent hover:no-underline",
+          "flex min-w-0 items-center gap-1 rounded-md px-1 py-0.5 text-xs outline-none hover:bg-accent hover:no-underline focus-visible:ring-[3px] focus-visible:ring-ring/50",
           done && "text-muted-foreground",
         )}
       >

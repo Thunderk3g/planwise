@@ -2,15 +2,19 @@
 
 /** F-03: events and reminders everyone in a project sees on its calendar. */
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { BellIcon, CalendarDaysIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
+import { useConfirm } from "@/components/confirm-dialog";
+import { ChoiceCards, Field, FormActions } from "@/components/form";
+import { Modal } from "@/components/modal";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/modal";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { apiDelete, apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost, errorText } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
+import { notify } from "@/lib/notify";
 import { cn } from "@/lib/utils";
 
 export type CalendarEntry = {
@@ -42,14 +46,12 @@ export function EntryChip({ entry, showProject, onOpen }: { entry: CalendarEntry
         onClick={onOpen}
         title={`${reminder ? "Reminder" : "Event"} · ${timeRange(entry)} · ${entry.title}${entry.note ? `\n${entry.note}` : ""}`}
         className={cn(
-          "flex w-full min-w-0 items-center gap-1 rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-xs font-medium",
-          reminder
-            ? "border-amber-500 bg-amber-50 text-amber-950 hover:bg-amber-100 dark:bg-amber-950/60 dark:text-amber-100 dark:hover:bg-amber-950"
-            : "border-primary bg-primary/10 text-foreground hover:bg-primary/20",
+          "flex w-full min-w-0 items-center gap-1 rounded-md border-l-[3px] px-1.5 py-0.5 text-left text-xs font-medium text-foreground outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          reminder ? "border-warning bg-warning/15 hover:bg-warning/25" : "border-primary bg-primary/10 hover:bg-primary/20",
         )}
       >
         <span className="sr-only">{reminder ? "Reminder: " : "Event: "}</span>
-        {reminder ? <BellGlyph /> : null}
+        {reminder ? <BellIcon aria-hidden className="size-3 shrink-0" /> : null}
         {entry.at_time ? <span className="shrink-0 tabular-nums opacity-80">{entry.at_time}</span> : null}
         <span className="truncate">
           {entry.title}
@@ -60,14 +62,7 @@ export function EntryChip({ entry, showProject, onOpen }: { entry: CalendarEntry
   );
 }
 
-function BellGlyph() {
-  return (
-    <svg viewBox="0 0 16 16" className="size-3 shrink-0" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M4 11.5h8l-1-1.5V7a3 3 0 0 0-6 0v3z" />
-      <path d="M6.8 13.5a1.3 1.3 0 0 0 2.4 0" />
-    </svg>
-  );
-}
+const KIND_NAME = { event: "Event", reminder: "Reminder" } as const;
 
 type Form = { kind: "event" | "reminder"; title: string; on_date: string; at_time: string; end_time: string; note: string };
 
@@ -84,6 +79,7 @@ export function EntryDialog({
   onClose: () => void;
 }) {
   const client = useQueryClient();
+  const confirm = useConfirm();
   const editable = !entry || entry.can_edit;
   const [form, setForm] = useState<Form>({
     kind: entry?.kind ?? "event",
@@ -105,30 +101,41 @@ export function EntryDialog({
       entry
         ? apiPatch<CalendarEntry>(`/projects/${project}/events/${entry.id}`, body)
         : apiPost<CalendarEntry>(`/projects/${project}/events`, body),
-    onSuccess: done,
+    onSuccess: (saved) => {
+      done();
+      notify.success(`${KIND_NAME[saved.kind] ?? "Entry"} ${entry ? "saved" : "added"}.`);
+    },
   });
   const remove = useMutation({
     mutationFn: () => apiDelete(`/projects/${project}/events/${entry!.id}`),
-    onSuccess: done,
+    onSuccess: () => {
+      done();
+      notify.success(`${KIND_NAME[entry!.kind]} deleted.`);
+    },
   });
   const error = save.error ?? remove.error;
   const title = entry ? (editable ? `Edit ${entry.kind}` : entry.title) : "Add to the calendar";
 
   if (entry && !editable) {
+    const KindIcon = entry.kind === "reminder" ? BellIcon : CalendarDaysIcon;
     return (
-      <Modal open onClose={onClose} title={title}>
-        <div className="flex flex-col gap-2 text-sm">
-          <p>
-            {entry.kind === "reminder" ? "⏰ Reminder" : "📅 Event"} · {formatDueDate(entry.on_date)}
-            , {timeRange(entry).toLowerCase()} · {entry.project.name}
+      <Modal open onClose={onClose} title={title} size="sm">
+        <div className="flex flex-col gap-3 text-sm">
+          <p className="flex items-start gap-2">
+            <KindIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <span>
+              {KIND_NAME[entry.kind]} · {formatDueDate(entry.on_date)}, {timeRange(entry).toLowerCase()} · {entry.project.name}
+            </span>
           </p>
-          {entry.note ? <p className="whitespace-pre-wrap">{entry.note}</p> : null}
-          <p className="text-muted-foreground">Added by {entry.created_by?.display_name ?? "someone no longer here"}.</p>
-          <div className="flex justify-end">
+          {entry.note ? <p className="break-words whitespace-pre-wrap">{entry.note}</p> : null}
+          <p className="text-muted-foreground">
+            Added by {entry.created_by?.display_name ?? "someone no longer here"}. Only that person or a project admin can change it.
+          </p>
+          <FormActions>
             <Button variant="outline" onClick={onClose}>
               Close
             </Button>
-          </div>
+          </FormActions>
         </div>
       </Modal>
     );
@@ -137,80 +144,84 @@ export function EntryDialog({
   return (
     <Modal open onClose={onClose} title={title} description="Only the project's members see it on the calendar.">
       <form
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-4"
         onSubmit={(event) => {
           event.preventDefault();
           save.mutate();
         }}
       >
-        <fieldset className="flex gap-4 text-sm">
-          <legend className="sr-only">Kind</legend>
-          <label className="flex items-center gap-2">
-            <input type="radio" name="kind" checked={form.kind === "event"} onChange={() => set({ kind: "event" })} /> Event
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="radio" name="kind" checked={form.kind === "reminder"} onChange={() => set({ kind: "reminder" })} /> Reminder
-          </label>
-        </fieldset>
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Title
-          <Input required maxLength={200} value={form.title} onChange={(e) => set({ title: e.target.value })} />
-        </label>
-        <div className="flex flex-wrap gap-3">
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Date
-            <Input type="date" required value={form.on_date} onChange={(e) => set({ on_date: e.target.value })} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Starts <span className="font-normal text-muted-foreground">(empty: all day)</span>
-            <Input type="time" value={form.at_time} onChange={(e) => set({ at_time: e.target.value })} />
-          </label>
-          <label className="flex flex-col gap-1 text-sm font-medium">
-            Ends <span className="font-normal text-muted-foreground">(optional)</span>
-            <Input
-              type="time"
-              disabled={!form.at_time}
-              value={form.at_time ? form.end_time : ""}
-              aria-invalid={badRange || undefined}
-              onChange={(e) => set({ end_time: e.target.value })}
-            />
-          </label>
+        <ChoiceCards
+          label="Kind"
+          value={form.kind}
+          onValueChange={(kind) => set({ kind: kind as Form["kind"] })}
+          className="grid-cols-2 sm:grid-cols-2"
+          options={[
+            { value: "event", label: "Event", description: "Shows on the calendar." },
+            { value: "reminder", label: "Reminder", description: "Also notifies everyone." },
+          ]}
+        />
+        <Field label="Title">
+          {(props) => <Input {...props} required maxLength={200} value={form.title} onChange={(e) => set({ title: e.target.value })} />}
+        </Field>
+        <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
+          <Field label="Date" className="col-span-2 sm:col-span-1">
+            {(props) => <Input {...props} type="date" required value={form.on_date} onChange={(e) => set({ on_date: e.target.value })} />}
+          </Field>
+          <Field label="Starts" hint="Leave empty for all day.">
+            {(props) => <Input {...props} type="time" value={form.at_time} onChange={(e) => set({ at_time: e.target.value })} />}
+          </Field>
+          <Field label="Ends" optional error={badRange ? "The end time must be after the start time." : null}>
+            {(props) => (
+              <Input
+                {...props}
+                type="time"
+                disabled={!form.at_time}
+                value={form.at_time ? form.end_time : ""}
+                onChange={(e) => set({ end_time: e.target.value })}
+              />
+            )}
+          </Field>
         </div>
-        {badRange ? <p className="text-sm text-danger">The end time must be after the start time.</p> : null}
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Note <span className="font-normal text-muted-foreground">(optional)</span>
-          <Textarea maxLength={2000} value={form.note} onChange={(e) => set({ note: e.target.value })} />
-        </label>
+        <Field label="Note" optional>
+          {(props) => <Textarea {...props} maxLength={2000} value={form.note} onChange={(e) => set({ note: e.target.value })} />}
+        </Field>
         {form.kind === "reminder" ? (
           <p className="text-sm text-muted-foreground">
             Everyone in the project gets a note in the bell {form.at_time ? `at ${form.at_time}` : "at 09:00"} on the day
             {entry?.reminded ? " (this one has already gone out; change the date or time to send it again)" : ""}.
           </p>
         ) : null}
-        {error ? <Alert variant="destructive">{error.message}</Alert> : null}
-        <div className="flex flex-wrap justify-between gap-2">
-          {entry ? (
-            <Button
-              variant="destructive"
-              disabled={remove.isPending}
-              onClick={() => {
-                if (window.confirm(`Delete “${entry.title}” for everyone?`)) remove.mutate();
-              }}
-            >
-              Delete
-            </Button>
-          ) : (
-            <span />
-          )}
-          <div className="flex gap-2">
-            <Button variant="outline" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={save.isPending || badRange || !form.title.trim() || !form.on_date}>
-              {entry ? "Save" : "Add"}
-            </Button>
-          </div>
-        </div>
+        {error ? <Alert variant="destructive">{errorText(error)}</Alert> : null}
+        <FormActions
+          start={
+            entry ? (
+              <Button
+                variant="ghost"
+                className="text-destructive hover:text-destructive"
+                disabled={remove.isPending}
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: `Delete “${entry.title}”?`,
+                    description: `The ${entry.kind} is removed from the calendar for everyone in the project. This cannot be undone.`,
+                    confirmLabel: "Delete",
+                    destructive: true,
+                  });
+                  if (ok) remove.mutate();
+                }}
+              >
+                <Trash2Icon aria-hidden />
+                {remove.isPending ? "Deleting…" : "Delete"}
+              </Button>
+            ) : null
+          }
+        >
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" disabled={save.isPending || badRange || !form.title.trim() || !form.on_date}>
+            {save.isPending ? "Saving…" : entry ? "Save" : "Add"}
+          </Button>
+        </FormActions>
       </form>
     </Modal>
   );
