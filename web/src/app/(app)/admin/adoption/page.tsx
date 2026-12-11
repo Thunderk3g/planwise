@@ -1,10 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { DownloadIcon, FolderKanbanIcon } from "lucide-react";
 import Link from "next/link";
 
-import { ErrorState, Loading } from "@/components/page";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { DataTable, type Column } from "@/components/data-table";
+import { EmptyState, ErrorState, PageSkeleton, Section, StatStrip, TableSkeleton } from "@/components/page";
+import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
 
@@ -18,62 +20,111 @@ type Adoption = {
   }[];
   feedback: { use_cases_closed: number; use_cases_open: number; missing_open: number } | null;
 };
+type Row = Adoption["projects"][number];
 
 export default function AdoptionPage() {
   const data = useQuery({ queryKey: ["admin", "adoption"], queryFn: () => apiGet<Adoption>("/admin/adoption") });
-  if (data.isPending) return <Loading />;
-  if (data.error) return <ErrorState error={data.error} />;
+  if (data.isPending) {
+    return (
+      <PageSkeleton>
+        <TableSkeleton rows={6} columns={5} />
+      </PageSkeleton>
+    );
+  }
+  if (data.error) return <ErrorState error={data.error} onRetry={() => void data.refetch()} />;
+  const weeks = data.data.projects[0]?.weeks ?? [];
+  const columns: Column<Row>[] = [
+    {
+      key: "project",
+      header: "Project",
+      rowHeader: true,
+      sortValue: (row) => row.project.name,
+      cell: (row) => (
+        <Link href={`/p/${row.project.key}`} className="font-medium text-primary hover:underline">
+          {row.project.name}
+        </Link>
+      ),
+    },
+    {
+      key: "active",
+      header: "Active this week",
+      sortValue: (row) => row.active_share,
+      cell: (row) => (
+        <span className="whitespace-nowrap">
+          {row.active_last_7_days} of {row.members} <span className="text-muted-foreground">({Math.round(row.active_share * 100)}%)</span>
+        </span>
+      ),
+    },
+    // One column per week, oldest first. A phone shows the two above; the weeks need a wider screen.
+    ...weeks.map(
+      (week, index): Column<Row> => ({
+        key: week.week_ending,
+        header: `Week to ${formatDueDate(week.week_ending, false)}`,
+        align: "right",
+        hideBelow: "md",
+        cell: (row) => {
+          const cell = row.weeks[index];
+          return cell ? (
+            <>
+              {cell.created} <span className="text-muted-foreground">/</span> {cell.closed}
+            </>
+          ) : null;
+        },
+      }),
+    ),
+  ];
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-6">
       {data.data.feedback ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Use cases in the feedback project</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-6 text-sm">
-            <span><strong className="text-2xl">{data.data.feedback.use_cases_closed}</strong> working in Planwise</span>
-            <span><strong className="text-2xl">{data.data.feedback.use_cases_open}</strong> still open</span>
-            <span><strong className="text-2xl">{data.data.feedback.missing_open}</strong> open “Something&apos;s missing” requests</span>
-            <Link href="/p/FEED" className="self-center underline">Open the feedback project</Link>
-          </CardContent>
-        </Card>
+        <Section
+          title="Use cases in the feedback project"
+          description="What teams asked Planwise to do for them, and how much of it works today."
+          actions={
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/p/FEED">Open the feedback project</Link>
+            </Button>
+          }
+        >
+          <StatStrip
+            stats={[
+              { label: "Working in Planwise", value: data.data.feedback.use_cases_closed },
+              { label: "Still open", value: data.data.feedback.use_cases_open },
+              { label: "Open “Something's missing” requests", value: data.data.feedback.missing_open },
+            ]}
+          />
+        </Section>
       ) : null}
-      <Card>
-        <CardHeader>
-          <CardTitle>Teams</CardTitle>
-          <p className="text-sm text-muted-foreground">Active means the person changed something in Planwise in the last 7 days. Nothing here leaves the server.</p>
-        </CardHeader>
-        <CardContent className="overflow-x-auto">
-          <table className="w-full text-left text-sm">
-            <thead className="text-muted-foreground">
-              <tr className="border-b">
-                <th className="py-2 pr-3 font-medium">Project</th>
-                <th className="py-2 pr-3 font-medium">Active this week</th>
-                {data.data.projects[0]?.weeks.map((w) => (
-                  <th key={w.week_ending} className="py-2 pr-3 font-medium">Week to {formatDueDate(w.week_ending, false)}<br />created / finished</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {data.data.projects.map((row) => (
-                <tr key={row.project.key} className="border-b last:border-0">
-                  <td className="py-2 pr-3"><Link href={`/p/${row.project.key}`} className="font-medium underline">{row.project.name}</Link></td>
-                  <td className="py-2 pr-3">{row.active_last_7_days} of {row.members} ({Math.round(row.active_share * 100)}%)</td>
-                  {row.weeks.map((w) => <td key={w.week_ending} className="py-2 pr-3 tabular-nums">{w.created} / {w.closed}</td>)}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader><CardTitle>Export everything</CardTitle></CardHeader>
-        <CardContent>
-          <a className="inline-flex h-9 items-center rounded-md bg-muted px-3.5 text-sm font-medium hover:bg-border" href="/api/v1/admin/export.csv" download>
-            Download all items (CSV)
-          </a>
-        </CardContent>
-      </Card>
+      <Section
+        title="Use by project"
+        description={
+          <>
+            Active means the person changed something in Planwise in the last 7 days.
+            <span className="hidden md:inline"> Each week shows items created / items finished.</span> Nothing here leaves the server.
+          </>
+        }
+      >
+        <DataTable
+          caption="For each project: how many members were active this week, and items created and finished in each of the last weeks"
+          columns={columns}
+          rows={data.data.projects}
+          rowKey={(row) => row.project.key}
+          empty={
+            <EmptyState compact icon={<FolderKanbanIcon />} title="No projects yet">
+              Once teams work in projects, this shows how many people use each one.
+            </EmptyState>
+          }
+        />
+      </Section>
+      <Section title="Export everything" description="Every item in every project as one spreadsheet file, for a backup of your own or for analysis.">
+        <div>
+          <Button variant="outline" asChild>
+            <a href="/api/v1/admin/export.csv" download>
+              <DownloadIcon aria-hidden />
+              Download all items (CSV)
+            </a>
+          </Button>
+        </div>
+      </Section>
     </div>
   );
 }

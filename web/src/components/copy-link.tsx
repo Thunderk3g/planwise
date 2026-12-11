@@ -1,9 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { useId, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { notify } from "@/lib/notify";
 
 /**
  * Copies the text of `input`. The Clipboard API exists only on HTTPS (and localhost), so on
@@ -33,19 +35,33 @@ async function copyFrom(input: HTMLInputElement): Promise<boolean> {
 /** A one-time link an admin passes on (chat, email) when Planwise can't email it. */
 export function CopyLink({ link, label }: { link: string; label: string }) {
   const input = useRef<HTMLInputElement>(null);
+  const id = useId();
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   return (
-    <div className="flex flex-col gap-2">
-      <p className="text-sm">{label}</p>
-      <div className="flex gap-2">
-        <Input ref={input} readOnly value={link} onFocus={(e) => e.target.select()} aria-label="Link" className="font-mono text-xs" />
+    <div data-slot="copy-link" className="flex min-w-0 flex-col gap-2">
+      <p id={`${id}-label`} className="text-sm">
+        {label}
+      </p>
+      <div className="flex min-w-0 gap-2">
+        <Input
+          ref={input}
+          readOnly
+          value={link}
+          onFocus={(e) => e.target.select()}
+          aria-label="Link"
+          aria-describedby={`${id}-label`}
+          className="min-w-0 font-mono text-xs md:text-xs"
+        />
         <Button
           variant="outline"
           onClick={async () => {
             if (!input.current) return;
-            setState((await copyFrom(input.current)) ? "copied" : "failed");
+            const copied = await copyFrom(input.current);
+            setState(copied ? "copied" : "failed");
+            if (copied) notify.success("Link copied.", { id: "copy-link" });
           }}
         >
+          {state === "copied" ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
           {state === "copied" ? "Copied" : "Copy"}
         </Button>
       </div>

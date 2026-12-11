@@ -124,8 +124,10 @@ test("an admin adds a client and assigns it to a ticket", async ({ browser, page
   await expect(page.getByRole("row", { name: new RegExp(client) }).getByRole("cell").nth(3)).toHaveText("1");
   // The client picker for people offers it too.
   await page.goto("/admin");
-  await expect(page.getByRole("heading", { name: "Invite someone" })).toBeVisible();
-  await expect(page.getByLabel("Client (optional)").getByRole("option", { name: client })).toBeAttached();
+  await page.getByRole("button", { name: "Invite someone" }).click();
+  const invite = page.getByRole("dialog", { name: "Invite someone" });
+  await expect(invite.getByLabel(/^Client/).getByRole("option", { name: client })).toBeAttached();
+  await invite.getByRole("button", { name: "Cancel" }).click();
 
   // Close the ticket, so that repeated runs don't fill the open queue.
   await page.goto(`/i/${key}`);
