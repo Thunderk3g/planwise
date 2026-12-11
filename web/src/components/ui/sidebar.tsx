@@ -271,14 +271,18 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar()
+  const { toggleSidebar, isMobile, open, openMobile } = useSidebar()
 
+  // Planwise: the one named control for the menu. It says whether the menu is open, and its
+  // tooltip gives the shortcut.
   return (
     <Button
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
       variant="ghost"
       size="icon"
+      aria-expanded={isMobile ? openMobile : open}
+      title="Show or hide the menu (Ctrl+B)"
       className={cn("size-7", className)}
       onClick={(event) => {
         onClick?.(event)
@@ -299,7 +303,9 @@ function SidebarRail({ className, ...props }: React.ComponentProps<"button">) {
     <button
       data-sidebar="rail"
       data-slot="sidebar-rail"
-      aria-label="Show or hide the menu"
+      // Planwise: a mouse-only shortcut for the "Menu" button; hidden from assistive tech so
+      // the menu has one named control.
+      aria-hidden="true"
       tabIndex={-1}
       onClick={toggleSidebar}
       title="Show or hide the menu"

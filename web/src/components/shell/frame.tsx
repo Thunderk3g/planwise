@@ -16,7 +16,7 @@
 import { LogOutIcon, SearchIcon, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { isActivePath, type NavGroup } from "@/components/shell/nav";
 import { UserAvatar } from "@/components/user-avatar";
@@ -76,6 +76,7 @@ export function ShellFrame({
       >
         Skip to content
       </a>
+      <CloseOnNavigate />
       {sidebar}
       <SidebarInset>
         {topBar}
@@ -87,6 +88,22 @@ export function ShellFrame({
       </SidebarInset>
     </SidebarProvider>
   );
+}
+
+/**
+ * Closes the phone menu after going somewhere. It lives in the frame, not in the menu: the
+ * menu's content is only mounted while the sheet is open, and must not close it on opening.
+ */
+function CloseOnNavigate() {
+  const pathname = usePathname();
+  const { setOpenMobile } = useSidebar();
+  const last = useRef(pathname);
+  useEffect(() => {
+    if (last.current === pathname) return;
+    last.current = pathname;
+    setOpenMobile(false);
+  }, [pathname, setOpenMobile]);
+  return null;
 }
 
 /** The menu column: the product name on top, the groups, and a footer (the credit). */
@@ -113,16 +130,6 @@ export function ShellBrand({ name, href = "/", className }: { name: string; href
   );
 }
 
-/** Closes the phone menu after going somewhere. Render it once inside the sidebar. */
-function CloseOnNavigate() {
-  const pathname = usePathname();
-  const { setOpenMobile } = useSidebar();
-  useEffect(() => {
-    setOpenMobile(false);
-  }, [pathname, setOpenMobile]);
-  return null;
-}
-
 const MENU_BUTTON = "text-muted-foreground max-lg:h-11 max-lg:text-base [&>svg]:size-[18px]";
 
 /** The groups of places. Each link is the current one (aria-current="page") on its own paths. */
@@ -130,7 +137,6 @@ export function ShellNav({ groups, label = "Main" }: { groups: NavGroup[]; label
   const pathname = usePathname();
   return (
     <nav aria-label={label}>
-      <CloseOnNavigate />
       {groups.map((group) => (
         <SidebarGroup key={group.id}>
           {group.label ? <SidebarGroupLabel>{group.label}</SidebarGroupLabel> : null}
