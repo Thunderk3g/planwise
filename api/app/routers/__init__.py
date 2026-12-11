@@ -11,6 +11,7 @@ from app.routers import (
     reports,
     search,
     service_desk,
+    support,
 )
 
 ROUTERS = (
@@ -25,5 +26,6 @@ ROUTERS = (
     planning.router,
     service_desk.router,
     portal.router,
+    support.router,
     admin.router,
 )

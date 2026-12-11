@@ -347,7 +347,7 @@ def test_overdue_targets_alert_the_desk_once(
     assert note.payload["target"] == "first_response"
     bell = desk.admin_api.get("/notifications").json()
     texts = [n["text"] for n in bell["items"]]
-    assert "IT-1 missed its first response target: Screen flickers" in texts
+    assert "IT-1 (L1) missed its first response target: Screen flickers" in texts
 
 
 def test_requesters_see_ticket_notifications_in_the_portal(app: FastAPI, db: Session) -> None:

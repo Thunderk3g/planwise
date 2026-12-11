@@ -25,6 +25,7 @@ from app.models import (
     ProjectMember,
     User,
 )
+from app.services import clients
 from app.services.auth import invite_out, revoke_sessions
 from app.services.common import audit, field_error, utcnow
 
@@ -38,6 +39,16 @@ def list_users(db: Session, limiter: RateLimiter) -> dict[str, Any]:
             select(ProjectMember.user_id, func.count()).group_by(ProjectMember.user_id)
         ).all()
     )
+    rows = db.scalars(
+        select(User).order_by(User.is_active.desc(), func.lower(User.display_name))
+    ).all()
+    pending = db.scalars(
+        select(Invite)
+        .where(Invite.accepted_at.is_(None), Invite.revoked_at.is_(None))
+        .order_by(Invite.created_at.desc())
+        .limit(200)
+    ).all()
+    client_rows = clients.by_id(db, [u.client_id for u in rows] + [i.client_id for i in pending])
     users = [
         {
             "id": u.id,
@@ -46,25 +57,23 @@ def list_users(db: Session, limiter: RateLimiter) -> dict[str, Any]:
             "is_admin": u.is_admin,
             "is_active": u.is_active,
             "account_type": u.account_type,
+            "client": clients.brief(client_rows.get(u.client_id) if u.client_id else None),
             "last_login_at": u.last_login_at,
             "created_at": u.created_at,
             "deactivated_at": u.deactivated_at,
             "projects": project_counts.get(u.id, 0),
             "sign_in_locked": limiter.is_locked(u.email),
         }
-        for u in db.scalars(
-            select(User).order_by(User.is_active.desc(), func.lower(User.display_name))
-        )
+        for u in rows
     ]
     projects = {p.id: p for p in db.scalars(select(Project))}
     invites = [
-        invite_out(i, projects.get(i.project_id) if i.project_id else None)
-        for i in db.scalars(
-            select(Invite)
-            .where(Invite.accepted_at.is_(None), Invite.revoked_at.is_(None))
-            .order_by(Invite.created_at.desc())
-            .limit(200)
+        invite_out(
+            i,
+            projects.get(i.project_id) if i.project_id else None,
+            client_rows.get(i.client_id) if i.client_id else None,
         )
+        for i in pending
     ]
     return {"users": users, "invites": invites}
 
@@ -131,6 +140,22 @@ def update_user(
             target_id=user.id,
             ip=ip,
         )
+    if "client_id" in changes:
+        client_id = clients.check(db, changes["client_id"])
+        if client_id != user.client_id:
+            audit(
+                db,
+                actor.user_id,
+                "user.client_changed",
+                target_type="user",
+                target_id=user.id,
+                ip=ip,
+                details={
+                    "from": str(user.client_id) if user.client_id else None,
+                    "to": str(client_id) if client_id else None,
+                },
+            )
+            user.client_id = client_id
     db.flush()
     return {
         "id": user.id,
@@ -139,6 +164,7 @@ def update_user(
         "is_admin": user.is_admin,
         "is_active": user.is_active,
         "account_type": user.account_type,
+        "client": clients.brief_of(db, user.client_id),
     }
 
 

@@ -2,6 +2,8 @@
 
 Operations becomes a service desk with three request types, a portal-only requester (not a
 member) and four tickets in different states. Skipped when the desk is already set up.
+Support operations (clients, SLA levels, escalation, time on tickets) follow in
+app/demo_support.py.
 """
 
 from __future__ import annotations
@@ -28,35 +30,39 @@ PORTAL_INTRO = (
     "\n\nWe answer IT problems within 4 hours on working days. For anything urgent, call "
     "extension 200."
 )
-# name, description, form hint, priority, first response hours, resolution hours, assignee
+# name, description, form hint, priority, first response hours, resolution hours, assignee,
+# support level
 REQUEST_TYPES = (
     (
         "IT problem",
         "Laptop, printer, Wi-Fi or email not working.",
         "Tell us which device it is and what you see on the screen.",
-        2, 4, 24, "chandra@example.com",
+        2, 4, 24, "chandra@example.com", "L1",
     ),
     (
         "Purchase request",
         "Office supplies, equipment and software.",
         "Add a link to the item and say who approved the cost.",
-        3, 8, 72, None,
+        3, 8, 72, None, "L1",
     ),
     (
         "New starter setup",
         "A laptop, email and access for someone joining.",
         "Give the person's name, start date and team.",
-        3, 24, 120, "asha@example.com",
+        3, 24, 120, "asha@example.com", "L2",
     ),
 )  # fmt: skip
 
 
-def _requester(session: Session, password: str) -> User:
-    user = find_user_by_email(session, REQUESTER_EMAIL)
+def requester(
+    session: Session, password: str, email: str = REQUESTER_EMAIL, name: str = "Gita Poudel"
+) -> User:
+    """The portal-only requester account with this email, created when it is missing."""
+    user = find_user_by_email(session, email)
     if user is None:
         user = User(
-            email=REQUESTER_EMAIL,
-            display_name="Gita Poudel",
+            email=email,
+            display_name=name,
             password_hash=hash_password(password),
             account_type="requester",
         )
@@ -66,7 +72,7 @@ def _requester(session: Session, password: str) -> User:
     return user
 
 
-def _comment(
+def agent_comment(
     session: Session,
     settings: Settings,
     project: Project,
@@ -120,7 +126,7 @@ def _comment(
 
 def seed_desk(session: Session, settings: Settings, users: dict[str, User], password: str) -> int:
     """Returns the tickets created."""
-    requester = _requester(session, password)
+    gita = requester(session, password)
     found = session.scalar(select(Project).where(Project.key == DESK_KEY))
     if (
         found is None
@@ -144,9 +150,8 @@ def seed_desk(session: Session, settings: Settings, users: dict[str, User], pass
         details={"enabled": True, "portal_intro": True},
     )
     types: dict[str, RequestType] = {}
-    for position, (name, description, hint, priority, first, resolution, assignee) in enumerate(
-        REQUEST_TYPES
-    ):
+    for position, spec in enumerate(REQUEST_TYPES):
+        name, description, hint, priority, first, resolution, assignee, level = spec
         request_type = RequestType(
             project_id=project.id,
             name=name,
@@ -156,6 +161,7 @@ def seed_desk(session: Session, settings: Settings, users: dict[str, User], pass
             first_response_hours=first,
             resolution_hours=resolution,
             default_assignee_id=users[assignee].id if assignee else None,
+            default_level=level,
             position=position,
         )
         session.add(request_type)
@@ -179,7 +185,7 @@ def seed_desk(session: Session, settings: Settings, users: dict[str, User], pass
 
     # 1. New: raised a little while ago, nobody has answered yet.
     raise_ticket(
-        session, settings, project, types["IT problem"], requester,
+        session, settings, project, types["IT problem"], gita,
         "Printer on the second floor jams every morning",
         "The big printer near the stairs jams on the first job of the day. After clearing it "
         "twice it works.",
@@ -188,20 +194,20 @@ def seed_desk(session: Session, settings: Settings, users: dict[str, User], pass
 
     # 2. Under way: a public reply from the agent and an internal note the requester never sees.
     mail_ticket, mail = raise_ticket(
-        session, settings, project, types["IT problem"], requester,
+        session, settings, project, types["IT problem"], gita,
         "Email on my phone stopped syncing",
         "Since yesterday my work email does not update on my phone. The laptop is fine.",
         now - timedelta(hours=5),
     )  # fmt: skip
     apply_status(session, settings, project, mail, in_progress, chandra.id, chandra.display_name)
-    _comment(
+    agent_comment(
         session, settings, project, mail, mail_ticket, chandra,
         "Thanks Gita. Please remove the account from the phone and add it again, then tell us "
         "if it syncs.",
         now - timedelta(hours=4),
         internal=False,
     )  # fmt: skip
-    _comment(
+    agent_comment(
         session, settings, project, mail, mail_ticket, chandra,
         "Third phone this week after the mail server update. If re-adding fails, reset the "
         "device token.",
@@ -211,13 +217,13 @@ def seed_desk(session: Session, settings: Settings, users: dict[str, User], pass
 
     # 3. Resolved in time and rated by the requester.
     headset_ticket, headset = raise_ticket(
-        session, settings, project, types["Purchase request"], requester,
+        session, settings, project, types["Purchase request"], gita,
         "Order a headset for calls",
         "I take customer calls all day and need a headset with a microphone. My manager "
         "approved it.",
         now - timedelta(days=2),
     )  # fmt: skip
-    _comment(
+    agent_comment(
         session, settings, project, headset, headset_ticket, asha,
         "Ordered today. It should arrive on Thursday and we will bring it to your desk.",
         headset_ticket.created_at + timedelta(hours=3),
@@ -229,11 +235,11 @@ def seed_desk(session: Session, settings: Settings, users: dict[str, User], pass
     headset_ticket.satisfaction_comment = "Quick and friendly, thank you!"
     headset_ticket.rated_at = now - timedelta(hours=12)
     headset_ticket.updated_at = now - timedelta(hours=12)
-    event(session, headset, requester.id, "field_changed", "satisfaction", None, 5)
+    event(session, headset, gita.id, "field_changed", "satisfaction", None, 5)
 
     # 4. Still waiting: the first-response target has passed.
     raise_ticket(
-        session, settings, project, types["New starter setup"], requester,
+        session, settings, project, types["New starter setup"], gita,
         "Laptop and email for Sunita, who starts on Sunday",
         "Sunita Lama joins the call centre team on Sunday. She needs a laptop, an email account "
         "and the shared drive.",

@@ -13,7 +13,8 @@ import json
 import re
 import uuid
 from collections.abc import Sequence
-from datetime import datetime, timedelta
+from datetime import datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import Select, and_, case, func, or_, select
@@ -26,17 +27,30 @@ from app.core.markdown import mentioned_user_ids, render
 from app.core.session import iso
 from app.core.text import clean, clean_line
 from app.models import (
+    Client,
     Comment,
+    EscalationContact,
     Issue,
     Project,
     ProjectMember,
     RequestType,
     Status,
     Ticket,
+    TimeLog,
     User,
 )
+from app.services import clients
 from app.services.common import audit, field_error, user_brief, users_by_id, utcnow
 from app.services.notify import notify
+from app.services.ticket_levels import (
+    ClientFilter,
+    check_level,
+    due_times,
+    escalation_contacts_out,
+    levels_out,
+    set_escalation_contacts,
+    set_levels,
+)
 
 AT_RISK_SHARE = 0.25
 MAX_INTRO = 5000
@@ -62,11 +76,18 @@ def sla_state(
     return "at_risk" if window > 0 and left <= window * AT_RISK_SHARE else "on_track"
 
 
+def elapsed_hours(ticket: Ticket, issue: Issue, now: datetime) -> float:
+    """Hours from the ticket's creation to its resolution (or now), to one decimal place."""
+    return round(((issue.resolved_at or now) - ticket.created_at).total_seconds() / 3600, 1)
+
+
 def ticket_out(
     ticket: Ticket,
     issue: Issue,
     requester: User | None,
     request_type: RequestType | None,
+    client: Client | None = None,
+    logged_hours: Decimal = Decimal(0),
     now: datetime | None = None,
 ) -> dict[str, Any]:
     at = now or utcnow()
@@ -81,6 +102,8 @@ def ticket_out(
         "request_type": {"id": request_type.id, "name": request_type.name}
         if request_type
         else None,
+        "client": clients.brief(client),
+        "level": ticket.level,
         "waiting_on": ticket.waiting_on,
         "first_responded_at": ticket.first_responded_at,
         "first_response": {
@@ -93,6 +116,8 @@ def ticket_out(
             "due_at": ticket.resolution_due_at,
             "state": sla_state(ticket.created_at, ticket.resolution_due_at, issue.resolved_at, at),
         },
+        "elapsed_hours": elapsed_hours(ticket, issue, at),
+        "logged_hours": float(round(logged_hours, 2)),
         "satisfaction": ticket.satisfaction,
         "satisfaction_comment": ticket.satisfaction_comment,
         "rated_at": ticket.rated_at,
@@ -105,9 +130,7 @@ def ticket_out_for(db: Session, issue: Issue) -> dict[str, Any] | None:
     ticket = db.get(Ticket, issue.id)
     if ticket is None:
         return None
-    requester = db.get(User, ticket.requester_id)
-    request_type = db.get(RequestType, ticket.request_type_id) if ticket.request_type_id else None
-    return ticket_out(ticket, issue, requester, request_type)
+    return tickets_out(db, [(ticket, issue)])[issue.id]
 
 
 def tickets_out(
@@ -121,6 +144,19 @@ def tickets_out(
         if type_ids
         else {}
     )
+    client_rows = clients.by_id(db, [ticket.client_id for ticket, _ in rows])
+    issue_ids = [issue.id for _, issue in rows]
+    hours: dict[uuid.UUID, Decimal] = (
+        dict(
+            db.execute(  # type: ignore[arg-type]
+                select(TimeLog.issue_id, func.sum(TimeLog.hours))
+                .where(TimeLog.issue_id.in_(issue_ids))
+                .group_by(TimeLog.issue_id)
+            ).all()
+        )
+        if issue_ids
+        else {}
+    )
     now = utcnow()
     return {
         issue.id: ticket_out(
@@ -128,6 +164,8 @@ def tickets_out(
             issue,
             users.get(ticket.requester_id),
             types.get(ticket.request_type_id) if ticket.request_type_id else None,
+            client_rows.get(ticket.client_id) if ticket.client_id else None,
+            hours.get(issue.id, Decimal(0)),
             now,
         )
         for ticket, issue in rows
@@ -276,6 +314,7 @@ def request_type_out(
         "description": request_type.description,
         "form_hint": request_type.form_hint,
         "default_priority": request_type.default_priority,
+        "default_level": request_type.default_level,
         "first_response_hours": request_type.first_response_hours,
         "resolution_hours": request_type.resolution_hours,
         "default_assignee": user_brief(assignee),
@@ -324,6 +363,8 @@ def service_desk_out(db: Session, project: Project) -> dict[str, Any]:
         "portal_intro": project.portal_intro,
         "portal_intro_html": render(project.portal_intro),
         "request_types": _request_types_out(db, project.id, types),
+        "levels": levels_out(db, project.id),
+        "escalation_contacts": escalation_contacts_out(db, project.id),
     }
 
 
@@ -345,6 +386,14 @@ def update_service_desk(ctx: Ctx, changes: dict[str, Any]) -> dict[str, Any]:
         if intro != project.portal_intro:
             project.portal_intro = intro
             changed["portal_intro"] = True
+    if changes.get("levels") is not None:
+        set_levels(ctx.db, project.id, changes["levels"])
+        changed["levels"] = [level["level"] for level in changes["levels"]]
+    if "escalation_user_ids" in changes:
+        ids = changes["escalation_user_ids"]
+        if ids is None:
+            raise field_error("escalation_user_ids", "Give a list of people (it can be empty).")
+        changed["escalation_user_ids"] = set_escalation_contacts(ctx.db, project.id, ids)
     if changed:
         touch(project)
         audit(
@@ -426,6 +475,9 @@ def create_request_type(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
         description=_text(data.get("description"), "description", 500),
         form_hint=_text(data.get("form_hint"), "form_hint", 2000),
         default_priority=data.get("default_priority") or 3,
+        default_level="L1"
+        if data.get("default_level") is None
+        else check_level(data["default_level"], "default_level"),
         first_response_hours=data.get("first_response_hours"),
         resolution_hours=data.get("resolution_hours"),
         default_assignee_id=data.get("default_assignee_id"),
@@ -462,6 +514,8 @@ def update_request_type(ctx: Ctx, changes: dict[str, Any]) -> dict[str, Any]:
         request_type.form_hint = _text(changes["form_hint"], "form_hint", 2000)
     if changes.get("default_priority") is not None:
         request_type.default_priority = changes["default_priority"]
+    if "default_level" in changes:
+        request_type.default_level = check_level(changes["default_level"], "default_level")
     if "first_response_hours" in changes:
         request_type.first_response_hours = changes["first_response_hours"]
     if "resolution_hours" in changes:
@@ -551,7 +605,13 @@ def _decode_offset(cursor: str) -> int:
 
 
 def queue(
-    ctx: Ctx, view: str, request_type_id: uuid.UUID | None, cursor: str | None, limit: int
+    ctx: Ctx,
+    view: str,
+    request_type_id: uuid.UUID | None,
+    cursor: str | None,
+    limit: int,
+    client: ClientFilter | None = None,
+    level: str | None = None,
 ) -> dict[str, Any]:
     from app.services.issues import issues_out
 
@@ -566,6 +626,10 @@ def queue(
     )
     if request_type_id is not None:
         base = base.where(Ticket.request_type_id == request_type_id)
+    if client is not None:
+        base = base.where(client.condition(Ticket.client_id))
+    if level is not None:
+        base = base.where(Ticket.level == level)
     counts = {}
     for name in QUEUE_VIEWS:
         if name == "resolved":
@@ -636,6 +700,7 @@ def desks(db: Session) -> list[dict[str, Any]]:
                     "name": t.name,
                     "description": t.description,
                     "form_hint": t.form_hint,
+                    "default_level": t.default_level,
                 }
                 for t in types[project.id]
             ],
@@ -719,18 +784,21 @@ def _add_ticket(
     requester_id: uuid.UUID,
     at: datetime,
 ) -> Ticket:
-    """The ticket row for a new issue raised at `at`, with its SLA due times."""
+    """The ticket row for a new issue raised at `at`, with its level and SLA due times. The
+    ticket's client is the requester's, else the desk project's (docs/support-operations.md)."""
+    requester_client = db.scalar(select(User.client_id).where(User.id == requester_id))
+    first_response_due, resolution_due = due_times(
+        db, project.id, request_type, request_type.default_level, at
+    )
     ticket = Ticket(
         issue_id=issue.id,
         project_id=project.id,
         request_type_id=request_type.id,
         requester_id=requester_id,
-        first_response_due_at=at + timedelta(hours=request_type.first_response_hours)
-        if request_type.first_response_hours
-        else None,
-        resolution_due_at=at + timedelta(hours=request_type.resolution_hours)
-        if request_type.resolution_hours
-        else None,
+        client_id=requester_client or project.client_id,
+        level=request_type.default_level,
+        first_response_due_at=first_response_due,
+        resolution_due_at=resolution_due,
         waiting_on="agent",
         last_public_activity_at=at,
         created_at=at,
@@ -1029,9 +1097,10 @@ def rate(ctx: Ctx, satisfaction: int, comment: str | None) -> dict[str, Any]:
 
 # --- the hourly SLA alert task --------------------------------------------------------------
 def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
-    """Tell the assignee (or every desk admin when nobody is assigned) once per SLA target a
-    live ticket has passed without being met. The dedupe key keeps each alert to a single
-    notification per person, however often the task runs."""
+    """Tell the assignee (or every desk admin when nobody is assigned) and the desk's
+    escalation contacts once per SLA target a live ticket has passed without being met. The
+    dedupe key keeps each alert to a single notification per person, however often the task
+    runs."""
     now = utcnow()
     rows = session.execute(
         select(Ticket, Issue, Project)
@@ -1051,9 +1120,23 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
             ),
         )
     ).all()
+    client_rows = clients.by_id(session, [ticket.client_id for ticket, _, _ in rows])
+    contacts: dict[uuid.UUID, list[uuid.UUID]] = {}
+    project_ids = {project.id for _, _, project in rows}
+    if project_ids:
+        for contact in session.scalars(
+            select(EscalationContact).where(EscalationContact.project_id.in_(project_ids))
+        ):
+            contacts.setdefault(contact.project_id, []).append(contact.user_id)
     sent = 0
     for ticket, issue, project in rows:
-        recipients = [issue.assignee_id] if issue.assignee_id else desk_admins(session, project.id)
+        recipients: list[uuid.UUID | None] = (
+            [issue.assignee_id] if issue.assignee_id else list(desk_admins(session, project.id))
+        )
+        # Escalation contacts hear about every missed target on their desk. notify() sends once
+        # per person, and the dedupe key keeps it to once per target.
+        recipients.extend(contacts.get(project.id, []))
+        client = client_rows.get(ticket.client_id) if ticket.client_id else None
         targets: list[tuple[str, datetime]] = []
         if (
             ticket.first_response_due_at is not None
@@ -1078,6 +1161,8 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
                     "issue_title": issue.title,
                     "target": name,
                     "due_at": iso(due),
+                    "level": ticket.level,
+                    "client_name": client.name if client else None,
                 },
                 dedupe_key=f"sla:{issue.id}:{name}",
             )

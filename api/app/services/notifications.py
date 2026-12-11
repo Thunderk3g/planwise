@@ -58,6 +58,9 @@ def describe(kind: str, payload: dict[str, Any]) -> str:
         return f"Your request {key} is now {payload.get('status', 'updated')}: {title}"
     if kind == "sla_breached":
         target = "first response" if payload.get("target") == "first_response" else "resolution"
+        level = payload.get("level")
+        if level:
+            return f"{key} ({level}) missed its {target} target: {title}"
         return f"{key} missed its {target} target: {title}"
     return f"{actor} updated {key}: {title}"
 

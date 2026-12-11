@@ -26,6 +26,7 @@ from app.core.security import (
 from app.core.session import ABSOLUTE_TIMEOUT, IDLE_TIMEOUT, Actor, iso
 from app.core.text import clean_line
 from app.models import (
+    Client,
     Invite,
     NotificationPref,
     PasswordReset,
@@ -34,6 +35,7 @@ from app.models import (
     User,
     UserSession,
 )
+from app.services import clients
 from app.services.common import audit, check_email, field_error, find_user_by_email, utcnow
 
 logger = logging.getLogger("taskhub.auth")
@@ -168,6 +170,7 @@ def me(db: Session, settings: Settings, actor: Actor) -> dict[str, Any]:
             "display_name": user.display_name,
             "is_admin": user.is_admin,
             "account_type": user.account_type,
+            "client": clients.brief_of(db, user.client_id),
         },
         "csrf_token": csrf_token(settings.taskhub_secret_key.get_secret_value(), actor.session_id),
         "build": settings.taskhub_version,
@@ -197,7 +200,9 @@ def change_password(db: Session, actor: Actor, current: str, new: str) -> None:
 
 
 # --- invites ------------------------------------------------------------------------
-def invite_out(invite: Invite, project: Project | None = None) -> dict[str, Any]:
+def invite_out(
+    invite: Invite, project: Project | None = None, client: Client | None = None
+) -> dict[str, Any]:
     now = utcnow()
     if invite.accepted_at:
         state = "accepted"
@@ -216,6 +221,7 @@ def invite_out(invite: Invite, project: Project | None = None) -> dict[str, Any]
         if project
         else None,
         "project_role": invite.project_role,
+        "client": clients.brief(client),
         "expires_at": invite.expires_at,
         "created_at": invite.created_at,
         "state": state,
@@ -233,6 +239,7 @@ def create_invite(
     project_role: str | None = None,
     ip: str | None = None,
     account_type: str = "staff",
+    client_id: uuid.UUID | None = None,
 ) -> tuple[Invite, str, Project | None]:
     email = check_email(email)
     if account_type not in ACCOUNT_TYPES:
@@ -248,6 +255,7 @@ def create_invite(
             "conflict",
             message="Someone with this email already has an account. Add them to projects instead.",
         )
+    client_id = clients.check(db, client_id)
     project = None
     if project_key:
         project = db.scalar(select(Project).where(Project.key == project_key.upper()))
@@ -276,6 +284,7 @@ def create_invite(
         project_role=project_role,
         expires_at=now + INVITE_TTL,
         account_type=account_type,
+        client_id=client_id,
     )
     db.add(invite)
     db.flush()
@@ -291,6 +300,7 @@ def create_invite(
             "make_admin": make_admin,
             "project": project_key,
             "account_type": account_type,
+            "client_id": str(client_id) if client_id else None,
         },
     )
     return invite, f"{settings.public_url}/accept#token={token}", project
@@ -343,6 +353,7 @@ def accept_invite(
         password_hash=hash_password(password),
         is_admin=invite.make_admin and not requester,
         account_type=invite.account_type,
+        client_id=invite.client_id,
         password_changed_at=utcnow(),
     )
     db.add(user)

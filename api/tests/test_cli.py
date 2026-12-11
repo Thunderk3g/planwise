@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -9,8 +11,9 @@ from sqlalchemy.orm import Session
 from app import cli
 from app.core.errors import AppError
 from app.db import Database
-from app.demo import seed_demo
-from app.models import Invite, Issue, Project, ProjectMember, RequestType, Ticket, User
+from app.demo import PEOPLE, seed_demo
+from app.models import Invite, Issue, Project, ProjectMember, RequestType, Ticket, TimeLog, User
+from app.services.common import utcnow
 
 
 def test_invite_admin_creates_the_feedback_project(
@@ -46,8 +49,11 @@ def test_create_user_can_make_a_requester(database: Database, db: Session) -> No
 def test_seed_demo_and_e2e_are_repeatable(database: Database, settings, db: Session) -> None:
     assert "demo-requester@example.com" in seed_demo(settings, database, "demo password 1")
     count = db.scalar(select(func.count()).select_from(Issue))
-    assert db.scalar(select(func.count()).select_from(Ticket)) == 4
+    # The people and the two requesters.
+    assert db.scalar(select(func.count()).select_from(User)) == len(PEOPLE) + 2
+    assert db.scalar(select(func.count()).select_from(Ticket)) == 6
     assert db.scalar(select(func.count()).select_from(RequestType)) == 3
+    assert (db.scalar(select(func.count()).select_from(TimeLog)) or 0) > 0
     assert "(0 new items)" in seed_demo(settings, database, "demo password 1")
     cli.seed_e2e(database)
     cli.seed_e2e(database)
@@ -143,15 +149,61 @@ def test_the_demo_requester_sees_their_tickets_in_the_portal(
     assert agent.login("chandra@example.com", "demo password 1").status_code == 200
     comments = agent.get(f"/issues/{mail['key']}/comments").json()
     assert [c["is_internal"] for c in comments] == [False, True]
+    # Gita's four tickets and two from a second client.
     queue = agent.get("/projects/OPS/queue?view=open").json()
-    assert len(queue["items"]) == 3
-    assert queue["counts"]["breached"] == 1
-    assert queue["counts"]["waiting_on_requester"] == 1
+    assert len(queue["items"]) == 4
+    assert queue["counts"]["breached"] == 2
+    assert queue["counts"]["waiting_on_requester"] == 2
     resolved = agent.get("/projects/OPS/queue?view=resolved").json()["items"]
-    assert len(resolved) == 1
-    assert resolved[0]["ticket"]["first_response"]["state"] == "met"
-    assert resolved[0]["ticket"]["resolution"]["state"] == "met"
+    assert len(resolved) == 2
+    ticket = next(
+        i["ticket"] for i in resolved if i["issue"]["title"] == "Order a headset for calls"
+    )
+    assert ticket["first_response"]["state"] == "met"
+    assert ticket["resolution"]["state"] == "met"
 
     # Not a member of the desk project.
     requester_id = db.scalar(select(User.id).where(User.email == "demo-requester@example.com"))
     assert db.scalar(select(ProjectMember).where(ProjectMember.user_id == requester_id)) is None
+
+
+def test_the_support_reports_have_demo_data(app, database: Database, settings) -> None:
+    from app.demo_support import CLIENTS
+    from tests.helpers import Api
+
+    seed_demo(settings, database, "demo password 1")
+    admin = Api(app)
+    assert admin.login("demo-admin@example.com", "demo password 1").status_code == 200
+    clients = {c["name"]: c for c in admin.get("/admin/clients").json()}
+    assert sorted(clients) == sorted(name for name, _ in CLIENTS)
+    assert clients["Everest Insurance"]["user_count"] == 1
+    assert clients["Everest Insurance"]["project_count"] == 1
+    assert clients["Everest Insurance"]["open_tickets"] == 3
+    assert clients["Himalayan Bank"]["open_tickets"] == 1
+
+    desk = admin.get("/projects/OPS/service-desk").json()
+    assert desk["levels"][0]["resolution_hours"] == 24
+    assert [c["display_name"] for c in desk["escalation_contacts"]] == ["Sita Admin"]
+    types = {t["name"]: t for t in desk["request_types"]}
+    assert types["New starter setup"]["default_level"] == "L2"
+
+    overview = admin.get("/support/overview").json()
+    assert overview["totals"] == {"open": 4, "closed": 2, "breached": 3}
+    assert [c["client"]["name"] for c in overview["by_client"]] == [
+        "Everest Insurance",
+        "Himalayan Bank",
+    ]
+
+    sla = admin.get("/support/sla-report").json()
+    assert len(sla["items"]) == 3
+    assert any(i["state"] == "missed" and i["overdue_hours"] == 2.0 for i in sla["items"])
+    assert sla["summary"] == {"L1": 1, "L2": 2, "L3": 0}
+
+    today = utcnow().astimezone(settings.tz).date()
+    report = admin.get(f"/reports/time?from={today - timedelta(days=30)}&to={today}").json()
+    assert report["totals"]["support_hours"] == 8.5
+    assert report["totals"]["implementation_hours"] > 0
+    by_client = {c["client"]["name"]: c for c in report["by_client"] if c["client"] is not None}
+    assert by_client["Everest Insurance"]["implementation_hours"] > 0
+    assert by_client["Himalayan Bank"]["support_hours"] == 7.0
+    assert by_client["Everest Insurance"]["support_hours"] == 1.5

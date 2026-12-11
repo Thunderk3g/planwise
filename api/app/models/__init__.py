@@ -7,6 +7,7 @@ from app.models.job_run import JobRun
 from app.models.notification import Notification, SavedFilter
 from app.models.planning import IssueDependency, Phase, TaskList, TimeLog
 from app.models.project import Label, Project, ProjectGroup, ProjectMember, Sprint, Status
+from app.models.support import Client, EscalationContact, SupportLevel
 from app.models.ticket import RequestType, Ticket
 from app.models.user import (
     AuditEvent,
@@ -22,8 +23,10 @@ __all__ = [
     "Attachment",
     "AuditEvent",
     "Base",
+    "Client",
     "Comment",
     "CustomField",
+    "EscalationContact",
     "Invite",
     "Issue",
     "IssueDependency",
@@ -44,6 +47,7 @@ __all__ = [
     "SavedFilter",
     "Sprint",
     "Status",
+    "SupportLevel",
     "TaskList",
     "Team",
     "TeamMember",

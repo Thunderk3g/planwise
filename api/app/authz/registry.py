@@ -110,6 +110,11 @@ _ALL: tuple[Action, ...] = (
     _user("project_groups.list"),
     _user("project_templates.list"),
     _user("teams.list"),
+    # Support operations (docs/support-operations.md): staff only, never requesters.
+    _user("clients.list"),
+    _user("support.overview"),
+    _user("support.sla_report"),
+    _user("reports.time"),
     # Global admin
     _admin("projects.create", write=True),
     _admin("admin.users.list"),
@@ -128,6 +133,9 @@ _ALL: tuple[Action, ...] = (
     _admin("teams.create", write=True),
     _admin("teams.update", write=True),
     _admin("teams.delete", write=True),
+    _admin("admin.clients.list"),
+    _admin("admin.clients.create", write=True),
+    _admin("admin.clients.update", write=True),
     # Project
     _read("project.read", "project"),
     _project_admin("project.update", "project"),
@@ -209,6 +217,7 @@ _ALL: tuple[Action, ...] = (
     _member("issue.time_logs.set_day", "issue"),
     _member("issue.follow", "issue"),
     _member("issue.unfollow", "issue"),
+    _member("ticket.update", "issue"),
     # Comment (owner rules in services: authors edit their own; admins may delete any)
     _member("comment.update", "comment"),
     _member("comment.delete", "comment"),

@@ -26,6 +26,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, created_at_column, in_list, updated_at_column, uuid_pk
+from app.models.support import LEVELS
 
 WAITING_ON = ("agent", "requester")
 
@@ -44,6 +45,7 @@ class RequestType(Base):
         CheckConstraint(
             "resolution_hours IS NULL OR resolution_hours BETWEEN 1 AND 8760", name="resolution"
         ),
+        CheckConstraint(in_list("default_level", LEVELS), name="default_level"),
         Index(
             "uq_request_types_project_id_lower_name", "project_id", text("lower(name)"), unique=True
         ),
@@ -64,6 +66,8 @@ class RequestType(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = updated_at_column()
+    # The support level a new ticket of this type starts at (docs/support-operations.md).
+    default_level: Mapped[str] = mapped_column(Text, server_default=text("'L1'"))
 
 
 class Ticket(Base):
@@ -83,6 +87,7 @@ class Ticket(Base):
         CheckConstraint(
             "satisfaction IS NULL OR satisfaction BETWEEN 1 AND 5", name="satisfaction"
         ),
+        CheckConstraint(in_list("level", LEVELS), name="level"),
     )
 
     issue_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -99,3 +104,7 @@ class Ticket(Base):
     rated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = updated_at_column()
+    client_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("clients.id", ondelete="SET NULL"), index=True
+    )
+    level: Mapped[str] = mapped_column(Text, server_default=text("'L1'"))

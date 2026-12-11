@@ -5,7 +5,8 @@ spread of items in English, Nepali and Nepali written in Latin letters, then the
 demo (app/demo_plan.py): groups, teams, a flagship project with phases, task lists, time
 logs and the rest, and two projects built from the template gallery. Operations also gets
 a service desk with request types and a few tickets from a portal-only requester
-(app/demo_desk.py). Safe to run twice: existing people and projects are kept.
+(app/demo_desk.py), then clients, SLA levels, an escalation contact and time logged on
+tickets (app/demo_support.py). Safe to run twice: existing people and projects are kept.
 """
 
 from __future__ import annotations
@@ -227,6 +228,9 @@ def seed_demo(settings: Settings, db: Database, password: str) -> str:
         from app.demo_desk import seed_desk
 
         created += seed_desk(session, settings, users, password)
+        from app.demo_support import seed_support
+
+        created += seed_support(session, settings, users, password, today)
     return (
         f"Demo data ready ({created} new items). "
         "Sign in as demo-admin@example.com with the password you chose, "

@@ -80,6 +80,10 @@ class Project(Base):
     # A service desk appears in the help portal and receives tickets (docs/ticketing.md).
     service_desk_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
     portal_intro: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    # The client an implementation project is for (docs/support-operations.md).
+    client_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("clients.id", ondelete="SET NULL"), index=True
+    )
 
 
 class ProjectMember(Base):

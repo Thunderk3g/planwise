@@ -332,6 +332,8 @@ def test_ticket_kinds_have_sentences_and_links() -> None:
     assert link_for("ticket_created", created) == "/i/IT-4"
     breached = {"issue_key": "IT-4", "title": "VPN", "target": "first_response", "due_at": "x"}
     assert describe("sla_breached", breached) == "IT-4 missed its first response target: VPN"
+    leveled = {**breached, "target": "resolution", "level": "L2"}
+    assert describe("sla_breached", leveled) == "IT-4 (L2) missed its resolution target: VPN"
     assert link_for("ticket_status", breached) == "/portal/t/IT-4"
     assert link_for("assigned", breached, recipient_is_requester=True) == "/portal/t/IT-4"
 

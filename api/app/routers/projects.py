@@ -49,6 +49,7 @@ class ProjectPatch(BaseModel):
     end_date: date | None = None
     is_strict: bool | None = None
     modules: dict[str, bool] | None = Field(default=None, max_length=20)
+    client_id: uuid.UUID | None = None
 
 
 class MemberIn(BaseModel):

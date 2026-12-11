@@ -27,6 +27,7 @@ from app.models import (
     User,
 )
 from app.models.project import PROJECT_KEY_PATTERN
+from app.services import clients
 from app.services.common import audit, field_error, user_brief, users_by_id, utcnow
 
 DEFAULT_STATUSES = (("To Do", "todo"), ("In Progress", "in_progress"), ("Done", "done"))
@@ -113,6 +114,7 @@ def describe(db: Session, projects: Sequence[Project]) -> dict[uuid.UUID, dict[s
         else {}
     )
     progress = project_progress(db, ids)
+    client_rows = clients.by_id(db, [p.client_id for p in projects])
     phases = dict(
         db.execute(
             select(Phase.project_id, func.count())
@@ -127,6 +129,9 @@ def describe(db: Session, projects: Sequence[Project]) -> dict[uuid.UUID, dict[s
         result[project.id] = {
             "owner": user_brief(owners.get(project.owner_id)) if project.owner_id else None,
             "group": {"id": group.id, "name": group.name} if group else None,
+            "client": clients.brief(
+                client_rows.get(project.client_id) if project.client_id else None
+            ),
             "task_count": total,
             "done_count": done,
             "percent_complete": round(100 * done / total) if total else 0,
@@ -290,6 +295,8 @@ def update_project(ctx: Ctx, changes: dict[str, Any]) -> dict[str, Any]:
     check_project_dates(project.start_date, project.end_date)
     if "is_strict" in changes and changes["is_strict"] is not None:
         project.is_strict = bool(changes["is_strict"])
+    if "client_id" in changes:
+        project.client_id = clients.check(ctx.db, changes["client_id"])
     if changes.get("modules"):
         unknown = set(changes["modules"]) - set(MODULES)
         if unknown:

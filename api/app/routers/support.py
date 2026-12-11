@@ -1,0 +1,101 @@
+"""/api/v1: support operations (docs/support-operations.md): clients, the agent's ticket
+client/level change, the support overview, the SLA report and the time report. Staff only."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import date
+from typing import Annotated, Any, Literal
+
+from fastapi import APIRouter, Query
+from pydantic import BaseModel, Field
+
+from app.authz import Ctx, require
+from app.services import clients, support
+from app.services.ticket_levels import ClientFilter, update_ticket
+
+router = APIRouter(tags=["support"])
+
+Level = Literal["L1", "L2", "L3"]
+FromDate = Annotated[date | None, Query(alias="from")]
+
+
+class ClientIn(BaseModel):
+    name: str = Field(max_length=1000)
+
+
+class ClientPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=1000)
+    is_active: bool | None = None
+
+
+class TicketPatch(BaseModel):
+    client_id: uuid.UUID | None = None
+    level: str | None = Field(default=None, max_length=10)
+
+
+@router.get("/clients")
+def list_clients(ctx: Ctx = require("clients.list")) -> list[Any]:
+    return clients.list_active(ctx.db)
+
+
+@router.get("/admin/clients")
+def admin_clients(ctx: Ctx = require("admin.clients.list")) -> list[Any]:
+    return clients.admin_list(ctx.db)
+
+
+@router.post("/admin/clients", status_code=201)
+def create_client(body: ClientIn, ctx: Ctx = require("admin.clients.create")) -> dict[str, Any]:
+    return clients.create(ctx, body.model_dump())
+
+
+@router.patch("/admin/clients/{client_id}")
+def update_client(
+    client_id: uuid.UUID, body: ClientPatch, ctx: Ctx = require("admin.clients.update")
+) -> dict[str, Any]:
+    return clients.update(ctx, client_id, body.model_dump(exclude_unset=True))
+
+
+@router.patch("/issues/{issue_key}/ticket")
+def patch_ticket(
+    issue_key: str, body: TicketPatch, ctx: Ctx = require("ticket.update")
+) -> dict[str, Any]:
+    return update_ticket(ctx, body.model_dump(exclude_unset=True))
+
+
+@router.get("/support/overview")
+def overview(
+    from_: FromDate = None,
+    to: date | None = None,
+    ctx: Ctx = require("support.overview"),
+) -> dict[str, Any]:
+    support.check_range(from_, to)
+    return support.overview(ctx.db, ctx.settings, ctx.actor, from_, to)
+
+
+@router.get("/support/sla-report")
+def sla_report(
+    level: Level | None = None,
+    client_id: str | None = Query(default=None, max_length=100),
+    project_key: str | None = Query(default=None, max_length=10),
+    from_: FromDate = None,
+    to: date | None = None,
+    ctx: Ctx = require("support.sla_report"),
+) -> dict[str, Any]:
+    client = ClientFilter.parse(client_id)
+    support.check_range(from_, to)
+    return support.sla_report(
+        ctx.db, ctx.settings, ctx.actor, level, client, project_key, from_, to
+    )
+
+
+@router.get("/reports/time")
+def time_report(
+    from_: Annotated[date, Query(alias="from")],
+    to: date,
+    user_id: uuid.UUID | None = None,
+    client_id: str | None = Query(default=None, max_length=100),
+    ctx: Ctx = require("reports.time"),
+) -> dict[str, Any]:
+    client = ClientFilter.parse(client_id)
+    return support.time_report(ctx.db, ctx.actor, from_, to, user_id, client)

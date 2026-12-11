@@ -43,7 +43,7 @@ BACKUP_PASSWORD = os.environ.get("TASKHUB_BACKUP_PASSWORD", "dev-backup")
 VALKEY_URL = os.environ.get("VALKEY_URL", "redis://valkey:6379/15")
 ATTACHMENTS_DIR = os.environ.get("TEST_ATTACHMENTS_DIR", "/tmp/taskhub-test-attachments")
 # TRUNCATE ... CASCADE empties everything else
-APP_TABLES = "users, projects, job_runs, project_groups, teams"
+APP_TABLES = "users, projects, job_runs, project_groups, teams, clients"
 
 
 def superuser_conninfo(dbname: str) -> str:

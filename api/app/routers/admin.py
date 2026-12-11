@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from app.authz import Ctx, require
 from app.core.errors import AppError
 from app.core.mail import MailConnectionError, Mailer, build_message, send_one
-from app.models import User
+from app.models import Client, User
 from app.services import admin as service
 from app.services import auth as auth_service
 from app.services.common import audit
@@ -26,6 +26,7 @@ class InviteIn(BaseModel):
     project_role: Literal["viewer", "member", "admin"] | None = None
     # "requester": a portal-only account (docs/ticketing.md); it can't carry a project or admin.
     account_type: Literal["staff", "requester"] = "staff"
+    client_id: uuid.UUID | None = None
 
 
 class UserPatch(BaseModel):
@@ -33,6 +34,7 @@ class UserPatch(BaseModel):
     is_admin: bool | None = None
     is_active: bool | None = None
     account_type: Literal["staff", "requester"] | None = None
+    client_id: uuid.UUID | None = None
 
 
 @router.get("/users")
@@ -110,6 +112,7 @@ def create_invite(
         project_role=body.project_role,
         ip=ctx.ip,
         account_type=body.account_type,
+        client_id=body.client_id,
     )
     if settings.smtp_configured:
         where = f" to the {project.name} project" if project else ""
@@ -127,7 +130,9 @@ def create_invite(
             f"Open this link within 72 hours to choose your password:\n\n{link}",
         )
     return {
-        "invite": auth_service.invite_out(invite, project),
+        "invite": auth_service.invite_out(
+            invite, project, ctx.db.get(Client, invite.client_id) if invite.client_id else None
+        ),
         "link": link,
         "emailed": settings.smtp_configured,
     }
