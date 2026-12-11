@@ -27,7 +27,8 @@ public static class Support
     {
         var from = q.Date("from");
         var to = q.Date("to");
-        if (from is not null && to is not null && to < from) throw Query.Invalid("to", "Use a date on or after the from date.");
+        q.Check();
+        if (from is not null && to is not null && to < from) throw AppError.Field("to", "Use a date on or after the from date.");
         return (from, to);
     }
 
@@ -254,9 +255,9 @@ public static class Support
     public static async Task<Dictionary<string, object?>> TimeReportAsync(PlanwiseDb db, Actor actor,
         DateOnly fromDay, DateOnly toDay, Guid? userId, ClientFilter? client)
     {
-        if (toDay < fromDay) throw Query.Invalid("to", "Use a date on or after the from date.");
+        if (toDay < fromDay) throw AppError.Field("to", "Use a date on or after the from date.");
         if (toDay.DayNumber - fromDay.DayNumber > MaxTimeReportDays)
-            throw Query.Invalid("to", $"Choose at most {MaxTimeReportDays} days.");
+            throw AppError.Field("to", $"Choose at most {MaxTimeReportDays} days.");
         // Everyone but a global admin sees only their own time.
         Guid? onlyUser = actor.IsAdmin ? userId : actor.UserId;
         var query = from l in db.TimeLogs

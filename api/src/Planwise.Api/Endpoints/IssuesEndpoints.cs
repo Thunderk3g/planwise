@@ -47,12 +47,9 @@ public static class IssuesEndpoints
     }
 
     /// <summary>The list filters shared by issue lists (also used by search and exports).</summary>
-    public static async Task<IssueFilters> ListFiltersAsync(Ctx ctx, Query q)
+    public static async Task<IssueFilters> ListFiltersAsync(Ctx ctx, Query q, Action? alsoRead = null)
     {
-        Guid? parentId = null;
-        var parent = q.Str("parent");
-        if (!string.IsNullOrEmpty(parent)) parentId = (await Issues.IssueByKeyAsync(ctx.Db, ctx.Actor, parent)).Id;
-        return new IssueFilters
+        var filters = new IssueFilters
         {
             ProjectId = ctx.Project?.Id,
             StatusIds = q.GuidList("status"),
@@ -63,21 +60,26 @@ public static class IssuesEndpoints
             Priorities = q.IntList("priority"),
             DueFrom = q.Date("due_from"),
             DueTo = q.Date("due_to"),
-            ParentId = parentId,
             Sprint = q.Str("sprint"),
             NotDone = q.Bool("open_only"),
             TaskListId = q.Guid("task_list"),
             PhaseId = q.Guid("phase"),
         };
+        // Every parameter is checked before anything is looked up.
+        alsoRead?.Invoke();
+        q.Check();
+        var parent = q.Str("parent");
+        if (!string.IsNullOrEmpty(parent)) filters.ParentId = (await Issues.IssueByKeyAsync(ctx.Db, ctx.Actor, parent)).Id;
+        return filters;
     }
 
     public static void Map(RouteGroupBuilder api)
     {
         api.MapGet("/projects/{key}/issues", async (Ctx ctx) =>
         {
-            var q = new Query(ctx.Http);
-            var limit = q.Int("limit", 50, min: 1, max: 200);
-            var filters = await ListFiltersAsync(ctx, q);
+            var q = Query.Collect(ctx.Http);
+            var limit = 50;
+            var filters = await ListFiltersAsync(ctx, q, () => limit = q.Int("limit", 50, min: 1, max: 200));
             return Respond.Ok(await Issues.ListIssuesAsync(ctx.Db, ctx.Actor, filters, q.Str("sort", "updated"), q.Str("cursor"), limit));
         }).Action("issues.list");
 
@@ -104,9 +106,10 @@ public static class IssuesEndpoints
             if (conflicts.Count > 0)
             {
                 // Everything else was saved; only the conflicting fields were not (architecture.md 8).
-                return Respond.Error("edit_conflict", new Dictionary<string, object?> { ["conflicts"] = conflicts, ["issue"] = detail });
+                return Respond.Error(
+                    "edit_conflict", new Dictionary<string, object?> { ["conflicts"] = conflicts, ["issue"] = detail }, offsets: true);
             }
-            return Respond.Ok(detail);
+            return Respond.OkWithOffsets(detail);
         }).Action("issue.update");
 
         api.MapDelete("/issues/{issue_key}", async (Ctx ctx) =>

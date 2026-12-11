@@ -11,10 +11,11 @@ public static class CalendarEndpoints
     {
         api.MapGet("/calendar/events", async (Ctx ctx) =>
         {
-            var q = new Query(ctx.Http);
-            var start = q.Date("from") ?? throw Query.Invalid("from", "Field required");
-            var end = q.Date("to") ?? throw Query.Invalid("to", "Field required");
+            var q = Query.Collect(ctx.Http);
+            var start = q.RequiredDate("from");
+            var end = q.RequiredDate("to");
             var project = q.Str("project", maxLength: 10);
+            q.Check();
             return Respond.Ok(await CalendarEvents.ListEventsAsync(ctx.Db, ctx.Actor, start, end, project));
         }).Action("mywork.read");
 

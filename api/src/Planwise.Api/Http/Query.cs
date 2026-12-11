@@ -1,4 +1,3 @@
-using System.Globalization;
 using Planwise.Core;
 
 namespace Planwise.Http;
@@ -6,19 +5,81 @@ namespace Planwise.Http;
 /// <summary>
 /// Query-string parameters with FastAPI's validation: a bad value answers 422
 /// validation_failed naming the parameter (and the index for repeated ones, e.g. status.0).
+///
+/// A route with several checked parameters reads them through <see cref="Collect"/> and then
+/// calls <see cref="Check"/>: every bad parameter is reported in one answer, in the order
+/// read, before the route looks anything up.
 /// </summary>
 public sealed class Query(HttpContext http)
 {
     private readonly IQueryCollection _q = http.Request.Query;
+    private List<object?>? _problems;
+
+    /// <summary>A reader that notes bad values (returning null or the fallback) until <see cref="Check"/>.</summary>
+    public static Query Collect(HttpContext http) => new(http) { _problems = [] };
 
     public static AppError Invalid(string field, string problem) => RequestBody.Invalid(field, problem);
+
+    /// <summary>A path UUID; a malformed one answers 422 naming the path parameter.</summary>
+    public static Guid PathGuid(string raw, string name) =>
+        Inputs.Uuid(raw, out var id) is { } problem ? throw Invalid(name, problem) : id;
+
+    /// <summary>"Input should be 'a', 'b' or 'c'".</summary>
+    public static string OneOf(IReadOnlyList<string> allowed)
+    {
+        var quoted = allowed.Select(a => $"'{a}'").ToList();
+        return "Input should be " + (quoted.Count > 1 ? string.Join(", ", quoted.Take(quoted.Count - 1)) + " or " + quoted[^1] : quoted[0]);
+    }
+
+    /// <summary>A problem found outside the query string (a path value), listed with the rest.</summary>
+    public void Note(string field, string problem) => Fail(field, problem);
+
+    private void Fail(string field, string problem)
+    {
+        if (_problems is null) throw Invalid(field, problem);
+        _problems.Add(new Dictionary<string, object?> { ["field"] = field, ["problem"] = problem });
+    }
+
+    /// <summary>Answers 422 with everything noted so far.</summary>
+    public void Check()
+    {
+        if (_problems is { Count: > 0 })
+            throw new AppError("validation_failed", details: new Dictionary<string, object?> { ["fields"] = _problems });
+    }
+
+    /// <summary>
+    /// Reads several parameters and reports every bad one in a single 422, in the order given,
+    /// as FastAPI does when more than one parameter of a route is wrong.
+    /// </summary>
+    public static void All(params Action[] reads)
+    {
+        var fields = new List<object?>();
+        foreach (var read in reads)
+        {
+            try
+            {
+                read();
+            }
+            catch (AppError error) when (error.Code == "validation_failed"
+                && error.Details is IDictionary<string, object?> details
+                && details.TryGetValue("fields", out var found) && found is System.Collections.IEnumerable list)
+            {
+                foreach (var field in list) fields.Add(field);
+            }
+        }
+        if (fields.Count > 0)
+            throw new AppError("validation_failed", details: new Dictionary<string, object?> { ["fields"] = fields });
+    }
 
     public string? Str(string name, int? maxLength = null)
     {
         if (!_q.TryGetValue(name, out var values) || values.Count == 0) return null;
         var value = values[^1];
-        if (maxLength is not null && value is not null && value.Length > maxLength)
-            throw Invalid(name, $"String should have at most {maxLength} characters");
+        if (maxLength is not null && value is not null && Text.CodePoints(value) > maxLength)
+        {
+            Fail(name, $"String should have at most {maxLength} characters");
+            return null;
+        }
         return value;
     }
 
@@ -31,7 +92,9 @@ public sealed class Query(HttpContext http)
     {
         var raw = Str(name);
         if (raw is null) return null;
-        return Text.ParseGuid(raw) ?? throw Invalid(name, "Input should be a valid UUID");
+        if (Inputs.Uuid(raw, out var id) is not { } problem) return id;
+        Fail(name, problem);
+        return null;
     }
 
     public List<Guid> GuidList(string name)
@@ -39,7 +102,10 @@ public sealed class Query(HttpContext http)
         var raw = List(name);
         var result = new List<Guid>(raw.Count);
         for (var i = 0; i < raw.Count; i++)
-            result.Add(Text.ParseGuid(raw[i]) ?? throw Invalid($"{name}.{i}", "Input should be a valid UUID"));
+        {
+            if (Inputs.Uuid(raw[i], out var id) is { } problem) Fail($"{name}.{i}", problem);
+            else result.Add(id);
+        }
         return result;
     }
 
@@ -47,17 +113,16 @@ public sealed class Query(HttpContext http)
     {
         var raw = List(name);
         for (var i = 0; i < raw.Count; i++)
-            if (!allowed.Contains(raw[i]))
-                throw Invalid($"{name}.{i}", "Input should be " + string.Join(", ", allowed.Select(a => $"'{a}'")));
+            if (!allowed.Contains(raw[i])) Fail($"{name}.{i}", OneOf(allowed));
         return raw;
     }
 
     public string? Enum(string name, params string[] allowed)
     {
         var raw = Str(name);
-        if (raw is not null && !allowed.Contains(raw))
-            throw Invalid(name, "Input should be " + string.Join(", ", allowed.Select(a => $"'{a}'")));
-        return raw;
+        if (raw is null || allowed.Contains(raw)) return raw;
+        Fail(name, OneOf(allowed));
+        return null;
     }
 
     public List<int> IntList(string name)
@@ -65,8 +130,10 @@ public sealed class Query(HttpContext http)
         var raw = List(name);
         var result = new List<int>(raw.Count);
         for (var i = 0; i < raw.Count; i++)
-            result.Add(int.TryParse(raw[i], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var v)
-                ? v : throw Invalid($"{name}.{i}", "Input should be a valid integer, unable to parse string as an integer"));
+        {
+            if (Inputs.Int(raw[i], out var v) is { } problem) Fail($"{name}.{i}", problem);
+            else result.Add(v);
+        }
         return result;
     }
 
@@ -74,11 +141,15 @@ public sealed class Query(HttpContext http)
     {
         var raw = Str(name);
         if (raw is null) return null;
-        if (!int.TryParse(raw, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var v))
-            throw Invalid(name, "Input should be a valid integer, unable to parse string as an integer");
-        if (min is not null && v < min) throw Invalid(name, $"Input should be greater than or equal to {min}");
-        if (max is not null && v > max) throw Invalid(name, $"Input should be less than or equal to {max}");
-        return v;
+        string? problem;
+        if ((problem = Inputs.Int(raw, out var v)) is null)
+        {
+            if (min is not null && v < min) problem = $"Input should be greater than or equal to {min}";
+            else if (max is not null && v > max) problem = $"Input should be less than or equal to {max}";
+            else return v;
+        }
+        Fail(name, problem);
+        return null;
     }
 
     public int Int(string name, int fallback, int? min = null, int? max = null) => Int(name, min, max) ?? fallback;
@@ -87,19 +158,38 @@ public sealed class Query(HttpContext http)
     {
         var raw = Str(name);
         if (raw is null) return fallback;
-        return raw.Trim().ToLowerInvariant() switch
-        {
-            "1" or "true" or "t" or "yes" or "y" or "on" => true,
-            "0" or "false" or "f" or "no" or "n" or "off" => false,
-            _ => throw Invalid(name, "Input should be a valid boolean, unable to interpret input"),
-        };
+        if (Inputs.Bool(raw, out var value) is not { } problem) return value;
+        Fail(name, problem);
+        return fallback;
     }
 
     public DateOnly? Date(string name)
     {
         var raw = Str(name);
         if (raw is null) return null;
-        return DateOnly.TryParseExact(raw, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d)
-            ? d : throw Invalid(name, "Input should be a valid date or datetime, input is too short");
+        if (Inputs.Date(raw, out var value) is not { } problem) return value;
+        Fail(name, problem);
+        return null;
+    }
+
+    /// <summary>A date that must be sent ("Field required" when it is not).</summary>
+    public DateOnly RequiredDate(string name)
+    {
+        if (Str(name) is null)
+        {
+            Fail(name, "Field required");
+            return default;
+        }
+        return Date(name) ?? default;
+    }
+
+    /// <summary>A moment: ISO 8601, a date, or a Unix timestamp.</summary>
+    public DateTime? Moment(string name)
+    {
+        var raw = Str(name);
+        if (raw is null) return null;
+        if (Inputs.DateTime(raw, out var value) is not { } problem) return value;
+        Fail(name, problem);
+        return null;
     }
 }

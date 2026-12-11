@@ -172,7 +172,7 @@ public class RequestBodyTests
         Assert.Equal([("token", "String should have at least 10 characters")], Problems<Planwise.Endpoints.AuthEndpoints.TokenIn>("{\"token\":\"abc\"}"));
         Assert.Equal([("attachment_ids", "List should have at least 1 item after validation, not 0")],
             Problems<Planwise.Endpoints.CollabEndpoints.AttachIn>("{\"attachment_ids\":[]}"));
-        Assert.Equal([("project_role", "String should match pattern '^(viewer|member|admin)$'")],
+        Assert.Equal([("project_role", "Input should be 'viewer', 'member' or 'admin'")],
             Problems<Planwise.Endpoints.AdminEndpoints.InviteIn>("{\"email\":\"a@example.com\",\"project_role\":\"owner\"}"));
     }
 }

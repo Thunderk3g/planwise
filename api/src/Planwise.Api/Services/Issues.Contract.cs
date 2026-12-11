@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Json.Nodes;
 using Planwise.Authz;
 using Planwise.Data;
@@ -19,8 +20,8 @@ public sealed class RecurrenceIn
 /// </summary>
 public sealed class IssueInput
 {
-    [Required, MaxLength(1000)] public string Title { get; set; } = "";
-    [MaxLength(200_000)] public string? DescriptionMd { get; set; } = "";
+    [Required(AllowEmptyStrings = true), MaxLength(1000)] public string Title { get; set; } = "";
+    [MaxLength(200_000), DisallowNull] public string? DescriptionMd { get; set; } = "";
     [RegularExpression("^(task|bug|story|epic)$")] public string? Type { get; set; }
     [MaxLength(40)] public string? TemplateKey { get; set; }
     public Guid? StatusId { get; set; }
@@ -32,12 +33,12 @@ public sealed class IssueInput
     [Range(0, 999)] public int? StoryPoints { get; set; }
     public Guid? ParentId { get; set; }
     public Guid? SprintId { get; set; }
-    [MaxLength(20)] public List<Guid>? LabelIds { get; set; }
+    [MaxLength(20), DisallowNull] public List<Guid>? LabelIds { get; set; }
     public Guid? TaskListId { get; set; }
     public Guid? ParentTaskId { get; set; }
     public DateOnly? StartDate { get; set; }
     [Range(0d, 9999d)] public double? EstimateHours { get; set; }
-    public JsonObject? CustomFields { get; set; }
+    [DisallowNull] public JsonObject? CustomFields { get; set; }
     public RecurrenceIn? Recurrence { get; set; }
 }
 

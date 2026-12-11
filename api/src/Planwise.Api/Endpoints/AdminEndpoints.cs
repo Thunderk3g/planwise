@@ -30,14 +30,14 @@ public static class AdminEndpoints
 
         admin.MapPatch("/users/{user_id}", async (Ctx ctx, string user_id) =>
         {
-            var id = ParseId(user_id);
+            var id = Query.PathGuid(user_id, "user_id");
             var patch = await ctx.Patch<Admin.UserPatch>();
             return Respond.Ok(await Admin.UpdateUserAsync(ctx.Db, ctx.Actor, id, patch, ctx.Ip));
         }).Action("admin.users.update");
 
         admin.MapPost("/users/{user_id}/reset-link", async (Ctx ctx, string user_id) =>
         {
-            var id = ParseId(user_id);
+            var id = Query.PathGuid(user_id, "user_id");
             var user = await ctx.Db.Users.FindAsync(id);
             if (user is null || !user.IsActive)
                 throw new AppError("not_found", "We can't find an active person with that ID.");
@@ -48,7 +48,7 @@ public static class AdminEndpoints
 
         admin.MapPost("/users/{user_id}/clear-lock", async (Ctx ctx, string user_id, RateLimiter limiter) =>
         {
-            var id = ParseId(user_id);
+            var id = Query.PathGuid(user_id, "user_id");
             var user = await ctx.Db.Users.FindAsync(id) ?? throw new AppError("not_found", "We can't find that person.");
             await limiter.ClearLockAsync(user.Email);
             Common.Audit(ctx.Db, ctx.Actor.UserId, "user.sign_in_lock_cleared", "user", user.Id, ctx.Ip);
@@ -89,7 +89,7 @@ public static class AdminEndpoints
 
         admin.MapDelete("/invites/{invite_id}", async (Ctx ctx, string invite_id) =>
         {
-            await Auth.RevokeInviteAsync(ctx.Db, ctx.Actor.UserId, ParseId(invite_id), ctx.Ip);
+            await Auth.RevokeInviteAsync(ctx.Db, ctx.Actor.UserId, Query.PathGuid(invite_id, "invite_id"), ctx.Ip);
             return Respond.NoContent();
         }).Action("admin.invites.revoke");
 
@@ -135,8 +135,7 @@ public static class AdminEndpoints
 
         admin.MapGet("/activity.{fmt}", async (Ctx ctx, string fmt) =>
         {
-            if (fmt is not ("csv" or "xlsx")) throw RequestBody.Invalid("fmt", "Input should be 'csv' or 'xlsx'");
-            var (filters, q) = await ActivityFiltersAsync(ctx);
+            var (filters, q) = await ActivityFiltersAsync(ctx, fmt);
             var log = await Activity.ActivityAsync(ctx.Db, filters, ctx.Settings, Activity.ExportLimit);
             Common.Audit(ctx.Db, ctx.Actor.UserId, $"activity.{fmt}",
                 filters.ProjectId is null ? null : "project", filters.ProjectId, ctx.Ip,
@@ -155,13 +154,15 @@ public static class AdminEndpoints
         }).Action("admin.audit");
     }
 
-    private static async Task<(Activity.Filters Filters, Query Query)> ActivityFiltersAsync(Ctx ctx)
+    private static async Task<(Activity.Filters Filters, Query Query)> ActivityFiltersAsync(Ctx ctx, string? format = null)
     {
-        var q = new Query(ctx.Http);
+        var q = Query.Collect(ctx.Http);
+        if (format is not (null or "csv" or "xlsx")) q.Note("fmt", "Input should be 'csv' or 'xlsx'");
         var user = q.Guid("user");
         var project = q.Str("project", maxLength: 10);
         var start = q.Date("start");
         var end = q.Date("end");
+        q.Check();
         Guid? projectId = null;
         if (!string.IsNullOrEmpty(project))
         {
@@ -174,8 +175,4 @@ public static class AdminEndpoints
             throw AppError.Field("start", "The start date is after the end date.");
         return (new Activity.Filters(user, projectId, start, end), q);
     }
-
-    /// <summary>A path UUID; FastAPI answered 422 for a malformed one.</summary>
-    internal static Guid ParseId(string value) =>
-        Guid.TryParse(value, out var id) ? id : throw RequestBody.Invalid("path", "Input should be a valid UUID");
 }

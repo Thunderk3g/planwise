@@ -20,7 +20,7 @@ public static class Sprints
     public sealed class SprintIn
     {
         [MaxLength(200)] public required string Name { get; set; }
-        [MaxLength(2000)] public string? Goal { get; set; } = "";
+        [MaxLength(2000), System.Diagnostics.CodeAnalysis.DisallowNull] public string? Goal { get; set; } = "";
         public DateOnly? StartDate { get; set; }
         public DateOnly? EndDate { get; set; }
     }
