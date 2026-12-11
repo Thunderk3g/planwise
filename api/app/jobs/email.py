@@ -1,9 +1,12 @@
 """Worker tasks for notifications (architecture.md 6.1, 6.2, 9.6).
 
 - sweep_email (every tick): sends `pending` notifications, claimed with
-  FOR UPDATE SKIP LOCKED. Retries after 1 min, 5 min, 30 min, 2 h and 12 h, then `failed`.
-  A login or connection error stops the batch and records one health result.
+  FOR UPDATE SKIP LOCKED, in batches of 50 until none are due (at most 500 a tick).
+  Retries after 1 min, 5 min, 30 min, 2 h and 12 h, then `failed`.
+  A login or connection error stops the sweep and records one health result.
 - send_digests (daily, 08:00 local): one email per person listing their `digest` rows.
+  Each person's rows are settled as soon as their email is sent or refused, so one bad
+  address or a retry after a lost connection never sends anyone the summary twice.
 - due_soon (daily): one reminder per issue per due date, for items due within 2 days.
 - watch_status (hourly): a bell notification (and email) to global Admins when a status
   check changes to warn or critical, at most once per check per day.
@@ -16,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import smtplib
+import time
 import uuid
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -44,6 +48,10 @@ logger = logging.getLogger("planwise.email")
 
 RETRY_DELAYS = (60, 300, 1800, 7200, 43200)
 BATCH = 50
+# One tick sends batches until nothing is due, within these limits. One batch a minute
+# (3,000 emails an hour) falls behind when a reminder goes to a large project.
+MAX_BATCHES = 10
+SWEEP_SECONDS = 40
 DUE_SOON_DAYS = 2
 
 
@@ -70,6 +78,9 @@ def _can_see(session: Session, user: User, project_id: uuid.UUID | None) -> bool
     return session.get(ProjectMember, (project_id, user.id)) is not None
 
 
+_is_digest = Notification.email_state == "digest"
+
+
 def _still_wanted(pref: NotificationPref | None) -> bool:
     return pref is None or pref.email_mode != "off"
 
@@ -91,7 +102,23 @@ def sweep_email(db: Database, settings: Settings, now: datetime | None = None) -
     if not settings.smtp_configured:
         return {"sent": 0, "skipped": "smtp not configured"}
     now = now or utcnow()
+    deadline = time.monotonic() + SWEEP_SECONDS
+    totals: dict[str, Any] = {"sent": 0}
+    for _ in range(MAX_BATCHES):
+        batch = _sweep_batch(db, settings, now)
+        more = batch.pop("more", False)
+        for name, value in batch.items():
+            totals[name] = totals.get(name, 0) + value if isinstance(value, int) else value
+        if not more or time.monotonic() >= deadline:
+            break
+    return totals
+
+
+def _sweep_batch(db: Database, settings: Settings, now: datetime) -> dict[str, Any]:
+    """One batch in one transaction. `more` says a full batch went through, so there may be
+    further rows due."""
     sent = failed = retried = dropped = 0
+    more = False
     with db.session() as session, session.begin():
         rows = session.scalars(
             select(Notification)
@@ -149,9 +176,10 @@ def sweep_email(db: Database, settings: Settings, now: datetime | None = None) -
                 sent += 1
             else:
                 _record_health(session, True, None, {"sent": sent})
+                more = len(rows) == BATCH
         finally:
             mailer.__exit__(None, None, None)
-    return {"sent": sent, "retried": retried, "failed": failed, "skipped": dropped}
+    return {"sent": sent, "retried": retried, "failed": failed, "skipped": dropped, "more": more}
 
 
 def send_digests(session: Session, settings: Settings) -> dict[str, Any]:
@@ -171,8 +199,26 @@ def send_digests(session: Session, settings: Settings) -> dict[str, Any]:
     by_user: dict[uuid.UUID, list[Notification]] = defaultdict(list)
     for item in rows:
         by_user[item.user_id].append(item)
-    sent = 0
+    sent = refused = 0
     now = utcnow()
+    engine = session.get_bind()
+
+    def settle(items: list[Notification], state: str, error: str | None = None) -> None:
+        """Recorded at once, in its own transaction: whatever happens to the rest of the
+        run, these rows are never sent again."""
+        if not items:
+            return
+        with Session(engine) as own, own.begin():
+            own.execute(
+                update(Notification)
+                .where(Notification.id.in_([i.id for i in items]), _is_digest)
+                .values(
+                    email_state=state,
+                    sent_at=now if state == "sent" else None,
+                    last_error=error,
+                )
+            )
+
     try:
         with Mailer(settings) as mailer:
             for user_id, items in by_user.items():
@@ -180,13 +226,12 @@ def send_digests(session: Session, settings: Settings) -> dict[str, Any]:
                 visible = [
                     i for i in items if user is not None and _can_see(session, user, i.project_id)
                 ]
-                for item in items:
-                    item.email_state = "skipped"
                 if (
                     user is None
                     or not visible
                     or not _still_wanted(session.get(NotificationPref, user_id))
                 ):
+                    settle(items, "skipped")
                     continue
                 lines = [
                     f"- {describe(i.kind, i.payload)}\n"
@@ -197,23 +242,40 @@ def send_digests(session: Session, settings: Settings) -> dict[str, Any]:
                     f"Hello {user.display_name},\n\nHere is what happened in Planwise:\n\n"
                     + "\n".join(lines)
                 )
-                mailer.send(
-                    build_message(
-                        settings,
-                        user.email,
-                        f"[Planwise] Your daily summary ({len(visible)})",
-                        body,
-                        message_id=f"digest-{user_id}-{now:%Y%m%d}",
+                try:
+                    mailer.send(
+                        build_message(
+                            settings,
+                            user.email,
+                            f"[Planwise] Your daily summary ({len(visible)})",
+                            body,
+                            message_id=f"digest-{user_id}-{now:%Y%m%d}",
+                        )
                     )
-                )
-                for item in visible:
-                    item.email_state = "sent"
-                    item.sent_at = now
+                except (smtplib.SMTPServerDisconnected, smtplib.SMTPConnectError) as exc:
+                    # The job is tried again in a few minutes; people already sent to are
+                    # settled, so they are not sent to twice.
+                    raise MailConnectionError(f"{type(exc).__name__}: {exc}") from exc
+                except smtplib.SMTPException as exc:
+                    # This person's address or message was refused: go on with the others.
+                    logger.warning(
+                        "digest refused",
+                        extra={"user_id": str(user_id), "error": str(exc)[:300]},
+                    )
+                    settle(items, "failed", str(exc)[:500])
+                    refused += 1
+                    continue
+                except OSError as exc:  # a timeout or a broken socket (after SMTPException,
+                    # which is itself an OSError)
+                    raise MailConnectionError(f"{type(exc).__name__}: {exc}") from exc
+                settle(visible, "sent")
+                settle([i for i in items if i not in visible], "skipped")
                 sent += 1
     except MailConnectionError as exc:
-        _record_health(session, False, str(exc)[:500], {})
+        with Session(engine) as own, own.begin():  # kept although this run is rolled back
+            _record_health(own, False, str(exc)[:500], {})
         raise
-    return {"sent": sent, "notifications": len(rows)}
+    return {"sent": sent, "refused": refused, "notifications": len(rows)}
 
 
 def due_soon(session: Session, settings: Settings) -> dict[str, Any]:
