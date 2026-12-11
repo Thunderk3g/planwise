@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { signIn, unique } from "./helpers";
+import { showFilters, signIn, unique } from "./helpers";
 
 test("admin screens: people, adoption, status, and the project dashboard", async ({ page }) => {
   await signIn(page, "admin", "/admin");
@@ -73,6 +73,7 @@ test("the activity log filters, and the timesheet and approvals open", async ({ 
   await signIn(page, "admin", "/admin/activity");
   await expect(page.getByRole("table")).toBeVisible();
   // The default filter (the last 30 days) can be cleared; a date in the future leaves nothing.
+  await showFilters(page);
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page.getByRole("button", { name: "Clear filters" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Download CSV" })).toHaveAttribute("href", "/api/v1/admin/activity.csv");

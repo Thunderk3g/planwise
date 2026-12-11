@@ -81,3 +81,13 @@ export async function choose(page: Page, field: Locator, option: string) {
 export function createButton(page: Page) {
   return page.getByRole("banner").getByRole("button", { name: "Create", exact: true });
 }
+
+/**
+ * On a phone, a long row of filters is folded behind one "Filters" button (FilterBar with
+ * `collapsible`). This opens it; on a wide screen, where the filters are always in view, it
+ * does nothing.
+ */
+export async function showFilters(page: Page) {
+  const fold = page.getByRole("button", { name: /^Filters/ });
+  if ((await fold.isVisible()) && (await fold.getAttribute("aria-expanded")) === "false") await fold.click();
+}

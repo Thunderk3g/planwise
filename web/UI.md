@@ -556,6 +556,8 @@ those stable and the tests survive a restyle.
 - **Filters** are named by their label: `getByLabel("Due from")` for a `FilterDate` or a
   `FilterNativeSelect` (both take `selectOption` / `fill` and `toHaveValue`), and
   `getByRole("combobox", { name: "Level" })` with `choose()` for a `FilterSelect`.
+  A `collapsible` filter bar is folded on the phone project: call `showFilters(page)` from
+  `helpers.ts` first (it does nothing on a wide screen).
 - **Text that is also in a text box.** `getByText(reply)` matches the comment box while the
   reply is still in it, as well as the posted comment. Wait for the "sent" toast or for the
   box to be empty, or look inside the list (`getByRole("listitem").filter({ hasText })`).
