@@ -22,7 +22,12 @@ const NAV: NavGroup[] = [
     ],
   },
 ];
-/** Staff also get the way back to the app they came from. */
+/** People who only use the portal change their password and email updates here. */
+const REQUESTER_NAV: NavGroup[] = [
+  ...NAV,
+  { id: "account", label: "Your account", items: [{ href: "/portal/settings", label: "Your settings", icon: SettingsIcon }] },
+];
+/** Staff also get the way back to the app they came from (their settings are there). */
 const STAFF_NAV: NavGroup[] = [
   ...NAV,
   { id: "work", label: "Your work", items: [{ href: "/", label: "Back to Planwise", icon: ArrowLeftIcon }] },
@@ -31,6 +36,7 @@ const STAFF_NAV: NavGroup[] = [
 function isCurrent(pathname: string, href: string) {
   if (href === "/portal") return pathname === "/portal" || pathname.startsWith("/portal/new");
   if (href === "/portal/tickets") return pathname.startsWith("/portal/tickets") || pathname.startsWith("/portal/t/");
+  if (href === "/portal/settings") return pathname.startsWith("/portal/settings");
   return false;
 }
 
@@ -50,7 +56,7 @@ export function PortalShell({ children, defaultSidebarOpen = true }: { children:
       defaultSidebarOpen={defaultSidebarOpen}
       sidebar={
         <ShellSidebar brand={<ShellBrand name="Planwise" href="/portal" />} footer={<SidebarCredit />}>
-          <ShellNav groups={staff ? STAFF_NAV : NAV} label="Help portal" isCurrent={isCurrent} />
+          <ShellNav groups={staff ? STAFF_NAV : REQUESTER_NAV} label="Help portal" isCurrent={isCurrent} />
         </ShellSidebar>
       }
       topBar={
@@ -77,7 +83,10 @@ export function PortalShell({ children, defaultSidebarOpen = true }: { children:
                 items={
                   staff
                     ? [{ href: "/settings", label: "Your settings", icon: SettingsIcon }]
-                    : [{ href: "/portal/notifications", label: "Notifications", icon: BellIcon }]
+                    : [
+                        { href: "/portal/settings", label: "Your settings", icon: SettingsIcon },
+                        { href: "/portal/notifications", label: "Notifications", icon: BellIcon },
+                      ]
                 }
                 onSignOut={() => void signOut()}
               />
