@@ -37,7 +37,7 @@ public sealed class TestEnv : IAsyncLifetime
     public static readonly string AppPassword = Env("TASKHUB_APP_PASSWORD", "dev-app");
 
     /// <summary>TRUNCATE ... CASCADE empties everything else.</summary>
-    private const string AppTables = "users, projects, job_runs, project_groups, teams";
+    private const string AppTables = "users, projects, job_runs, project_groups, teams, clients";
 
     public Settings Settings { get; private set; } = null!;
 
