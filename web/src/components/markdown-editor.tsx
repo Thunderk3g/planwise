@@ -11,6 +11,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Markdown } from "@/components/issue/bits";
+import { ACCEPT } from "@/components/issue/uploads";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/input";
 import { apiPost, errorText } from "@/lib/api";
@@ -188,7 +189,7 @@ export function MarkdownEditor({
                 type="file"
                 multiple
                 className="sr-only"
-                accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,.docx,.xlsx,.pptx,.odt,.ods"
+                accept={ACCEPT}
                 onChange={(e) => {
                   void upload(Array.from(e.target.files ?? []));
                   e.target.value = "";

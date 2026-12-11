@@ -3,15 +3,22 @@
 /**
  * Uploads (architecture.md 4.4): checked in the browser first (type and 25 MB), then sent as a
  * raw body with a progress callback. The server checks everything again.
+ *
+ * The upload is the one write that does not go through the fetch client (fetch has no upload
+ * progress), so it follows the client's rules by hand: a refused CSRF token is refreshed and
+ * the file sent once more, an expired session waits for the sign-in dialog, and neither
+ * happens when the session now belongs to someone else.
  */
 import { useCallback } from "react";
 
-import { ApiError, csrfToken, reportSignedOut } from "@/lib/api";
+import { ApiError, csrfToken, currentUserId, recoverWrite } from "@/lib/api";
 
 export const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
 export const ACCEPT =
   "image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain,text/csv,.txt,.csv,.docx,.xlsx,.pptx,.odt,.ods";
 const ALLOWED_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "pdf", "txt", "csv", "docx", "xlsx", "pptx", "odt", "ods"];
+/** Pictures with no usable name (pasted from the clipboard) are judged by their type. */
+const ALLOWED_IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 export type Uploaded = {
   id: string;
@@ -25,7 +32,7 @@ export type Uploaded = {
 
 export function checkFile(file: File): string | null {
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-  if (!ALLOWED_EXTENSIONS.includes(extension) && !file.type.startsWith("image/")) {
+  if (!ALLOWED_EXTENSIONS.includes(extension) && !ALLOWED_IMAGE_TYPES.includes(file.type)) {
     return `${file.name}: Planwise accepts images, PDF, text, CSV, Word, Excel, PowerPoint and OpenDocument files.`;
   }
   if (file.size > MAX_UPLOAD_BYTES) return `${file.name} is larger than 25 MB.`;
@@ -39,9 +46,19 @@ export function formatSize(bytes: number): string {
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 }
 
-export function uploadFile(projectKey: string, file: File, onProgress?: (fraction: number) => void): Promise<Uploaded> {
+export async function uploadFile(projectKey: string, file: File, onProgress?: (fraction: number) => void): Promise<Uploaded> {
   const problem = checkFile(file);
-  if (problem) return Promise.reject(new ApiError("unsupported_file_type", problem, 415, null));
+  if (problem) throw new ApiError("unsupported_file_type", problem, 415, null);
+  const userBefore = currentUserId();
+  try {
+    return await sendFile(projectKey, file, onProgress);
+  } catch (error) {
+    if (!(error instanceof ApiError) || !(await recoverWrite(error, userBefore))) throw error;
+    return sendFile(projectKey, file, onProgress);
+  }
+}
+
+function sendFile(projectKey: string, file: File, onProgress?: (fraction: number) => void): Promise<Uploaded> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `/api/v1/projects/${encodeURIComponent(projectKey)}/uploads`);
@@ -72,7 +89,6 @@ export function uploadFile(projectKey: string, file: File, onProgress?: (fractio
             xhr.status,
             xhr.getResponseHeader("x-request-id"),
           );
-      if (xhr.status === 401) reportSignedOut(error);
       reject(error);
     };
     xhr.onerror = () => reject(new ApiError("network", "Can't reach Planwise. Check your connection and try again.", 0, null));

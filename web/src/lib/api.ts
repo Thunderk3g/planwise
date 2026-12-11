@@ -230,6 +230,23 @@ function waitForSignIn(error: ApiError): Promise<string> {
   });
 }
 
+/**
+ * For the one write that cannot go through `request` (a file upload, which needs progress
+ * events): apply the same rules after a refusal. Resolves true when the write should be sent
+ * once more: after a fresh CSRF token, or after the same person signed in again. Throws
+ * `different_user` when the session now belongs to someone else.
+ */
+export async function recoverWrite(error: ApiError, userBefore: string | null): Promise<boolean> {
+  if (error.status === 403 && error.code === "csrf_invalid") return refreshCsrf(userBefore);
+  if (error.status !== 401 || !SIGNED_OUT.has(error.code)) return false;
+  if (userBefore === null) {
+    reportSignedOut(error);
+    return false;
+  }
+  if ((await waitForSignIn(error)) !== userBefore) throw differentUser();
+  return true;
+}
+
 export async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
   const userBefore = state.userId;
   let response = await send(method, path, options);
