@@ -111,6 +111,9 @@ def login(
             raise _locked_error(settings, exc.details.get("retry_at_epoch")) from exc
         raise
     user = find_user_by_email(db, email)
+    # Password checks are slow on purpose and only two run at a time. Give the database
+    # connection back first, so a queue of sign-ins cannot use up the connection pool.
+    db.commit()
     ok = verify_password(user.password_hash if user else None, password)
     if not ok or user is None or not user.is_active:
         locked = limiter.record_login_failure(email, ip)

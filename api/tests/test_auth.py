@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
@@ -187,6 +188,58 @@ def test_people_behind_one_address_still_sign_in_while_another_fails(
         Api(app).login(attacker.email, "wrong password!")
     assert Api(app).login(first.email).status_code == 200
     assert Api(app).login(second.email).status_code == 200
+
+
+def test_no_database_connection_is_held_while_a_password_is_checked(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import auth as service
+
+    user = make_user(db, "asha@example.com")
+    held: list[int] = []
+    verify = service.verify_password
+
+    def watched(password_hash: str | None, password: str) -> bool:
+        held.append(app.state.db.engine.pool.checkedout())
+        return verify(password_hash, password)
+
+    monkeypatch.setattr(service, "verify_password", watched)
+    assert Api(app).login(user.email).status_code == 200
+    assert Api(app).login(user.email, "wrong password!").status_code == 401
+    assert held == [0, 0]
+    assert db.scalar(select(User.last_login_at)) is not None
+
+
+def test_an_address_with_many_failures_waits_a_minute_not_the_whole_window(
+    valkey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """architecture.md 4.3: an office behind one address is slowed down, never locked out."""
+    from app.core import ratelimit
+    from app.core.errors import AppError
+    from tests.conftest import VALKEY_URL
+
+    monkeypatch.setattr(ratelimit, "IP_FAILURES", 3)
+    limiter = RateLimiter(VALKEY_URL)
+    office = "203.0.113.9"
+
+    def fail_three_times() -> None:
+        for number in range(3):  # three people mistype: no account gets locked
+            limiter.record_login_failure(f"person{number}@example.com", office)
+
+    try:
+        fail_three_times()
+        with pytest.raises(AppError) as waiting:
+            limiter.check_login_allowed("asha@example.com", office)
+        assert waiting.value.code == "rate_limited"
+        assert 0 < int(waiting.value.headers["Retry-After"]) <= 60
+        limiter.check_login_allowed("asha@example.com", "203.0.113.10")  # another address
+        valkey.delete(f"login:ipwait:{office}")  # the minute passes
+        limiter.check_login_allowed("asha@example.com", office)
+        # More failures within the hour: the next wait is longer.
+        fail_three_times()
+        assert 60 < valkey.ttl(f"login:ipwait:{office}") <= 120
+    finally:
+        limiter.close()
 
 
 def test_sign_in_fails_closed_when_valkey_is_down(app: FastAPI, db: Session) -> None:
