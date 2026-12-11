@@ -41,9 +41,9 @@ The full description, including the API, is in [`docs/ticketing.md`](docs/ticket
 | `caddy` | HTTPS, security headers, request size limits, the "restarting" page |
 | `web` | Next.js pages (no data access; the browser calls the API) |
 | `api` | FastAPI REST API under `/api/v1` |
-| `worker` | Background jobs: email, daily digest, due-soon reminders, status alerts, clean-up; a tick every 60 s |
-| `migrate` | Runs database migrations, then exits |
-| `postgres` | PostgreSQL 16, the only system of record |
+| `worker` | Background jobs: email, daily digest, due-soon and calendar reminders, status and SLA alerts, clean-up, and the processing of meeting recordings; a tick every 60 s |
+| `migrate` | Checks that the sizing settings fit the database's connections, runs database migrations, then exits |
+| `postgres` | PostgreSQL 19, the only system of record |
 | `valkey` | Job wake-ups and rate-limit counters; holds nothing that must survive a restart |
 | `backup` | Nightly verified, encrypted backups (local and GitHub) |
 
@@ -97,7 +97,7 @@ The web `package-lock.json` must be generated on Linux, for example inside `node
      * an email address, for Let's Encrypt (needs a public DNS name);
      * `internal`, for Planwise's own certificate authority (devices then trust it once at `http://<host>/trust`);
      * the paths of a certificate your company gives you, placed in `./certs`;
-     * `off`, for plain HTTP with no certificate (set `PLANWISE_HTTP_PORT`, e.g. `5081`, and open `http://<host>:5081`). Only on a trusted network: passwords are not encrypted, and browsers block meeting recording and "Copy link" on plain HTTP.
+     * `off`, for plain HTTP with no certificate (set `PLANWISE_HTTP_PORT`, e.g. `5081`, and open `http://<host>:5081`). Only on a trusted network: passwords are not encrypted. Browsers do not let a page record on plain HTTP, so meetings can be uploaded but not recorded ([`docs/meetings.md`](docs/meetings.md), Browsers).
    * The backup settings (next section).
 3. Sign Docker in to GHCR with a read-only token (`read:packages`) from a machine account: `docker login ghcr.io`.
 4. Run `scripts/preflight.sh`, then `docker compose up -d --wait`.

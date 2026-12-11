@@ -86,9 +86,13 @@ due times come from its level's targets first, then from the request type's hour
    notification, or every desk admin does when the type has no default assignee.
 2. An agent's public reply sets `first_responded_at` if it is not set yet. It also sets
    `waiting_on = 'requester'` and notifies the requester (`ticket_reply`).
-3. A requester's reply sets `waiting_on = 'agent'` and notifies the assignee and followers
-   (the normal `comment` kind). If the ticket is in a `done` status, the reply reopens it: the
-   issue moves back to the first `todo` status.
+3. A requester's reply sets `waiting_on = 'agent'` and notifies the assignee and everyone
+   who has written on the ticket, in a reply or an internal note, and can still see the desk
+   (the normal `commented` kind). People who only follow the ticket are not told: following
+   brings status changes. On a ticket with no assignee on which nobody from the desk has
+   written yet, the reply notifies no one; the queue shows it as waiting on an agent. If the
+   ticket is in a `done` status, the reply reopens it: the issue moves back to the first
+   `todo` status.
 4. When an agent moves the issue to another status category, the requester gets
    `ticket_status`.
 5. The requester can mark the ticket resolved: the issue moves to the first `done` status.
@@ -243,5 +247,8 @@ There are four new kinds. Each payload includes `issue_key` and `title`.
 | `ticket_reply` | the requester | `author_name`, `excerpt` |
 | `ticket_status` | the requester | `status`, `category` |
 | `sla_breached` | the assignee, or desk admins when there is none, and the desk's escalation contacts | `target` (`first_response`/`resolution`), `due_at`, `level`, `client_name` |
+
+A requester's reply is not one of them: it uses the `commented` kind, as any comment does
+(lifecycle 3).
 
 For a requester, the notification link points at `/portal/t/{issue_key}`.

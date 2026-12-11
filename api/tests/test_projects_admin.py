@@ -70,6 +70,64 @@ def test_project_settings_update(app: FastAPI, db: Session) -> None:
     assert api.patch("/projects/OPS", json={"done_window_days": 0}).status_code == 422
 
 
+@pytest.mark.parametrize(
+    ("field", "problem"),
+    [("name", "Enter a name."), ("done_window_days", "Input should be a valid integer")],
+)
+def test_a_project_field_that_cannot_be_empty_refuses_null(
+    app: FastAPI, db: Session, field: str, problem: str
+) -> None:
+    lead = make_user(db, "lead@example.com")
+    make_project(db, "OPS", {lead: "admin"}, name="Operations")
+    api = signed_in(app, lead)
+    refused = api.patch("/projects/OPS", json={field: None})
+    assert refused.status_code == 422, refused.text
+    error = refused.json()["error"]
+    assert error["code"] == "validation_failed"
+    assert error["details"]["fields"] == [{"field": field, "problem": problem}]
+    unchanged = api.get("/projects/OPS").json()
+    assert (unchanged["name"], unchanged["done_window_days"]) == ("Operations", 14)
+
+
+def test_the_other_project_fields_take_null(app: FastAPI, db: Session) -> None:
+    lead = make_user(db, "lead@example.com")
+    make_project(db, "OPS", {lead: "admin"})
+    api = signed_in(app, lead)
+    filled = api.patch(
+        "/projects/OPS",
+        json={
+            "description": "Run the office",
+            "owner_id": str(lead.id),
+            "start_date": "2026-01-05",
+            "end_date": "2026-03-31",
+            "is_strict": True,
+            "story_points_enabled": True,
+        },
+    )
+    assert filled.status_code == 200, filled.text
+    nulls = dict.fromkeys(
+        (
+            "description",
+            "owner_id",
+            "group_id",
+            "client_id",
+            "start_date",
+            "end_date",
+            "is_strict",
+            "modules",
+            "sprints_enabled",
+            "story_points_enabled",
+        )
+    )
+    for field in nulls:
+        assert api.patch("/projects/OPS", json={field: None}).status_code == 200, field
+    project = api.patch("/projects/OPS", json=nulls).json()
+    assert project["description"] == "" and project["owner"] is None
+    assert project["start_date"] is None and project["end_date"] is None
+    assert project["is_strict"] is True  # null leaves the switch as it was
+    assert project["story_points_enabled"] is False and project["sprints_enabled"] is False
+
+
 def test_directory_and_preferences(app: FastAPI, db: Session) -> None:
     user = make_user(db, "asha@example.com", "Asha Rai")
     make_user(db, "bikash@example.com", "Bikash")

@@ -12,6 +12,12 @@ from sqlalchemy.engine import URL
 
 UPLOAD_LIMIT_BYTES = 26 * 1024 * 1024  # 25 MB file plus multipart overhead
 DEFAULT_BODY_LIMIT_BYTES = 1024 * 1024
+# Database connections besides the API's pools: the worker (its pool, jobs/worker.py),
+# the migration run and the nightly backup (one that holds the snapshot, one for pg_dump).
+WORKER_CONNECTIONS = 3
+MIGRATE_CONNECTIONS = 2
+BACKUP_CONNECTIONS = 2
+OTHER_CONNECTIONS = WORKER_CONNECTIONS + MIGRATE_CONNECTIONS + BACKUP_CONNECTIONS
 
 
 class Settings(BaseSettings):
@@ -61,6 +67,9 @@ class Settings(BaseSettings):
     # Tests only: cheaper argon2 parameters. Production always uses architecture.md 4.2.
     fast_password_hashing: bool = False
 
+    # Sizing (docs/scaling.md). API_WORKERS is the number of API processes the image starts;
+    # each has its own pool of DB_POOL_SIZE connections plus DB_MAX_OVERFLOW more in a rush.
+    api_workers: int = Field(default=2, ge=1, le=32)
     db_pool_size: int = Field(default=5, ge=1, le=20)
     db_max_overflow: int = Field(default=2, ge=0, le=20)
 
@@ -90,6 +99,12 @@ class Settings(BaseSettings):
             return f"http://{self.planwise_domain}{port}"
         port = "" if self.planwise_https_port == 443 else f":{self.planwise_https_port}"
         return f"https://{self.planwise_domain}{port}"
+
+    @property
+    def database_connections(self) -> int:
+        """The most connections Planwise opens at once (architecture.md 3.2)."""
+        api = self.api_workers * (self.db_pool_size + self.db_max_overflow)
+        return api + OTHER_CONNECTIONS
 
     @property
     def smtp_configured(self) -> bool:

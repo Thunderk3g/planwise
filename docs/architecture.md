@@ -43,17 +43,17 @@ No telemetry leaves the VM.
 | G7 | An upgrade is one command. If a migration fails, the old release keeps running. | `scripts/upgrade.sh` tested in CI |
 | G8 | The admin learns about anything that needs action within one working day, without reading logs. | Status page and banner (9.6) |
 | G9 | Search finds issues by key, by English words, and by Nepali in Devanagari or Latin letters, spelling variants included. Matching stays within one script. | A committed set of sample queries |
-| G10 | The only outbound connections at runtime are GitHub (backups and image pulls), SMTP if it is set up, and Let's Encrypt in public-DNS mode. | Documented in the README; Caddy only reaches Let's Encrypt when configured to |
+| G10 | The only outbound connections at runtime are GitHub (backups and image pulls), SMTP if it is set up, and Let's Encrypt in public-DNS mode. Since 2026-12-04 there is one more, and only after an admin enters keys: the speech and AI services of Meetings and AI (18). | Documented in the README; Caddy only reaches Let's Encrypt when configured to; outside calls are made only from `app/integrations/` |
 
 **Non-goals:**
 
-* **Jira:** no import from Jira, and no copies of Jira's custom fields, automations, issue links (beyond the epic parent), sub-tasks, components, versions or time tracking.
+* **Jira:** no import from Jira, and no copies of Jira's components or versions. (Version 2 also ruled out custom fields, automations, issue links, sub-tasks and time tracking. Simple forms of these were added later: see "Added after version 2" below.)
 * **Real-time collaboration:** no WebSockets, presence, co-editing, edit locks or automatic merging of text.
 * **Scale and availability:** no high availability, no scaling beyond one VM, no zero-downtime upgrades, and no `alembic downgrade` in production. No point-in-time recovery, and no recovery point shorter than 24 hours.
 * **Monitoring:** no telemetry, product analytics, metrics or log stack, and no external monitoring or error-tracking service.
 * **Language:** no translated UI and no Bikram Sambat dates.
 * **Search:** no search inside comments or file contents, and no matching between Latin and Devanagari script (owner decision O2).
-* **Customisation:** no templates editable in the UI, and no following or muting individual issues.
+* **Customisation:** no templates editable in the UI, and no muting of individual issues. (Following an issue was added later; it brings its status changes.)
 * **Files:** no server-side image processing or previews.
 * **Platforms:** no ARM images.
 * **Admin limits:** no protection of data from global Admins beyond the audit trail.
@@ -67,7 +67,7 @@ No telemetry leaves the VM.
 * **PDF.** There is no PDF generator. Report pages have print rules (`web/src/app/globals.css`): the app header is hidden, the light palette is pinned, table headers repeat, and the wide report prints landscape. People print to PDF from the browser.
 * **Logging.** Each report writes one log line: report name, project count, period, row count and duration.
 
-**Demo branch (`demo-zoho`):** the demo brief (`concepts_brief_zoho_features.md`) overrides three of the non-goals above on that branch only. It adds sub-tasks (one level), "waits for" links between tasks, time logs with a weekly timesheet and approval, per-project custom fields, simple rules that act when a task is created or changes status, and following a task. It also adds phases and task lists, project groups, owners and dates, a project gallery, a read-only Gantt chart, pages, teams and a home dashboard. The list of what was built and what was left out is in `docs/zoho-feature-list.md` and the brief.
+**Added after version 2:** three of the non-goals above no longer hold. The features of the demo brief (`concepts_brief_zoho_features.md`) were first built on a demo branch (`demo-zoho`) and are now part of Planwise: sub-tasks (one level), "waits for" links between tasks, time logs with a weekly timesheet and approval, per-project custom fields, simple rules that act when a task is created or changes status, and following a task. With them came phases and task lists, project groups, owners and dates, a project gallery, a read-only Gantt chart, pages, teams and a home dashboard. The list of what was built and what was left out is in `docs/zoho-feature-list.md` and the brief. Two larger additions have their own sections: Meetings and AI (18), which ends the "no outside services" rule for those who switch it on, and the help desk (19).
 
 ## 3. Architecture
 
@@ -84,9 +84,9 @@ caddy    TLS, security headers, body-size limits, request IDs, error pages for 5
    │                      └── attachments volume (only api reads or writes it)
    └── /*      → web     Next.js standalone server; renders pages and sets the CSP nonce, never reads data
 
-worker   RQ SimpleWorker plus a 60 s ticker thread → postgres, valkey, SMTP (optional)
-migrate  one-shot: collation check → alembic upgrade head → exits (restart: "no")
-backup   postgres:16 image plus age, zstd and gh: nightly verified backup → ./backups and GitHub releases
+worker   RQ SimpleWorker plus a 60 s ticker thread → postgres, valkey, SMTP (optional), speech and AI services (optional, 18)
+migrate  one-shot: collation check → connection budget check (3.2) → alembic upgrade head → exits (restart: "no")
+backup   postgres:19 image plus age, zstd and gh: nightly verified backup → ./backups and GitHub releases
 ```
 
 Start order: `postgres` and `valkey` must be healthy → `migrate` must complete successfully → `api`, `worker` and `backup` start → `api` must be healthy → `web` and `caddy` start. Every long-running service uses `restart: unless-stopped`.
@@ -95,7 +95,7 @@ Start order: `postgres` and `valkey` must be healthy → `migrate` must complete
 
 | Service | Image |
 |---|---|
-| postgres | `postgres:16.16-trixie` |
+| postgres | `postgres:19.0-trixie` |
 | valkey | `valkey/valkey:9.2.1-trixie` (BSD licence, O7) |
 | caddy | `caddy:2.11.9-alpine` |
 | api | built on `python:3.12.16-slim-trixie` |
@@ -109,15 +109,17 @@ Each built image runs as a fixed non-root user ID. Postgres and Valkey run as th
 | Service | `mem_limit` | Notes |
 |---|---|---|
 | postgres | 1 GB | `shared_buffers=256MB`, `work_mem=8MB`, `max_connections=40`, `oom_score_adj=-500` |
-| api | 768 MB | 2 processes; up to 2 argon2 hashes at a time per process |
+| api | 2,560 MB | 2 processes, which use 0.4–1.1 GB together; up to 2 argon2 hashes at a time per process. The limit leaves room for 4 processes (scaling.md) |
 | worker | 384 MB | |
 | web | 384 MB | |
 | valkey | 96 MB | `maxmemory 64mb`, `noeviction`, `--save '' --appendonly no` |
 | caddy | 128 MB | |
 | backup | 512 MB | Briefly starts a scratch Postgres to verify each dump |
-| **Total of limits** | **≈3.2 GB** | The services stay well under their limits in normal use. The install creates a 2 GB swap file |
+| **Total of limits** | **≈5.0 GB** | Each limit is a ceiling, not what the service uses: together they stay under 2.2 GB in the 30-person load test, which CI checks (`scripts/check-memory.sh`). The total is more than the VM's 4 GB and less than its memory plus the 2 GB swap file the install creates. With `API_MEM_LIMIT=1280m` the total is 3.7 GB |
 
-Connection pools: api uses 5 connections plus 2 overflow per process (14 at most with the default 2 processes). The number of API processes and the pool are set with `API_WORKERS`, `DB_POOL_SIZE` and `DB_MAX_OVERFLOW` in `.env`; keep `API_WORKERS x (DB_POOL_SIZE + DB_MAX_OVERFLOW)` plus the 7 below under `max_connections`. The worker uses 3, migrate 2 and backup 2, for a total of 21 out of 40. The app's database role has `statement_timeout=15s` and `idle_in_transaction_session_timeout=60s`. `migrate` sets `lock_timeout=5s`. Postgres logs queries that take longer than 500 ms.
+The limits of the api and postgres services, `shared_buffers` and `max_connections` are settings in `.env` (9.1); the table shows the shipped values. scaling.md has the values for 100–200 people.
+
+Connection pools: api uses 5 connections plus 2 overflow per process (14 at most with the default 2 processes), set with `API_WORKERS`, `DB_POOL_SIZE` and `DB_MAX_OVERFLOW`. The worker has a fixed pool of 3, a migration run uses 2 and the backup 2, for a total of 21. Postgres keeps 3 of its `max_connections` (40, `POSTGRES_MAX_CONNECTIONS`) for the superuser, so 37 are there to be used. `migrate` works out `API_WORKERS x (DB_POOL_SIZE + DB_MAX_OVERFLOW) + 7` and refuses to run, which keeps the stack from starting, when that is more than Postgres allows. The app's database role has `statement_timeout=15s` and `idle_in_transaction_session_timeout=60s`. `migrate` sets `lock_timeout=5s`. Postgres logs queries that take longer than 500 ms.
 
 ### 3.3 Backend structure
 
@@ -219,7 +221,7 @@ People who only file requests join as Members (O5). History records every change
 
 ### 4.4 Request size and uploads (B3, D5, M15, D12)
 
-* **Caddy body limits:** `request_body max_size` is 26 MB on `POST /api/v1/projects/{key}/uploads` and 1 MB everywhere else. The API's middleware applies the same limits again, both to `Content-Length` and while streaming.
+* **Caddy body limits:** `request_body max_size` is 26 MB on the two file upload routes, `POST /api/v1/projects/{key}/uploads` and the help portal's `POST /api/v1/portal/desks/{key}/uploads`, and 1 MB everywhere else. The API's middleware applies the same limits again, both to `Content-Length` and while streaming. Both write the sizes in binary units (`26MiB` and `1MiB` in `deploy/caddy/common.caddy`, 26 × 1024 × 1024 bytes in `api/app/config.py`): Caddy reads `26MB` as 26,000,000 bytes, which is less than a 25 MB file.
 * **Field limits** (Pydantic): title 255 characters; description and comment 100 KB.
 * **Upload handler:** it takes the raw `Request`, with no `UploadFile` or `Form`. It streams the body to a temporary file on the attachments volume and stops at 25 MB. It detects the type, inserts an `attachments` row in the `staged` state, and only then moves the file into place.
   * A staged file can be seen only by the person who uploaded it.
@@ -522,20 +524,26 @@ erDiagram
 * **Job retention:** `failure_ttl` is 7 days. Periodic jobs set `result_ttl=0`.
 * **If Valkey is lost,** the worker misses at most one minute of wake-ups. Due work is recorded in Postgres, so nothing is lost.
 
-**Periodic tasks:**
+**Periodic tasks** (`api/app/jobs/tasks.py`; times are in `PLANWISE_TZ`, and a daily task that was missed runs as soon as the worker is back that day):
 
-| Task | Period | Phase |
+| Task (`job_runs.job`) | What it does | When |
 |---|---|---|
-| `job_runs` retention: delete rows older than 90 days | daily | 0 |
-| Clean up sessions and tokens (30 days after they expire or are used), read notifications (after 180 days) and unclaimed uploads (after 24 hours) | daily | 1, 3 |
-| Email sweep | every tick | 5 |
-| Due-soon reminders (due within 2 days, one per issue per due date) | daily | 5 |
-| Daily digest at 08:00 `PLANWISE_TZ` | daily | 5 |
-| SLA alerts (`sla_breach_alerts`): one notification per ticket target that is past due and unmet | hourly | help desk |
+| Email sweep (not in `job_runs`) | Sends the emails that are due, with the retries in 6.2 | every tick (60 s) |
+| `calendar_reminders` | Calendar reminders whose time has come, to every member of the event's project | every 5 minutes |
+| `status_alerts` | Tells the admins about every status check (9.6) that is not OK, once a day for each check and level | hourly |
+| `sla_breach_alerts` | One notification per ticket target that is past due and unmet (19) | hourly |
+| `prune_job_runs` | Deletes `job_runs` rows older than 90 days, and those of `calendar_reminders` after 7 days | daily, 03:30 |
+| `cleanup_auth` | Deletes sessions, invites and password resets 30 days after they expired or were used, and read notifications after 180 days | daily, 03:40 |
+| `sweep_uploads` | Deletes uploads that were not attached to anything within 24 hours (4.4) | daily, 03:50 |
+| `sweep_meeting_audio` | Deletes meeting recordings past the time an admin chose to keep them, and uploads that were abandoned for 7 days (18) | daily, 04:00 |
+| `due_soon` | Due-soon reminders: due within 2 days, one per issue per due date | daily, 07:00 |
+| `email_digest` | The daily digest | daily, 08:00 |
+
+**Meeting work** is not a periodic task: the ticker queues one run every 15 seconds, which takes the next meeting that has work to do and does one slice of it (18). It runs in the same worker, so email and reminders wait while a slice runs.
 
 ### 6.2 Notifications (M10, M19)
 
-* **Recipients:** the assignee, the reporter, @mentioned users, and anyone who has commented. The person who made the change is never notified.
+* **Recipients:** the assignee, the reporter, @mentioned users, and anyone who has commented. A status change also goes to the people who follow the issue; a comment does not. The person who made the change is never notified.
 * **Email state:** each row's `email_state` is set when it is inserted, from the recipient's preference and whether SMTP is configured.
 * **Sending:** only the sweep sends email. It claims rows with `FOR UPDATE SKIP LOCKED`.
 * **Retries:** after 1 minute, 5 minutes, 30 minutes, 2 hours and 12 hours, after which the row is marked `failed`. An SMTP login or connection error stops the batch and records one health result.
@@ -617,11 +625,12 @@ All settings live in `.env`. `.env.example` documents every key. Secrets exist o
 | Database passwords | `POSTGRES_SUPERUSER_PASSWORD`, `PLANWISE_OWNER_PASSWORD`, `PLANWISE_APP_PASSWORD`, `PLANWISE_BACKUP_PASSWORD` |
 | App secret | `PLANWISE_SECRET_KEY` |
 | Email (optional) | `SMTP_*` |
+| Sizing (scaling.md) | `API_WORKERS`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `API_MEM_LIMIT`, `POSTGRES_MAX_CONNECTIONS`, `POSTGRES_SHARED_BUFFERS`, `POSTGRES_EFFECTIVE_CACHE_SIZE`, `POSTGRES_MEM_LIMIT` |
 | Backups | `BACKUP_AGE_RECIPIENTS`, `BACKUP_GITHUB_REPO`, `BACKUP_GITHUB_TOKEN` |
 
 ### 9.2 TLS (M4, O9)
 
-`CADDY_TLS` can be set three ways:
+`CADDY_TLS` can be set four ways:
 
 * **An admin email address:** Caddy gets a Let's Encrypt certificate. This needs a public DNS name. The owner allowed this mode (O9), and it is opt-in.
 * **`internal`:** Caddy runs its own certificate authority (CA).
@@ -629,6 +638,7 @@ All settings live in `.env`. `.env.example` documents every key. Secrets exist o
   * `http://<host>/trust` serves the root certificate and a one-page guide for Windows, macOS, iOS (both steps), Android, Linux and Firefox, with the fingerprint.
   * A stable internal DNS name is recommended over an IP address.
 * **`/path/cert.pem /path/key.pem`:** a certificate the company provides.
+* **`off`:** plain HTTP on `PLANWISE_HTTP_PORT`, with no certificate, for a trusted network only (added after version 2). Caddy uses `Caddyfile.http`. The session cookie loses the `__Host-` prefix and the `Secure` flag, which browsers refuse without HTTPS; there is no HSTS header, and the CSP does not ask to upgrade requests. Browsers do not let a page record sound on plain HTTP, so a meeting can be uploaded but not recorded (meetings.md).
 
 ### 9.3 Upgrades and rollback (B7, D7)
 

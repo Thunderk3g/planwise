@@ -1,6 +1,7 @@
 # Planwise reverse proxy in plain-HTTP mode (CADDY_TLS=off): no certificate, no HTTPS.
 # Passwords and session cookies cross the network unencrypted; use only on a trusted network.
-# Browsers also disable microphone recording (Meetings) and "Copy link" on plain HTTP.
+# Browsers also refuse to let a page record sound on plain HTTP: a meeting can be uploaded,
+# not recorded (docs/meetings.md, Browsers).
 {
 	admin localhost:2019
 	auto_https off

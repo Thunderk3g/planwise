@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date, time
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Response
@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.authz import Ctx, require
 from app.services import calendar_events as service
+from app.services.common import TimeOfDay
 
 router = APIRouter(tags=["calendar"])
 
@@ -19,8 +20,8 @@ class EventIn(BaseModel):
     kind: Literal["event", "reminder"] = "event"
     title: str = Field(max_length=400)
     on_date: date
-    at_time: time | None = None
-    end_time: time | None = None
+    at_time: TimeOfDay | None = None
+    end_time: TimeOfDay | None = None
     note: str = Field(default="", max_length=4000)
 
 
@@ -28,8 +29,8 @@ class EventPatch(BaseModel):
     kind: Literal["event", "reminder"] | None = None
     title: str | None = Field(default=None, max_length=400)
     on_date: date | None = None
-    at_time: time | None = None
-    end_time: time | None = None
+    at_time: TimeOfDay | None = None
+    end_time: TimeOfDay | None = None
     note: str | None = Field(default=None, max_length=4000)
 
 

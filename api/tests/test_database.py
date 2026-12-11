@@ -12,13 +12,21 @@ import psycopg
 import pytest
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import TimeoutError as PoolTimeout
 from sqlalchemy.pool import NullPool
 
 from alembic import command
 from app.config import Settings
 from app.db import Database
-from app.migrate import CollationMismatchError, alembic_config, check_collation, migrate
-from tests.conftest import APP_PASSWORD, BACKUP_PASSWORD, role_conninfo
+from app.migrate import (
+    CollationMismatchError,
+    ConnectionBudgetError,
+    alembic_config,
+    check_collation,
+    check_connection_budget,
+    migrate,
+)
+from tests.conftest import APP_PASSWORD, BACKUP_PASSWORD, make_settings, role_conninfo
 
 SAMPLES = json.loads((Path(__file__).parent / "data" / "search_samples.json").read_text("utf-8"))
 BASE62 = string.digits + string.ascii_uppercase + string.ascii_lowercase
@@ -117,6 +125,78 @@ def test_collation_check_refuses_changed_version() -> None:
     conn.execute.return_value.one.return_value = ("2.36", "2.41")
     with pytest.raises(CollationMismatchError, match="REINDEX"):
         check_collation(conn)
+
+
+def sized(workers: int, pool: int, overflow: int) -> Settings:
+    return make_settings(api_workers=workers, db_pool_size=pool, db_max_overflow=overflow)
+
+
+def allows(max_connections: int, kept_for_superuser: int = 3) -> MagicMock:
+    conn = MagicMock()
+    conn.execute.return_value.one.return_value = (max_connections, kept_for_superuser)
+    return conn
+
+
+def test_the_connection_budget_counts_every_pool() -> None:
+    # 2 API processes x (5 + 2), the worker's 3, 2 for a migration run and 2 for the backup.
+    assert sized(2, 5, 2).database_connections == 14 + 3 + 2 + 2
+    assert sized(4, 5, 2).database_connections == 28 + 7
+    assert sized(4, 8, 4).database_connections == 48 + 7
+
+
+def test_the_shipped_and_the_documented_sizes_fit_their_max_connections() -> None:
+    check_connection_budget(allows(40), sized(2, 5, 2))  # as shipped: 21 of 37
+    check_connection_budget(allows(40), sized(4, 5, 2))  # four processes alone: 35 of 37
+    check_connection_budget(allows(60), sized(4, 5, 2))  # docs/scaling.md, 200 people
+    check_connection_budget(allows(37 + 3), sized(3, 8, 2))  # exactly full: 30 + 7 = 37
+
+
+def test_more_connections_than_postgres_allows_is_refused_with_the_sum() -> None:
+    with pytest.raises(ConnectionBudgetError) as refused:
+        check_connection_budget(allows(40), sized(4, 8, 4))
+    message = str(refused.value)
+    assert "4 x (8 + 4) = 48 for the API, plus 7 for the worker" in message
+    assert "up to 55 database connections" in message
+    assert "Postgres allows 37 (max_connections=40, less 3 kept for the superuser)" in message
+    assert "raise POSTGRES_MAX_CONNECTIONS to at least 58" in message
+    check_connection_budget(allows(58), sized(4, 8, 4))
+    with pytest.raises(ConnectionBudgetError):
+        check_connection_budget(allows(57), sized(4, 8, 4))
+    with pytest.raises(ConnectionBudgetError):  # one more than fits
+        check_connection_budget(allows(40), sized(3, 8, 3))
+
+
+def test_the_connection_budget_reads_the_server_and_stops_a_migration(settings: Settings) -> None:
+    engine = create_engine(settings.owner_database_url, poolclass=NullPool)
+    with engine.connect() as conn:
+        limit = int(conn.execute(text("SHOW max_connections")).scalar_one())
+        check_connection_budget(conn, sized(2, 5, 2))
+        too_many = sized(32, 20, 20)
+        assert too_many.database_connections > limit
+        with pytest.raises(ConnectionBudgetError, match=f"max_connections={limit}"):
+            check_connection_budget(conn, too_many)
+    engine.dispose()
+    with pytest.raises(ConnectionBudgetError):
+        migrate(too_many.owner_database_url, too_many)
+    migrate(settings.owner_database_url, sized(2, 5, 2))  # fits: the migrations run (a no-op)
+
+
+def test_the_api_pool_overflows_and_the_workers_pool_does_not(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("app.db.POOL_WAIT_SECONDS", 0.2)
+    api = Database(settings.model_copy(update={"db_pool_size": 1, "db_max_overflow": 1}))
+    worker = Database(settings, pool_size=2, max_overflow=0)
+    try:
+        for database, most in ((api, 2), (worker, 2)):
+            held = [database.engine.connect() for _ in range(most)]
+            with pytest.raises(PoolTimeout):
+                database.engine.connect()
+            for conn in held:
+                conn.close()
+    finally:
+        api.dispose()
+        worker.dispose()
 
 
 def test_migrations_single_head_and_idempotent(settings: Settings) -> None:

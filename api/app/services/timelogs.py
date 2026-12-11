@@ -30,8 +30,11 @@ def _hours(value: Any) -> Decimal:
         hours = Decimal(str(value)).quantize(Decimal("0.01"))
     except (ArithmeticError, ValueError) as exc:
         raise field_error("hours", "Enter the hours as a number, like 1.5.") from exc
+    # Hours are kept to two decimal places: anything from 0.01 to 24 is taken (ten minutes
+    # worked out from a start and an end time is 0.17). The forms step in quarters of an
+    # hour, which is a help for typing and not a rule.
     if hours <= 0 or hours > 24:
-        raise field_error("hours", "Enter between 0.25 and 24 hours.")
+        raise field_error("hours", "Enter between 0.01 and 24 hours.")
     return hours
 
 
@@ -161,6 +164,8 @@ def update_log(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
     hours_given = data.get("hours") is not None
     if "start_time" in data or "end_time" in data or (hours_given and log.start_time):
         _apply_times(log, data, hours_given)
+    if log.hours <= 0:  # a start and an end less than a minute apart come to no time at all
+        raise field_error("end_time", "The end time must be after the start time.")
     if "note" in data:
         log.note = clean_line(data["note"] or "")[:MAX_NOTE]
     if log.approval == "rejected":
