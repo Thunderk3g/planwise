@@ -27,6 +27,7 @@ from app.services.common import field_error, utcnow
 from app.services.issues import IssueFilters, filtered, issue_key, issues_out, list_issues
 
 SEARCH_LIMIT = 50
+FEW_MATCHES = 300  # up to this many text matches are looked up by id (see search)
 MAX_QUERY = 200
 
 
@@ -83,17 +84,26 @@ def search(
         func.ts_rank(Issue.search_vector, english),
         similarity,
     )
+    matches = or_(
+        Issue.search_vector.op("@@")(simple),
+        Issue.search_vector.op("@@")(english),
+        Issue.title.ilike(like, escape="\\"),
+        Issue.search_body.ilike(like, escape="\\"),
+        literal(query_text).op("<%")(Issue.title),
+    )
+    # Most searches match few items. Finding those by their text first (the text indexes
+    # answer that in a few milliseconds) and then checking which of them the person may see
+    # is far cheaper than what the planner picks for one statement: for a project member it
+    # walks every item of their projects and tests the text of each, about 350 ms at 50,000
+    # items even when nothing matches. A text that many items contain keeps the one statement.
+    found = db.scalars(
+        select(Issue.id).where(Issue.deleted_at.is_(None), matches).limit(FEW_MATCHES + 1)
+    ).all()
+    if not found:
+        return {"items": [], "next_cursor": None, "jump": jump}
     statement = (
         filtered(actor, filters)
-        .where(
-            or_(
-                Issue.search_vector.op("@@")(simple),
-                Issue.search_vector.op("@@")(english),
-                Issue.title.ilike(like, escape="\\"),
-                Issue.search_body.ilike(like, escape="\\"),
-                literal(query_text).op("<%")(Issue.title),
-            )
-        )
+        .where(Issue.id.in_(found) if len(found) <= FEW_MATCHES else matches)
         .order_by(score.desc(), Issue.updated_at.desc())
         .limit(SEARCH_LIMIT)
     )
