@@ -21,7 +21,7 @@ def test_invite_admin_creates_the_feedback_project(
 ) -> None:
     link = cli.invite_admin(settings, database, "first@example.com")
     assert "/accept#token=" in link
-    assert db.scalar(select(Project.name).where(Project.key == "FEED")) == "TaskHub feedback"
+    assert db.scalar(select(Project.name).where(Project.key == "FEED")) == "Planwise feedback"
     assert db.scalar(select(Invite.make_admin)) is True
 
 
@@ -57,10 +57,46 @@ def test_seed_demo_and_e2e_are_repeatable(database: Database, settings, db: Sess
     assert "(0 new items)" in seed_demo(settings, database, "demo password 1")
     cli.seed_e2e(database)
     cli.seed_e2e(database)
-    assert db.scalar(select(func.count()).select_from(Issue)) == count
+    # seed-e2e adds one issue: the old ticket on its help desk.
+    assert db.scalar(select(func.count()).select_from(Issue)) == count + 1
     assert {p for p in db.scalars(select(Project.key))} >= {
-        "MKT", "OPS", "FEED", "E2E", "APP", "WEB", "EVT",
+        "MKT", "OPS", "FEED", "E2E", "DESK", "APP", "WEB", "EVT",
     }  # fmt: skip
+
+
+def test_seed_e2e_sets_up_a_help_desk(app, database: Database, db: Session) -> None:
+    """What e2e/tests/helpdesk.spec.ts relies on; the .NET seed-e2e makes the same things."""
+    from tests.helpers import Api
+
+    cli.seed_e2e(database)
+    cli.seed_e2e(database)
+    desk = db.scalars(select(Project).where(Project.key == "DESK")).one()
+    assert (desk.name, desk.service_desk_enabled) == ("E2E Help desk", True)
+    request_type = db.scalars(select(RequestType).where(RequestType.project_id == desk.id)).one()
+    assert (request_type.name, request_type.default_level) == ("IT problem", "L1")
+    assert (request_type.first_response_hours, request_type.resolution_hours) == (4, 24)
+    assert request_type.default_assignee_id is None
+    assert db.scalar(select(func.count()).select_from(Ticket)) == 1
+
+    requester = Api(app)
+    assert requester.login("e2e-requester@example.com", cli.E2E_PASSWORD).status_code == 200
+    assert requester.get("/auth/me").json()["user"]["account_type"] == "requester"
+    assert requester.get("/projects").status_code == 403
+    assert [d["key"] for d in requester.get("/portal/desks").json()] == ["DESK"]
+    mine = requester.get("/portal/tickets").json()
+    assert [t["title"] for t in mine] == ["Printer on the second floor is offline"]
+
+    agent = Api(app)
+    assert agent.login("e2e-agent@example.com", cli.E2E_PASSWORD).status_code == 200
+    assert [p["key"] for p in agent.get("/projects").json()] == ["DESK"]
+    queue = agent.get("/projects/DESK/queue?view=breached").json()
+    assert [i["issue"]["title"] for i in queue["items"]] == [mine[0]["title"]]
+    assert queue["items"][0]["ticket"]["first_response"]["state"] == "breached"
+    overview = agent.get("/support/overview").json()
+    assert overview["totals"] == {"open": 1, "closed": 0, "breached": 1}
+    report = agent.get("/support/sla-report").json()
+    assert {i["target"] for i in report["items"]} == {"first_response", "resolution"}
+    assert report["summary"] == {"L1": 2, "L2": 0, "L3": 0}
 
 
 def test_the_demo_flagship_project_is_part_way_through(
@@ -98,7 +134,7 @@ def test_the_demo_flagship_project_is_part_way_through(
 
 
 def test_main_refuses_demo_data_in_production(monkeypatch: pytest.MonkeyPatch, settings) -> None:
-    production = settings.model_copy(update={"taskhub_env": "production"})
+    production = settings.model_copy(update={"planwise_env": "production"})
     monkeypatch.setattr(cli, "get_settings", lambda: production)
     assert cli.main(["seed-demo"]) == 2
     assert cli.main(["seed-e2e"]) == 2
@@ -200,7 +236,7 @@ def test_the_support_reports_have_demo_data(app, database: Database, settings) -
     assert sla["summary"] == {"L1": 1, "L2": 2, "L3": 0}
 
     today = utcnow().astimezone(settings.tz).date()
-    report = admin.get(f"/reports/time?from={today - timedelta(days=30)}&to={today}").json()
+    report = admin.get(f"/support/time-report?from={today - timedelta(days=30)}&to={today}").json()
     assert report["totals"]["support_hours"] == 8.5
     assert report["totals"]["implementation_hours"] > 0
     by_client = {c["client"]["name"]: c for c in report["by_client"] if c["client"] is not None}

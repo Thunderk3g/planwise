@@ -70,7 +70,7 @@ function DeskCard({ desk }: { desk: ServiceDesk }) {
       <CardHeader>
         <CardTitle>Help portal</CardTitle>
         <p className="text-sm text-muted-foreground">
-          Everyone with a TaskHub sign-in can raise a request with this team in the help portal. Each request becomes an
+          Everyone with a Planwise sign-in can raise a request with this team in the help portal. Each request becomes an
           item in this project, and the Queue tab lists them with their SLA targets.
         </p>
       </CardHeader>

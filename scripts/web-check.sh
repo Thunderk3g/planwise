@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root="$(pwd -W 2>/dev/null || pwd)"
-docker build -q --target deps -t taskhub-web-deps web >/dev/null
+docker build -q --target deps -t planwise-web-deps web >/dev/null
 MSYS_NO_PATHCONV=1 docker run --rm \
   -v "$root/web/src:/app/src:ro" \
   -v "$root/web/public:/app/public:ro" \
@@ -12,4 +12,4 @@ MSYS_NO_PATHCONV=1 docker run --rm \
   -v "$root/web/eslint.config.mjs:/app/eslint.config.mjs:ro" \
   -v "$root/web/next.config.ts:/app/next.config.ts:ro" \
   -v "$root/web/next-env.d.ts:/app/next-env.d.ts:ro" \
-  taskhub-web-deps sh -c "npx tsc --noEmit && npx eslint src && echo 'web check: ok'"
+  planwise-web-deps sh -c "npx tsc --noEmit && npx eslint src && echo 'web check: ok'"

@@ -20,10 +20,19 @@ from app.models import Notification, NotificationPref, ProjectMember, Ticket, Us
 from app.services.common import utcnow
 
 KINDS = (
-    "assigned", "mentioned", "commented", "status_changed", "due_soon", "admin_alert",
+    "assigned",
+    "mentioned",
+    "commented",
+    "status_changed",
+    "due_soon",
+    "admin_alert",
+    "calendar_reminder",
     # Ticketing portal (docs/ticketing.md)
-    "ticket_created", "ticket_reply", "ticket_status", "sla_breached",
-)  # fmt: skip
+    "ticket_created",
+    "ticket_reply",
+    "ticket_status",
+    "sla_breached",
+)
 
 
 def email_state(settings: Settings, kind: str, mode: str | None, mentions_now: bool | None) -> str:

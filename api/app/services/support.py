@@ -20,7 +20,7 @@ from app.core.session import Actor
 from app.models import Client, Issue, Project, Status, Ticket, TimeLog
 from app.models.support import LEVELS
 from app.services import clients
-from app.services.common import field_error, user_brief, users_by_id, utcnow
+from app.services.common import counted_time, field_error, user_brief, users_by_id, utcnow
 from app.services.ticket_levels import ClientFilter
 from app.services.tickets import sla_state
 
@@ -307,7 +307,12 @@ def time_report(
         .join(Issue, Issue.id == TimeLog.issue_id)
         .join(Project, Project.id == TimeLog.project_id)
         .outerjoin(Ticket, Ticket.issue_id == Issue.id)
-        .where(Issue.deleted_at.is_(None), TimeLog.log_date >= start, TimeLog.log_date <= end)
+        .where(
+            Issue.deleted_at.is_(None),
+            TimeLog.log_date >= start,
+            TimeLog.log_date <= end,
+            counted_time(),  # hours an admin rejected are not counted, as in every other report
+        )
     )
     if only_user is not None:
         query = query.where(TimeLog.user_id == only_user)

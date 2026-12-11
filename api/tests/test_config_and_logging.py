@@ -12,15 +12,24 @@ from tests.conftest import make_settings
 
 def test_invalid_timezone_rejected() -> None:
     with pytest.raises(ValidationError, match="unknown time zone"):
-        make_settings(taskhub_tz="Mars/Olympus")
+        make_settings(planwise_tz="Mars/Olympus")
 
 
 def test_database_url_escapes_password() -> None:
-    settings = make_settings(taskhub_app_password="p@ss:w/rd#1")
+    settings = make_settings(planwise_app_password="p@ss:w/rd#1")
     url = settings.app_database_url
     assert url.password == "p@ss:w/rd#1"
-    assert url.username == "taskhub_app"
+    assert url.username == "planwise_app"
     assert "p@ss" not in str(url)  # rendered URL hides the password
+
+
+def test_public_url_follows_the_tls_mode() -> None:
+    assert make_settings(planwise_domain="10.10.10.74").public_url == "https://10.10.10.74"
+    https = make_settings(planwise_domain="pw.corp", planwise_https_port=8443)
+    assert https.public_url == "https://pw.corp:8443"
+    plain = make_settings(planwise_domain="10.10.10.74", caddy_tls="off", planwise_http_port=5081)
+    assert plain.plain_http and plain.public_url == "http://10.10.10.74:5081"
+    assert make_settings(caddy_tls="OFF", planwise_http_port=80).public_url == "http://localhost"
 
 
 def test_json_formatter_includes_request_id_extra_and_exception() -> None:

@@ -21,7 +21,7 @@ export function SystemStatus() {
     text =
       error instanceof ApiError
         ? error.message
-        : "TaskHub is having trouble right now. Try again in a minute.";
+        : "Planwise is having trouble right now. Try again in a minute.";
   }
 
   return (

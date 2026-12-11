@@ -58,6 +58,7 @@ def list_users(db: Session, limiter: RateLimiter) -> dict[str, Any]:
             "is_active": u.is_active,
             "account_type": u.account_type,
             "client": clients.brief(client_rows.get(u.client_id) if u.client_id else None),
+            "ai_access": u.ai_access,
             "last_login_at": u.last_login_at,
             "created_at": u.created_at,
             "deactivated_at": u.deactivated_at,
@@ -123,6 +124,21 @@ def update_user(
             target_id=user.id,
             ip=ip,
         )
+    if "ai_access" in changes and bool(changes["ai_access"]) != user.ai_access:
+        if changes["ai_access"] and final_type == "requester":
+            raise field_error(
+                "ai_access",
+                "A requester account only uses the help portal. Make it a staff account first.",
+            )
+        user.ai_access = bool(changes["ai_access"])
+        audit(
+            db,
+            actor.user_id,
+            "user.ai_access_granted" if user.ai_access else "user.ai_access_removed",
+            target_type="user",
+            target_id=user.id,
+            ip=ip,
+        )
     if (
         "is_active" in changes
         and changes["is_active"] is not None
@@ -165,6 +181,7 @@ def update_user(
         "is_active": user.is_active,
         "account_type": user.account_type,
         "client": clients.brief_of(db, user.client_id),
+        "ai_access": user.ai_access,
     }
 
 
@@ -187,6 +204,16 @@ def _change_account_type(
                 target_id=user.id,
                 ip=ip,
             )
+        if user.ai_access:
+            user.ai_access = False
+            audit(
+                db,
+                actor.user_id,
+                "user.ai_access_removed",
+                target_type="user",
+                target_id=user.id,
+                ip=ip,
+            )
     audit(
         db,
         actor.user_id,
@@ -204,7 +231,7 @@ def audit_log(db: Session, limit: int = 200) -> list[dict[str, Any]]:
         {
             "id": e.id,
             "created_at": e.created_at,
-            "actor": names.get(e.actor_id) if e.actor_id else "TaskHub",
+            "actor": names.get(e.actor_id) if e.actor_id else "Planwise",
             "action": e.action,
             "target_type": e.target_type,
             "target_id": e.target_id,
@@ -349,7 +376,7 @@ def email_check(db: Session, settings: Settings) -> dict[str, Any]:
             "email",
             "Email",
             "ok",
-            "Email is not set up (optional). People see notifications in TaskHub only.",
+            "Email is not set up (optional). People see notifications in Planwise only.",
             fix,
             configured=False,
         )

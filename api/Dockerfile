@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# TaskHub API image: also runs the worker (python -m app.jobs.worker) and migrations (python -m app.migrate).
+# Planwise API image: also runs the worker (python -m app.jobs.worker) and migrations (python -m app.migrate).
 ARG PYTHON_IMAGE=python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
 
 FROM ${PYTHON_IMAGE} AS base
@@ -26,16 +26,16 @@ ENV PATH=/app/.venv/bin:$PATH
 CMD ["pytest"]
 
 FROM base AS runtime
-# A new attachments volume takes its owner from /data/attachments, so uploads work on a
-# fresh install.
-RUN groupadd --gid 10001 taskhub \
- && useradd --uid 10001 --gid taskhub --no-create-home --shell /usr/sbin/nologin taskhub \
- && mkdir -p /data/attachments \
- && chown 10001:10001 /data/attachments
+# A new volume takes its owner from the folder it is mounted on, so uploads and meeting
+# recordings work on a fresh install.
+RUN groupadd --gid 10001 planwise \
+ && useradd --uid 10001 --gid planwise --no-create-home --shell /usr/sbin/nologin planwise \
+ && mkdir -p /data/attachments /data/meetings \
+ && chown 10001:10001 /data/attachments /data/meetings
 COPY --from=build /app /app
 ENV PATH=/app/.venv/bin:$PATH
-ARG TASKHUB_VERSION=dev
-ENV TASKHUB_VERSION=${TASKHUB_VERSION}
+ARG PLANWISE_VERSION=dev
+ENV PLANWISE_VERSION=${PLANWISE_VERSION}
 USER 10001:10001
 EXPOSE 8000
 CMD ["uvicorn", "--factory", "app.main:create_app", "--host", "0.0.0.0", "--port", "8000", \

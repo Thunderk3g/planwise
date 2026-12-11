@@ -21,7 +21,7 @@ from app.services.notify import notify
 from tests.conftest import make_settings
 from tests.helpers import make_project, make_user, signed_in, statuses
 
-SMTP = {"smtp_host": "smtp.example.com", "smtp_from": "taskhub@example.com"}
+SMTP = {"smtp_host": "smtp.example.com", "smtp_from": "planwise@example.com"}
 
 
 class FakeSMTP:
@@ -352,4 +352,4 @@ def test_sweep_emails_requesters_about_their_own_tickets(
         database.dispose()
     message = fake_smtp.sent[0]
     assert "/portal/t/MKT-1" in message.get_content()
-    assert message["Subject"] == "[TaskHub] MKT-1: Laptop"
+    assert message["Subject"] == "[Planwise] MKT-1: Laptop"

@@ -49,7 +49,7 @@ export default function TimesheetPage() {
         <Button variant="outline" size="sm" aria-label="Previous week" onClick={() => setDay(addDays(day, -7))}>
           ←
         </Button>
-        <h2 className="min-w-56 text-center text-lg font-semibold" aria-live="polite">
+        <h2 className="min-w-44 text-center text-base font-semibold sm:min-w-56 sm:text-lg" aria-live="polite">
           {sheet.data ? `${formatDueDate(sheet.data.days[0], false)} – ${formatDueDate(sheet.data.days[6])}` : "…"}
         </h2>
         <Button variant="outline" size="sm" aria-label="Next week" onClick={() => setDay(addDays(day, 7))}>
@@ -68,13 +68,13 @@ export default function TimesheetPage() {
       ) : sheet.data.rows.length === 0 ? (
         <EmptyState title="No tasks to log time on">Tasks assigned to you, and tasks you logged time on this week, appear here.</EmptyState>
       ) : (
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="overflow-x-auto rounded-lg border bg-card">
           <table className="w-full text-left text-sm">
             <thead className="bg-muted/50 text-muted-foreground">
               <tr>
-                <th scope="col" className="px-3 py-2 font-medium">Task</th>
+                <th scope="col" className="sticky left-0 z-10 min-w-44 bg-muted px-3 py-2 font-medium sm:min-w-56">Task</th>
                 {sheet.data.days.map((d) => (
-                  <th key={d} scope="col" className={cn("w-20 px-1 py-2 text-center font-medium", d === today && "text-foreground")}>
+                  <th key={d} scope="col" className={cn("w-16 px-1 py-2 text-center font-medium sm:w-20", d === today && "text-foreground")}>
                     {WEEKDAY.format(new Date(`${d}T00:00:00Z`))}
                     <div className="text-xs font-normal">{formatDueDate(d, false)}</div>
                   </th>
@@ -85,7 +85,7 @@ export default function TimesheetPage() {
             <tbody>
               {sheet.data.rows.map((row) => (
                 <tr key={row.issue.id} className="border-t">
-                  <td className="px-3 py-2">
+                  <td className="sticky left-0 z-10 min-w-44 bg-card px-3 py-2 sm:min-w-56">
                     <IssueLink issueKey={row.issue.key} className="font-mono text-xs text-muted-foreground" />{" "}
                     <IssueLink issueKey={row.issue.key} className="font-medium">
                       {row.issue.title}
@@ -106,9 +106,9 @@ export default function TimesheetPage() {
                           defaultValue={cell?.hours || ""}
                           disabled={locked}
                           aria-label={`Hours on ${row.issue.key} for ${formatDueDate(d)}`}
-                          title={cell?.approval === "approved" ? "Approved" : cell?.approval === "rejected" ? "Rejected: change it and it goes back for approval" : undefined}
+                          title={cell?.approval === "approved" ? "Approved" : cell?.approval === "rejected" ? "Rejected: not counted in the totals. Change it and it goes back for approval" : undefined}
                           className={cn(
-                            "h-9 w-16 rounded-md border border-input bg-background px-1 text-center tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
+                            "h-9 w-14 rounded-md border border-input bg-card px-1 text-center sm:w-16 tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60",
                             cell?.approval === "approved" && "border-green-600/60 bg-green-50 dark:bg-green-950",
                             cell?.approval === "rejected" && "border-danger bg-danger/10",
                           )}
@@ -127,7 +127,7 @@ export default function TimesheetPage() {
             </tbody>
             <tfoot className="border-t bg-muted/30 font-medium">
               <tr>
-                <th scope="row" className="px-3 py-2 text-left">Day total</th>
+                <th scope="row" className="sticky left-0 z-10 bg-muted px-3 py-2 text-left">Day total</th>
                 {sheet.data.days.map((d) => (
                   <td key={d} className={cn("px-1 py-2 text-center tabular-nums", sheet.data.day_totals[d] > 8 && "text-danger")}>
                     {sheet.data.day_totals[d] || ""}

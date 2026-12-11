@@ -1,9 +1,11 @@
 from app.routers import (
     admin,
     auth,
+    calendar,
     collab,
     health,
     issues,
+    meetings,
     notifications,
     planning,
     portal,
@@ -28,4 +30,6 @@ ROUTERS = (
     portal.router,
     support.router,
     admin.router,
+    meetings.router,
+    calendar.router,
 )

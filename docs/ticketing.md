@@ -1,6 +1,6 @@
 # Ticketing portal (service desk)
 
-TaskHub includes an internal helpdesk. Any employee with a TaskHub login raises a ticket with a
+Planwise includes an internal helpdesk. Any employee with a Planwise login raises a ticket with a
 service desk team through the portal (`/portal`). The team works each ticket as an ordinary
 issue in its service desk project, using the board, list, assignees, statuses and history, plus
 a queue view with SLA targets.

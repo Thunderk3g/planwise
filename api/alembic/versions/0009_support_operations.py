@@ -1,11 +1,11 @@
 """Support operations: clients, support levels L1-L3 with their own SLA targets, escalation
 contacts and the data behind the support reports (docs/support-operations.md).
 
-Revision ID: 0005
-Revises: 0004
+Revision ID: 0009
+Revises: 0008
 Create Date: 2026-12-11
 
-Additive only. The DDL is the same as the .NET release's 0005_support_operations.sql, so a
+Additive only. The DDL is the same as the .NET release's 0009_support_operations.sql, so a
 database migrated by either release can be adopted by the other.
 """
 
@@ -13,8 +13,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0005"
-down_revision: str | None = "0004"
+revision: str = "0009"
+down_revision: str | None = "0008"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -89,4 +89,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("TaskHub rolls forward only (architecture.md 9.3)")
+    raise NotImplementedError("Planwise rolls forward only (architecture.md 9.3)")

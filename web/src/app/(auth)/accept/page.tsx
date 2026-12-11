@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/input";
+import { Field, Input, PasswordInput } from "@/components/ui/input";
 import { apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useFragmentToken } from "@/lib/fragment";
@@ -66,7 +66,7 @@ export default function AcceptInvitePage() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle as="h1">Welcome to TaskHub</CardTitle>
+        <CardTitle as="h1">Welcome to Planwise</CardTitle>
         <p className="text-sm text-muted-foreground">
           {invite.data.invited_by ? `${invite.data.invited_by} invited you. ` : ""}Choose your name
           and a password for <strong>{invite.data.email}</strong>. This invite works until{" "}
@@ -83,12 +83,12 @@ export default function AcceptInvitePage() {
           </Field>
           <Field label="Password" hint="At least 10 characters. A short sentence works well." error={errors.password}>
             {(props) => (
-              <Input {...props} type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+              <PasswordInput {...props} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
             )}
           </Field>
           <Field label="Type the password again" error={errors.confirm}>
             {(props) => (
-              <Input {...props} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
+              <PasswordInput {...props} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
             )}
           </Field>
           <Button type="submit" size="lg" disabled={busy}>

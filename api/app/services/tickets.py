@@ -40,7 +40,14 @@ from app.models import (
     User,
 )
 from app.services import clients
-from app.services.common import audit, field_error, user_brief, users_by_id, utcnow
+from app.services.common import (
+    audit,
+    counted_time,
+    field_error,
+    user_brief,
+    users_by_id,
+    utcnow,
+)
 from app.services.notify import notify
 from app.services.ticket_levels import (
     ClientFilter,
@@ -150,7 +157,7 @@ def tickets_out(
         dict(
             db.execute(  # type: ignore[arg-type]
                 select(TimeLog.issue_id, func.sum(TimeLog.hours))
-                .where(TimeLog.issue_id.in_(issue_ids))
+                .where(TimeLog.issue_id.in_(issue_ids), counted_time())
                 .group_by(TimeLog.issue_id)
             ).all()
         )
@@ -756,7 +763,7 @@ def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue]:
             "reporter_id": ctx.actor.user_id,
         },
     )
-    ticket = _add_ticket(db, project, issue, request_type, ctx.actor.user_id, issue.created_at)
+    ticket = add_ticket(db, project, issue, request_type, ctx.actor.user_id, issue.created_at)
     claim_for_text(ctx, issue, None, description)
     _notify_created(
         db, ctx.settings, project, issue, request_type, assignee, ctx.actor.user_id,
@@ -776,7 +783,7 @@ def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue]:
     return ticket, issue
 
 
-def _add_ticket(
+def add_ticket(
     db: Session,
     project: Project,
     issue: Issue,
@@ -872,7 +879,7 @@ def raise_ticket(
     )
     issue.created_at = at
     issue.updated_at = at
-    ticket = _add_ticket(db, project, issue, request_type, requester.id, at)
+    ticket = add_ticket(db, project, issue, request_type, requester.id, at)
     _notify_created(
         db, settings, project, issue, request_type, assignee, requester.id, requester.display_name
     )

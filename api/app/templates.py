@@ -59,7 +59,7 @@ TEMPLATES: tuple[Template, ...] = (
     Template(
         "use_case",
         "Our use case",
-        "Something your team needs TaskHub to handle",
+        "Something your team needs Planwise to handle",
         "story",
         "**Team**\n_Which team this is for._\n\n"
         "**What we need to do**\n_Describe the work, as you do it today._\n\n"
@@ -69,7 +69,7 @@ TEMPLATES: tuple[Template, ...] = (
     Template(
         "missing",
         "Something's missing",
-        "TaskHub can't do something you need",
+        "Planwise can't do something you need",
         "task",
         "**What's missing?**\n_What you tried to do._\n\n"
         "**How do you work around it today?**\n_Spreadsheets, chat, email…_",

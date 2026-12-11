@@ -1,11 +1,11 @@
 """Ticketing portal: service desks, request types, tickets, portal-only requester accounts and
 internal notes (docs/ticketing.md).
 
-Revision ID: 0004
-Revises: 0003
+Revision ID: 0008
+Revises: 0007
 Create Date: 2026-12-11
 
-Additive only. The DDL is the same as the .NET release's 0004_ticketing_portal.sql, so a
+Additive only. The DDL is the same as the .NET release's 0008_ticketing_portal.sql, so a
 database migrated by either release can be adopted by the other.
 """
 
@@ -13,8 +13,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0004"
-down_revision: str | None = "0003"
+revision: str = "0008"
+down_revision: str | None = "0007"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -99,4 +99,4 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    raise NotImplementedError("TaskHub rolls forward only (architecture.md 9.3)")
+    raise NotImplementedError("Planwise rolls forward only (architecture.md 9.3)")

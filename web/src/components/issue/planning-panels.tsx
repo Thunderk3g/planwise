@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { IssueLink, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { TaskListSelect } from "@/components/issue/fields";
 import { ErrorState, Loading } from "@/components/page";
 import { Progress, hours, outlineKey, useFields, useOutline } from "@/components/project/planning";
 import { useMe } from "@/components/session";
@@ -16,6 +17,7 @@ import { Input, Select } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPost, errorText } from "@/lib/api";
 import { formatDueDate, todayIso } from "@/lib/format";
 import type { CustomField, IssueDetail, LinkedIssue, Recurrence, TimeLog } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 type Saved = (issue: IssueDetail) => void;
 
@@ -53,6 +55,7 @@ export function FollowButton({ issue, canWrite, onSaved }: { issue: IssueDetail;
 
 export function SubtasksPanel({ issue, canWrite, onChanged }: { issue: IssueDetail; canWrite: boolean; onChanged: () => void }) {
   const refreshPlan = useRefreshPlan(issue.project.key);
+  const me = useMe();
   const [title, setTitle] = useState("");
   const add = useMutation({
     mutationFn: () => apiPost(`/projects/${issue.project.key}/issues`, { title, parent_task_id: issue.id }),
@@ -62,6 +65,21 @@ export function SubtasksPanel({ issue, canWrite, onChanged }: { issue: IssueDeta
       refreshPlan();
     },
   });
+  // Meetings and AI (optional): suggestions only. A person adds the ones they want.
+  const [ideas, setIdeas] = useState<string[] | null>(null);
+  const suggest = useMutation({
+    mutationFn: () => apiPost<{ items: string[] }>(`/issues/${issue.key}/ai/subtasks`),
+    onSuccess: (data) => setIdeas(data.items),
+  });
+  const addIdea = useMutation({
+    mutationFn: (idea: string) => apiPost(`/projects/${issue.project.key}/issues`, { title: idea, parent_task_id: issue.id }),
+    onSuccess: (_created, idea) => {
+      setIdeas((current) => current?.filter((item) => item !== idea) ?? null);
+      onChanged();
+      refreshPlan();
+    },
+  });
+  const canSuggest = canWrite && me.ai.access && me.ai.ai_ready;
   if (issue.parent_task || issue.type === "epic") return null;
   const items = issue.subtask_items;
   return (
@@ -103,9 +121,36 @@ export function SubtasksPanel({ issue, canWrite, onChanged }: { issue: IssueDeta
           <Button type="submit" size="sm" variant="outline" disabled={add.isPending || !title.trim()}>
             Add sub-task
           </Button>
+          {canSuggest ? (
+            <Button size="sm" variant="ghost" disabled={suggest.isPending} title="Sends this task's title and description to the AI service." onClick={() => suggest.mutate()}>
+              {suggest.isPending ? "Thinking…" : "Suggest with AI"}
+            </Button>
+          ) : null}
         </form>
       ) : null}
-      {add.error ? <Alert tone="danger">{errorText(add.error)}</Alert> : null}
+      {ideas ? (
+        <div className="rounded-md border bg-muted p-3 text-sm">
+          <div className="flex items-center justify-between gap-2">
+            <p className="font-medium">{ideas.length ? "Suggested by AI. Add the ones you want." : "AI has nothing more to suggest for this task."}</p>
+            <Button size="sm" variant="ghost" onClick={() => setIdeas(null)}>
+              Close
+            </Button>
+          </div>
+          {ideas.length ? (
+            <ul className="mt-2 flex flex-col divide-y rounded-md border bg-card">
+              {ideas.map((idea) => (
+                <li key={idea} className="flex items-center gap-2 px-3 py-1.5">
+                  <span className="min-w-0 flex-1">{idea}</span>
+                  <Button size="sm" variant="outline" disabled={addIdea.isPending} onClick={() => addIdea.mutate(idea)}>
+                    Add
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </div>
+      ) : null}
+      {add.error ?? suggest.error ?? addIdea.error ? <Alert tone="danger">{errorText(add.error ?? suggest.error ?? addIdea.error)}</Alert> : null}
     </section>
   );
 }
@@ -208,6 +253,13 @@ export function DependenciesPanel({ issue, canWrite, onSaved }: { issue: IssueDe
 
 const APPROVAL = { pending: { label: "Waiting", tone: "neutral" }, approved: { label: "Approved", tone: "done" }, rejected: { label: "Rejected", tone: "danger" } } as const;
 
+/** Hours between two "HH:MM" times, or 0 when either is missing. */
+function spanHours(start: string, end: string): number {
+  if (!start || !end) return 0;
+  const minutes = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
+  return Math.round(((minutes(end) - minutes(start)) / 60) * 100) / 100;
+}
+
 export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: IssueDetail; canWrite: boolean; isAdmin: boolean; onChanged: () => void }) {
   const me = useMe();
   const queryClient = useQueryClient();
@@ -215,9 +267,11 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
   const key = ["time-logs", issue.key];
   const logs = useQuery({
     queryKey: key,
-    queryFn: () => apiGet<{ items: TimeLog[]; total_hours: number; billable_hours: number }>(`/issues/${issue.key}/time-logs`),
+    queryFn: () => apiGet<{ items: TimeLog[]; total_hours: number; billable_hours: number; rejected_hours: number }>(`/issues/${issue.key}/time-logs`),
   });
-  const [form, setForm] = useState({ hours: "", log_date: todayIso(), note: "", is_billable: true });
+  const [form, setForm] = useState({ hours: "", log_date: todayIso(), start_time: "", end_time: "", note: "", is_billable: true });
+  const span = spanHours(form.start_time, form.end_time);
+  const badSpan = Boolean(form.start_time && form.end_time && span <= 0);
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: key });
     void queryClient.invalidateQueries({ queryKey: ["timesheet"] });
@@ -226,9 +280,15 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
     refreshPlan();
   };
   const add = useMutation({
-    mutationFn: () => apiPost(`/issues/${issue.key}/time-logs`, { ...form, hours: Number(form.hours) }),
+    mutationFn: () =>
+      apiPost(`/issues/${issue.key}/time-logs`, {
+        ...form,
+        hours: form.hours ? Number(form.hours) : null,
+        start_time: form.start_time || null,
+        end_time: (form.start_time && form.end_time) || null,
+      }),
     onSuccess: () => {
-      setForm({ ...form, hours: "", note: "" });
+      setForm({ ...form, hours: "", start_time: "", end_time: "", note: "" });
       refresh();
     },
   });
@@ -244,11 +304,14 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
       <p className="text-sm">
         <strong className="tabular-nums">{hours(logs.data.total_hours)}</strong> logged
         {estimate ? ` of ${hours(estimate)} planned` : ""} · {hours(logs.data.billable_hours)} billable
+        {logs.data.rejected_hours ? (
+          <span className="text-muted-foreground"> · {hours(logs.data.rejected_hours)} rejected, not counted</span>
+        ) : null}
         {estimate && logs.data.total_hours > estimate ? <Badge tone="warn" className="ml-2">Over the estimate</Badge> : null}
       </p>
       {canWrite ? (
         <form
-          className="grid gap-2 rounded-md border p-3 sm:grid-cols-[6rem_10rem_minmax(0,1fr)_auto_auto] sm:items-end"
+          className="grid gap-2 rounded-md border p-3 sm:grid-cols-[6rem_10rem_8.5rem_8.5rem] sm:items-end"
           onSubmit={(e) => {
             e.preventDefault();
             add.mutate();
@@ -256,31 +319,68 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
         >
           <label className="flex flex-col gap-1 text-sm font-medium">
             Hours
-            <Input type="number" min={0.25} max={24} step={0.25} required value={form.hours} onChange={(e) => setForm({ ...form, hours: e.target.value })} />
+            <Input
+              type="number"
+              min={0.25}
+              max={24}
+              step={0.25}
+              required={!(span > 0)}
+              placeholder={span > 0 ? String(span) : undefined}
+              value={form.hours}
+              onChange={(e) => setForm({ ...form, hours: e.target.value })}
+            />
           </label>
           <label className="flex flex-col gap-1 text-sm font-medium">
             Day
             <Input type="date" max={todayIso()} required value={form.log_date} onChange={(e) => setForm({ ...form, log_date: e.target.value })} />
           </label>
           <label className="flex flex-col gap-1 text-sm font-medium">
+            <span>
+              From <span className="font-normal text-muted-foreground">(optional)</span>
+            </span>
+            <Input type="time" value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-medium">
+            To
+            <Input
+              type="time"
+              disabled={!form.start_time}
+              aria-invalid={badSpan || undefined}
+              value={form.start_time ? form.end_time : ""}
+              onChange={(e) => setForm({ ...form, end_time: e.target.value })}
+            />
+          </label>
+          <label className="flex flex-col gap-1 text-sm font-medium sm:col-span-2">
             Note (optional)
             <Input value={form.note} maxLength={500} onChange={(e) => setForm({ ...form, note: e.target.value })} />
           </label>
           <label className="flex h-10 items-center gap-2 text-sm">
             <input type="checkbox" checked={form.is_billable} onChange={(e) => setForm({ ...form, is_billable: e.target.checked })} /> Billable
           </label>
-          <Button type="submit" disabled={add.isPending || !form.hours}>
+          <Button type="submit" disabled={add.isPending || badSpan || !(form.hours || span > 0)}>
             Log time
           </Button>
+          <p className="text-xs text-muted-foreground sm:col-span-full">
+            {badSpan
+              ? "The end time must be after the start time."
+              : "From and To say when you did the work. Leave Hours empty and they are worked out from the times."}
+          </p>
         </form>
       ) : null}
       {add.error || remove.error ? <Alert tone="danger">{errorText(add.error ?? remove.error)}</Alert> : null}
       {logs.data.items.length ? (
         <ul className="flex flex-col divide-y rounded-md border text-sm">
           {logs.data.items.map((log) => (
-            <li key={log.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+            <li
+              key={log.id}
+              className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2", log.approval === "rejected" && "bg-muted/50 text-muted-foreground")}
+              title={log.approval === "rejected" ? "Rejected: kept as a record, not counted in the time logged" : undefined}
+            >
               <span className="w-24 whitespace-nowrap text-muted-foreground">{formatDueDate(log.log_date, false)}</span>
-              <span className="w-14 font-medium tabular-nums">{hours(log.hours)}</span>
+              <span className="w-24 whitespace-nowrap tabular-nums text-muted-foreground">
+                {log.start_time ? (log.end_time ? `${log.start_time}–${log.end_time}` : `from ${log.start_time}`) : ""}
+              </span>
+              <span className={cn("w-14 font-medium tabular-nums", log.approval === "rejected" && "line-through")}>{hours(log.hours)}</span>
               <span className="min-w-0 flex-1 truncate">
                 {log.user.display_name}
                 {log.note ? <span className="text-muted-foreground"> · {log.note}</span> : null}
@@ -333,18 +433,13 @@ export function PlanningDetails({
           {issue.parent_task ? (
             <span>{issue.task_list ? issue.task_list.name : "None"} (from its parent task)</span>
           ) : canWrite ? (
-            <Select value={issue.task_list?.id ?? ""} onChange={(e) => patch({ task_list_id: e.target.value || null })}>
-              <option value="">No task list</option>
-              {(outline.data?.task_lists ?? (issue.task_list ? [{ id: issue.task_list.id, name: issue.task_list.name, phase_id: null }] : [])).map((list) => {
-                const phase = outline.data?.phases.find((p) => p.id === list.phase_id);
-                return (
-                  <option key={list.id} value={list.id}>
-                    {phase ? `${phase.name} / ` : ""}
-                    {list.name}
-                  </option>
-                );
-              })}
-            </Select>
+            <TaskListSelect
+              projectKey={issue.project.key}
+              lists={outline.data?.task_lists ?? (issue.task_list ? [{ id: issue.task_list.id, name: issue.task_list.name, phase_id: null }] : [])}
+              phases={outline.data?.phases ?? []}
+              value={issue.task_list?.id ?? null}
+              onChange={(id) => patch({ task_list_id: id })}
+            />
           ) : issue.task_list ? (
             <span>
               {issue.task_list.phase ? `${issue.task_list.phase.name} / ` : ""}

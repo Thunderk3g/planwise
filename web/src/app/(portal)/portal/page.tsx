@@ -34,7 +34,7 @@ export default function PortalHomePage() {
         <ErrorState error={desks.error} />
       ) : desks.data.length === 0 ? (
         <EmptyState title="No help desks yet">
-          No team takes requests through the portal yet. Ask your TaskHub admin which team to contact.
+          No team takes requests through the portal yet. Ask your Planwise admin which team to contact.
         </EmptyState>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">

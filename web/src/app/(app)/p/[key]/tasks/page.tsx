@@ -4,16 +4,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { IssueLink, Person, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { IssueLink, Person, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { activePeople, useMembers } from "@/components/project/data";
-import { Progress, dateRange, hours, outlineKey, useOutline } from "@/components/project/planning";
+import { Progress, dateRange, hours, useOutline } from "@/components/project/planning";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { apiDelete, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { refreshProgress } from "@/lib/progress";
 import { formatDueDate } from "@/lib/format";
 import { isOverdue } from "@/lib/issues";
 import type { Issue, Outline, Phase, TaskList } from "@/lib/types";
@@ -32,8 +33,7 @@ export default function TasksPage() {
   const [hideDone, setHideDone] = useState(false);
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: outlineKey(project.key) });
-    void queryClient.invalidateQueries({ queryKey: ["project", project.key] });
+    refreshProgress(queryClient, project.key);
     void queryClient.invalidateQueries({ queryKey: ["issues"] });
   };
   const removePhase = useMutation({
@@ -99,7 +99,7 @@ export default function TasksPage() {
         </EmptyState>
       ) : null}
       {data.phases.map((phase) => (
-        <section key={phase.id} aria-label={phase.name} className="overflow-hidden rounded-lg border">
+        <section key={phase.id} aria-label={phase.name} className="overflow-hidden rounded-lg border bg-card">
           <header className="flex flex-wrap items-center gap-x-4 gap-y-1 bg-muted/60 px-3 py-2">
             <button type="button" className="flex items-center gap-2 text-left font-semibold" aria-expanded={!closed.has(phase.id)} onClick={() => toggle(phase.id)}>
               <span aria-hidden>{closed.has(phase.id) ? "▸" : "▾"}</span>
@@ -151,7 +151,7 @@ export default function TasksPage() {
         </section>
       ))}
       {loose.length ? (
-        <section aria-label="Task lists outside a phase" className="overflow-hidden rounded-lg border">
+        <section aria-label="Task lists outside a phase" className="overflow-hidden rounded-lg border bg-card">
           <header className="bg-muted/60 px-3 py-2 font-semibold">Not in a phase</header>
           {loose.map((list) => (
             <ListBlock
@@ -167,7 +167,7 @@ export default function TasksPage() {
         </section>
       ) : null}
       {unlisted.length ? (
-        <section aria-label="Tasks outside a list" className="overflow-hidden rounded-lg border">
+        <section aria-label="Tasks outside a list" className="overflow-hidden rounded-lg border bg-card">
           <header className="bg-muted/60 px-3 py-2 font-semibold">
             Not in a task list <span className="text-sm font-normal text-muted-foreground">({unlisted.length})</span>
           </header>
@@ -284,7 +284,7 @@ function TaskRow({ task, sub = false }: { task: Issue; sub?: boolean }) {
         <IssueLink issueKey={task.key} className={cn("min-w-0 truncate font-medium", task.status.category === "done" && "text-muted-foreground line-through")}>
           {task.title}
         </IssueLink>
-        {task.recurrence ? <span title="Repeats" aria-label="Repeats">↻</span> : null}
+        <RepeatIcon recurrence={task.recurrence} />
         <PriorityIcon priority={task.priority} />
       </span>
       <span>

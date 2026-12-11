@@ -1,4 +1,4 @@
-"""Load test (architecture.md 14, Phase 7): N people using TaskHub at once, through Caddy.
+"""Load test (architecture.md 14, Phase 7): N people using Planwise at once, through Caddy.
 
 Each simulated person signs in, then for DURATION seconds repeatedly opens the board,
 My Work and an issue, and now and then changes a priority or adds a comment.
@@ -19,7 +19,7 @@ import urllib.error
 import urllib.request
 from http.cookiejar import CookieJar
 
-BASE = os.environ.get("BASE_URL", "https://taskhub.test")
+BASE = os.environ.get("BASE_URL", "https://planwise.test")
 USERS = int(os.environ.get("LOAD_USERS", "30"))
 DURATION = int(os.environ.get("LOAD_SECONDS", "60"))
 # One account per person (python -m app.cli seed-load): the write limit is per person.

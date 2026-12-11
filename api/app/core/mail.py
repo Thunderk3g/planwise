@@ -14,7 +14,7 @@ from email.utils import formatdate, make_msgid
 
 from app.config import Settings
 
-logger = logging.getLogger("taskhub.mail")
+logger = logging.getLogger("planwise.mail")
 TIMEOUT_SECONDS = 15
 
 
@@ -34,10 +34,13 @@ def build_message(
     message["To"] = to
     message["Subject"] = subject
     message["Date"] = formatdate(localtime=False)
-    domain = settings.taskhub_domain or "taskhub.local"
+    domain = settings.planwise_domain or "planwise.local"
     message["Message-ID"] = f"<{message_id}@{domain}>" if message_id else make_msgid(domain=domain)
     message["Auto-Submitted"] = "auto-generated"
-    message.set_content(body + "\n\n-- \nSent by TaskHub. Change your email settings in TaskHub.\n")
+    message.set_content(
+        body
+        + "\n\n-- \nSent by Planwise, built by Wisp-tech. Change your email settings in Planwise.\n"
+    )
     return message
 
 

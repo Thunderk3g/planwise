@@ -1,4 +1,4 @@
-/** Shapes returned by the TaskHub API. */
+/** Shapes returned by the Planwise API. */
 export type Role = "viewer" | "member" | "admin";
 
 /** "requester": a portal-only account that raises tickets and never sees the internal app. */
@@ -18,6 +18,48 @@ export type Me = {
   time_zone: string;
   smtp_configured: boolean;
   session: { idle_deadline: string; absolute_deadline: string };
+  /** Meetings and AI (optional): whether this person may use it, and whether it is set up. */
+  ai: { access: boolean; ai_ready: boolean; meetings_ready: boolean };
+};
+
+/** A report: figures and named tables. The page, the printout and the CSV read the same data. */
+export type ReportBasis = "position" | "activity";
+export type ReportColumn = {
+  key: string;
+  label: string;
+  kind: "text" | "number" | "hours" | "percent" | "date" | "time" | "issue" | "project";
+};
+export type ReportRow = Record<string, string | number | null>;
+export type ReportTable = {
+  id: string;
+  title: string;
+  basis: ReportBasis;
+  columns: ReportColumn[];
+  rows: ReportRow[];
+  total: ReportRow | null;
+  note: string;
+  empty: string;
+};
+export type ReportFigure = {
+  label: string;
+  value: number;
+  kind: "number" | "hours" | "percent";
+  basis: ReportBasis;
+  detail: string;
+};
+export type Report = {
+  report: string;
+  title: string;
+  project?: { key: string; name: string } | null;
+  scope: string;
+  can_export: boolean;
+  summary: ReportFigure[];
+  tables: ReportTable[];
+  definitions: string[];
+  generated_at: string;
+  generated_by: string;
+  timezone: string;
+  period: { start_date: string; end_date: string };
 };
 
 export type UserBrief = { id: string; display_name: string; is_active?: boolean };
@@ -62,7 +104,8 @@ export type ModuleKey =
   | "bugs"
   | "documents"
   | "pages"
-  | "dashboard";
+  | "dashboard"
+  | "meetings";
 
 export type Member = {
   user: { id: string; display_name: string; email: string; is_active: boolean; is_admin: boolean };
@@ -80,6 +123,7 @@ export type AdminUser = {
   deactivated_at: string | null;
   projects: number;
   sign_in_locked: boolean;
+  ai_access: boolean;
   account_type?: AccountType;
   client?: ClientRef | null;
 };
@@ -141,6 +185,8 @@ export type Issue = {
   percent_complete: number;
   custom_fields: Record<string, string | number>;
   recurrence: Recurrence | null;
+  /** Key of the finished item this one is the next occurrence of. */
+  repeat_of: string | null;
   rank: string;
   created_at: string;
   updated_at: string;
@@ -160,6 +206,8 @@ export type LinkedIssue = {
 };
 
 export type IssueDetail = Issue & {
+  /** The copy this finished repeating item created, if any. */
+  next_occurrence: { key: string; due_date: string | null; start_date: string | null; status: string } | null;
   description_md: string;
   description_html: string;
   description_hash: string;
@@ -212,6 +260,8 @@ export type TimeLog = {
   issue_id: string;
   user: UserBrief;
   log_date: string;
+  start_time: string | null;
+  end_time: string | null;
   hours: number;
   is_billable: boolean;
   note: string;
@@ -289,6 +339,10 @@ export type HomeData = {
   my_tasks: Issue[];
   projects: Project[];
   week: { start: string; days: { date: string; hours: number }[]; total: number };
+  trends: {
+    weekly: WeekTrend[];
+    by_project: { key: string; name: string; todo: number; in_progress: number; done: number; overdue: number; hours_30_days: number }[];
+  };
   upcoming_phases: { id: string; name: string; end_date: string; project: { key: string; name: string } }[];
   recent: {
     id: string;
@@ -379,6 +433,95 @@ export type Sprint = {
   points: number;
 };
 
+/** Meetings and AI (optional feature, docs/meetings.md). */
+export type MeetingStatus = "uploading" | "queued" | "processing" | "ready" | "failed";
+
+export type Meeting = {
+  id: string;
+  title: string;
+  held_on: string;
+  language: string;
+  minutes_language: string;
+  source: "recording" | "upload";
+  status: MeetingStatus;
+  stage: string;
+  progress: number;
+  error_code: string | null;
+  error: string | null;
+  duration_seconds: number;
+  size_bytes: number;
+  next_seq: number;
+  summary: string;
+  open_proposals: number;
+  audio_available: boolean;
+  audio_delete_after: string | null;
+  created_by: UserBrief | null;
+  created_at: string;
+  processed_at: string | null;
+};
+
+export type MeetingProposal = {
+  id: string;
+  position: number;
+  title: string;
+  description: string;
+  assignee: UserBrief | null;
+  assignee_spoken: string;
+  due_date: string | null;
+  due_spoken: string;
+  task_list_id: string | null;
+  priority: number;
+  quote: string;
+  status: "proposed" | "accepted" | "dropped";
+  issue_key: string | null;
+};
+
+export type MeetingDetail = Meeting & {
+  minutes_html: string;
+  decisions: string[];
+  transcript: string;
+  transcript_clean: string;
+  usage: Partial<Record<"speech_calls" | "speech_seconds" | "ai_calls" | "ai_input_tokens" | "ai_output_tokens", number>>;
+  proposals: MeetingProposal[];
+};
+
+export type MeetingList = {
+  ready: boolean;
+  languages: Record<string, string>;
+  minutes_languages: Record<string, string>;
+  max_seconds: number;
+  max_bytes: number;
+  services: { speech: string; ai: string };
+  meetings: Meeting[];
+};
+
+export type OutsideService = {
+  provider: string;
+  model: string;
+  key_set: boolean;
+  key_unreadable?: boolean;
+  key_hint: string;
+  options: { mode?: string };
+  updated_at?: string;
+  updated_by?: UserBrief | null;
+};
+
+export type AiLimits = { audio_retention_days: number; monthly_audio_hours: number; daily_drafts: number };
+
+export type Integrations = {
+  speech: OutsideService;
+  ai: OutsideService;
+  limits: AiLimits;
+  usage: { since: string; audio_minutes: number; input_tokens: number; output_tokens: number; calls: number };
+  meetings_ready: boolean;
+  ai_ready: boolean;
+  speech_providers: { id: string; label: string; default_model: string; hint: string }[];
+  ai_providers: { id: string; label: string; default_model: string; host: string }[];
+  speech_modes: string[];
+};
+
+/** One week of a project's or a person's projects' flow: items created and finished, hours logged. */
+export type WeekTrend = { week: string; created: number; finished: number; hours: number };
 // --- Service desk and help portal (docs/ticketing.md) -------------------------------------
 
 export type SlaState = "none" | "on_track" | "at_risk" | "breached" | "met" | "missed";

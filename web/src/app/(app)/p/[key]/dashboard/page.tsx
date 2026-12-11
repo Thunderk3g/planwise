@@ -1,15 +1,16 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
 
+import { ColumnChart, FLOW_SERIES, HOURS_SERIES, formatWeek } from "@/components/charts";
 import { DueDate, IssueLink } from "@/components/issue/bits";
-import { ErrorState, Loading } from "@/components/page";
+import { ErrorState, Loading, StatStrip } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { Progress, dateRange, hours } from "@/components/project/planning";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiGet } from "@/lib/api";
-import type { Category, Issue, Rollup, UserBrief } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import type { Category, Issue, Rollup, UserBrief, WeekTrend } from "@/lib/types";
 
 type Stats = {
   by_status: { id: string; name: string; category: Category; count: number }[];
@@ -32,9 +33,10 @@ type Stats = {
     logged_hours: number;
   }[];
   hours_by_person: { user: UserBrief | null; hours: number; billable_hours: number }[];
+  weekly: WeekTrend[];
 };
 
-const BAR = { todo: "bg-slate-400", in_progress: "bg-blue-500", done: "bg-green-600" };
+const BAR = { todo: "var(--chart-grey)", in_progress: "var(--chart-blue)", done: "var(--chart-green)" };
 
 function Bars({ rows }: { rows: { label: string; count: number; color: string }[] }) {
   const max = Math.max(1, ...rows.map((r) => r.count));
@@ -43,8 +45,8 @@ function Bars({ rows }: { rows: { label: string; count: number; color: string }[
       {rows.map((row) => (
         <li key={row.label} className="grid grid-cols-[8rem_1fr_2.5rem] items-center gap-2 text-sm">
           <span className="truncate">{row.label}</span>
-          <span className="h-3 rounded bg-muted" aria-hidden>
-            <span className={cn("block h-3 rounded", row.color)} style={{ width: `${(row.count / max) * 100}%` }} />
+          <span className="h-3 rounded-[4px] bg-muted/70" aria-hidden>
+            <span className="block h-3 rounded-[4px]" style={{ width: `${(row.count / max) * 100}%`, background: row.color }} />
           </span>
           <span className="text-right tabular-nums">{row.count}</span>
         </li>
@@ -60,16 +62,16 @@ export default function DashboardPage() {
   if (stats.error) return <ErrorState error={stats.error} />;
   const s = stats.data;
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <Card className="lg:col-span-2">
-        <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2 pt-6">
+    <div className="grid gap-4 md:grid-cols-2">
+      <Card className="md:col-span-2">
+        <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2 pt-5">
           <div>
             <div className="text-3xl font-bold tabular-nums">{s.rollup.percent_complete}%</div>
             <div className="text-sm text-muted-foreground">of the project is complete</div>
           </div>
           <div className="min-w-40 flex-1">
-            <div className="h-3 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${s.rollup.percent_complete}% complete`}>
-              <div className="h-3 rounded-full bg-green-600" style={{ width: `${s.rollup.percent_complete}%` }} />
+            <div className="h-2 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${s.rollup.percent_complete}% complete`}>
+              <div className="h-2 rounded-full bg-primary" style={{ width: `${s.rollup.percent_complete}%` }} />
             </div>
             <div className="mt-1 text-sm text-muted-foreground">
               {s.rollup.done_count} of {s.rollup.task_count} tasks done · {dateRange(project.start_date ?? s.rollup.start_date, project.end_date ?? s.rollup.end_date)}
@@ -81,22 +83,46 @@ export default function DashboardPage() {
             </div>
             <div className="text-muted-foreground">of {hours(s.rollup.estimate_hours)} planned</div>
           </div>
+          <Link href={`/reports/status?project=${project.key}`} className="text-sm underline">
+            Status report (print or CSV)
+          </Link>
         </CardContent>
       </Card>
-      <div className="grid grid-cols-3 gap-3 lg:col-span-2">
-        {[
+      <StatStrip
+        className="md:col-span-2"
+        stats={[
           { label: "Open items", value: s.open },
           { label: "Created in the last 7 days", value: s.created_last_7_days },
           { label: "Finished in the last 7 days", value: s.closed_last_7_days },
-        ].map((tile) => (
-          <Card key={tile.label}>
-            <CardContent className="pt-6">
-              <div className="text-3xl font-bold tabular-nums">{tile.value}</div>
-              <div className="text-sm text-muted-foreground">{tile.label}</div>
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+        ]}
+      />
+      <Card>
+        <CardHeader>
+          <CardTitle>Created and finished</CardTitle>
+          <p className="text-sm text-muted-foreground">Items per week, the last 8 weeks.</p>
+        </CardHeader>
+        <CardContent>
+          <ColumnChart
+            label="Items created and finished per week"
+            series={FLOW_SERIES}
+            data={s.weekly.map((w) => ({ label: formatWeek(w.week), values: { created: w.created, finished: w.finished } }))}
+          />
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Hours logged</CardTitle>
+          <p className="text-sm text-muted-foreground">Per week, the last 8 weeks. Rejected time is left out.</p>
+        </CardHeader>
+        <CardContent>
+          <ColumnChart
+            label="Hours logged per week"
+            series={HOURS_SERIES}
+            format={(n) => `${Math.round(n * 10) / 10}`}
+            data={s.weekly.map((w) => ({ label: formatWeek(w.week), values: { hours: w.hours } }))}
+          />
+        </CardContent>
+      </Card>
       <Card>
         <CardHeader><CardTitle>By status</CardTitle></CardHeader>
         <CardContent><Bars rows={s.by_status.map((r) => ({ label: r.name, count: r.count, color: BAR[r.category] }))} /></CardContent>
@@ -105,14 +131,14 @@ export default function DashboardPage() {
         <CardHeader><CardTitle>Open items by person</CardTitle></CardHeader>
         <CardContent>
           {s.by_assignee.length ? (
-            <Bars rows={s.by_assignee.map((r) => ({ label: r.user?.display_name ?? "Unassigned", count: r.count, color: "bg-primary" }))} />
+            <Bars rows={s.by_assignee.map((r) => ({ label: r.user?.display_name ?? "Unassigned", count: r.count, color: "var(--chart-green)" }))} />
           ) : (
             <p className="text-sm text-muted-foreground">No open items.</p>
           )}
         </CardContent>
       </Card>
       {s.phases.length ? (
-        <Card className="lg:col-span-2">
+        <Card className="md:col-span-2">
           <CardHeader><CardTitle>Phases</CardTitle></CardHeader>
           <CardContent>
             <div className="overflow-x-auto">
@@ -145,14 +171,14 @@ export default function DashboardPage() {
         </Card>
       ) : null}
       {s.hours_by_person.length ? (
-        <Card className="lg:col-span-2">
+        <Card className="md:col-span-2">
           <CardHeader><CardTitle>Hours logged by person</CardTitle></CardHeader>
           <CardContent>
-            <Bars rows={s.hours_by_person.map((r) => ({ label: r.user?.display_name ?? "Someone", count: Math.round(r.hours * 10) / 10, color: "bg-primary" }))} />
+            <Bars rows={s.hours_by_person.map((r) => ({ label: r.user?.display_name ?? "Someone", count: Math.round(r.hours * 10) / 10, color: "var(--chart-green)" }))} />
           </CardContent>
         </Card>
       ) : null}
-      <Card className="lg:col-span-2">
+      <Card className="md:col-span-2">
         <CardHeader><CardTitle>Overdue</CardTitle></CardHeader>
         <CardContent>
           {s.overdue.length ? (

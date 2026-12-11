@@ -40,7 +40,7 @@ from app.models import (
     TimeLog,
     User,
 )
-from app.services.common import field_error, user_brief, users_by_id, utcnow
+from app.services.common import counted_time, field_error, user_brief, users_by_id, utcnow
 from app.services.notify import notify
 from app.services.projects import is_member
 from app.services.workflow import label_out, lock_project
@@ -75,6 +75,7 @@ class Lookup:
     phases: dict[uuid.UUID, Phase] = field(default_factory=dict)
     subtasks: dict[uuid.UUID, tuple[int, int]] = field(default_factory=dict)  # total, done
     logged: dict[uuid.UUID, Decimal] = field(default_factory=dict)
+    repeat_of: dict[uuid.UUID, str] = field(default_factory=dict)  # the finished item's key
 
 
 def load_lookup(db: Session, issues: Sequence[Issue]) -> Lookup:
@@ -136,10 +137,21 @@ def load_lookup(db: Session, issues: Sequence[Issue]) -> Lookup:
     lookup.logged = dict(
         db.execute(
             select(TimeLog.issue_id, func.sum(TimeLog.hours))
-            .where(TimeLog.issue_id.in_(issue_ids))
+            .where(TimeLog.issue_id.in_(issue_ids), counted_time())
             .group_by(TimeLog.issue_id)
         ).all()
     )
+    # Copies made by a repeating task (automation.spawn_next records which one) (B-01).
+    lookup.repeat_of = {
+        issue_id: value["repeats"]
+        for issue_id, value in db.execute(
+            select(IssueEvent.issue_id, IssueEvent.new_value).where(
+                IssueEvent.issue_id.in_(issue_ids),
+                IssueEvent.field == "repeat",
+                IssueEvent.new_value.has_key("repeats"),
+            )
+        )
+    }
     return lookup
 
 
@@ -202,6 +214,7 @@ def issue_out(issue: Issue, lookup: Lookup) -> dict[str, Any]:
         "percent_complete": percent,
         "custom_fields": issue.custom_fields or {},
         "recurrence": issue.recurrence,
+        "repeat_of": lookup.repeat_of.get(issue.id),
         "rank": issue.rank,
         "created_at": issue.created_at,
         "updated_at": issue.updated_at,
@@ -242,6 +255,36 @@ def _dependency_side(db: Session, issue: Issue, *, predecessors: bool) -> list[d
     ]
 
 
+def _next_occurrence(db: Session, issue: Issue) -> dict[str, Any] | None:
+    """The copy a finished repeating task created (automation.spawn_next records it on the
+    copy's history), so the item's page and the board can say where it went."""
+    project = db.get(Project, issue.project_id)
+    if project is None:
+        return None
+    row = db.execute(
+        select(Issue, Status.name)
+        .join(IssueEvent, IssueEvent.issue_id == Issue.id)
+        .join(Status, Status.id == Issue.status_id)
+        .where(
+            IssueEvent.project_id == issue.project_id,
+            IssueEvent.field == "repeat",
+            IssueEvent.new_value["repeats"].astext == issue_key(project, issue),
+            Issue.deleted_at.is_(None),
+        )
+        .order_by(IssueEvent.created_at.desc())
+        .limit(1)
+    ).first()
+    if row is None:
+        return None
+    following, status_name = row
+    return {
+        "key": issue_key(project, following),
+        "due_date": following.due_date,
+        "start_date": following.start_date,
+        "status": status_name,
+    }
+
+
 def issue_detail(db: Session, issue: Issue, actor: Actor | None = None) -> dict[str, Any]:
     lookup = load_lookup(db, [issue])
     out = issue_out(issue, lookup)
@@ -255,6 +298,7 @@ def issue_detail(db: Session, issue: Issue, actor: Actor | None = None) -> dict[
             "description_hash": text_hash(issue.description_md),
             "template_key": issue.template_key,
             "deleted_by": user_brief(db.get(User, issue.deleted_by)) if issue.deleted_by else None,
+            "next_occurrence": _next_occurrence(db, issue),
         }
     )
     if issue.type == "epic":

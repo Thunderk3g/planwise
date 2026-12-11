@@ -159,7 +159,7 @@ def _set_team_members(db: Session, team: Team, user_ids: list[uuid.UUID]) -> Non
     wanted = set(user_ids)
     found = set(db.scalars(select(User.id).where(User.id.in_(wanted)))) if wanted else set()
     if found != wanted:
-        raise field_error("user_ids", "Choose people who have a TaskHub account.")
+        raise field_error("user_ids", "Choose people who have a Planwise account.")
     db.execute(delete(TeamMember).where(TeamMember.team_id == team.id))
     for user_id in wanted:
         db.add(TeamMember(team_id=team.id, user_id=user_id))

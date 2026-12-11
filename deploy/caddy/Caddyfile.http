@@ -1,0 +1,28 @@
+# Planwise reverse proxy in plain-HTTP mode (CADDY_TLS=off): no certificate, no HTTPS.
+# Passwords and session cookies cross the network unencrypted; use only on a trusted network.
+# Browsers also disable microphone recording (Meetings) and "Copy link" on plain HTTP.
+{
+	admin localhost:2019
+	auto_https off
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 2m
+			idle 2m
+		}
+	}
+}
+
+(static_page_csp) {
+	header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'"
+}
+
+import /etc/caddy/common.caddy
+
+# Any host name or IP address on port 80 (mapped to PLANWISE_HTTP_PORT on the host).
+:80 {
+	log
+	import base_headers
+	encode zstd gzip
+	import app_routes
+}

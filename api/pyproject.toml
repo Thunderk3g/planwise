@@ -1,7 +1,7 @@
 [project]
-name = "taskhub-api"
+name = "planwise-api"
 version = "0.1.0"
-description = "TaskHub API, worker and migrations"
+description = "Planwise API, worker and migrations"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "fastapi>=0.165,<0.166",
@@ -16,7 +16,12 @@ dependencies = [
   "argon2-cffi>=25,<26",
   "nh3>=0.3,<0.4",
   "markdown-it-py>=4.3,<4.4",
-  "linkify-it-py>=2.1,<2.2",
+  "linkify-it-py>=2.1,<2.3",
+  # Meetings and AI (optional feature): outside calls, key encryption, audio conversion.
+  "anthropic>=2.17,<3",
+  "httpx2>=2.17,<2.18",
+  "cryptography>=51,<52",
+  "imageio-ffmpeg>=0.8,<0.9",
 ]
 
 [dependency-groups]

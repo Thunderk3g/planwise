@@ -114,6 +114,21 @@ def test_unchanged_board_answers_304(api: Api) -> None:
     assert api.get("/projects/MKT/board", headers={"If-None-Match": etag}).status_code == 200
 
 
+def test_status_changed_on_the_item_page_moves_the_card_and_the_etag(api: Api) -> None:
+    """Reported: To Do -> In Progress -> Done from the item's page, card stayed in To Do."""
+    statuses = _statuses(api)
+    issue = _new(api, "Fix login")
+    etag = api.get("/projects/MKT/board").headers["etag"]
+    for name in ("In Progress", "Done"):
+        moved = api.patch(f"/issues/{issue['key']}", json={"status_id": statuses[name]})
+        assert moved.status_code == 200
+        board = api.get("/projects/MKT/board", headers={"If-None-Match": etag})
+        assert board.status_code == 200, f"board still cached after moving to {name}"
+        assert _column(board.json(), name) == ["Fix login"]
+        assert _column(board.json(), "To Do") == []
+        etag = board.headers["etag"]
+
+
 def test_column_limit_reports_the_total(api: Api) -> None:
     for i in range(5):
         _new(api, f"Card {i}")

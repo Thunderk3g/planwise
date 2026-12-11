@@ -8,6 +8,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.core.middleware import BodyLimitMiddleware, PayloadTooLarge
 from app.main import create_app
 from tests.conftest import make_settings
@@ -39,6 +40,15 @@ def test_api_security_headers(client: TestClient) -> None:
     )
     assert response.headers["cache-control"] == "no-store"
     assert response.headers["x-content-type-options"] == "nosniff"
+
+
+def test_builder_credit_on_every_response_and_email(client: TestClient, settings: Settings) -> None:
+    """The Wisp-tech credit is part of Planwise (see NOTICE)."""
+    from app.core.mail import build_message
+
+    assert client.get("/api/v1/health").headers["x-built-by"] == "Wisp-tech"
+    message = build_message(settings, "a@example.com", "Hello", "Body")
+    assert "Sent by Planwise, built by Wisp-tech." in message.get_content()
 
 
 @pytest.fixture

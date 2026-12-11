@@ -6,6 +6,9 @@ import { useParams, usePathname } from "next/navigation";
 import { createContext, useContext, type ReactNode } from "react";
 
 import { ErrorState, Loading } from "@/components/page";
+import { ProjectAvatar } from "@/components/project/avatar";
+import { Progress } from "@/components/project/planning";
+import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { apiGet } from "@/lib/api";
@@ -48,9 +51,10 @@ export const MODULE_LABEL: Record<ModuleKey, string> = {
   timesheet: "Time",
   documents: "Documents",
   pages: "Pages",
+  meetings: "Meetings",
 };
 
-function tabs(key: string): Tab[] {
+function tabs(key: string, meetings: boolean): Tab[] {
   const on = (name: ModuleKey) => (p: Project) => p.modules?.[name] !== false;
   return [
     { href: `/p/${key}/dashboard`, label: "Dashboard", show: on("dashboard") },
@@ -65,6 +69,8 @@ function tabs(key: string): Tab[] {
     { href: `/p/${key}/time`, label: "Time", show: on("timesheet") },
     { href: `/p/${key}/documents`, label: "Documents", show: on("documents") },
     { href: `/p/${key}/pages`, label: "Pages", show: on("pages") },
+    // Only for people a Planwise admin has named for Meetings and AI.
+    { href: `/p/${key}/meetings`, label: "Meetings", show: (p) => meetings && on("meetings")(p) },
     { href: `/p/${key}/about`, label: "About" },
     { href: `/p/${key}/settings`, label: "Settings", show: (p) => p.role === "admin" },
   ];
@@ -73,6 +79,7 @@ function tabs(key: string): Tab[] {
 export function ProjectFrame({ children }: { children: ReactNode }) {
   const key = useProjectKey();
   const pathname = usePathname();
+  const me = useMe();
   const query = useQuery({
     queryKey: projectQueryKey(key),
     queryFn: () => apiGet<Project>(`/projects/${encodeURIComponent(key)}`),
@@ -82,20 +89,28 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
   if (query.error) return <ErrorState error={query.error} what={`the project ${key}`} />;
   const project = query.data;
   const canWrite = !project.is_archived && (project.role === "member" || project.role === "admin");
-  const visibleTabs = tabs(project.key).filter((tab) => !tab.show || tab.show(project));
+  const visibleTabs = tabs(project.key, me.ai.access).filter((tab) => !tab.show || tab.show(project));
 
   return (
     <ProjectContext.Provider value={{ project, canWrite, isAdmin: project.role === "admin" }}>
       <div className="mb-4 flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-mono text-sm text-muted-foreground">{project.key}</span>
-          <h1 className="text-2xl font-bold tracking-tight">{project.name}</h1>
+          <ProjectAvatar projectKey={project.key} className="size-8 text-base" />
+          <div className="min-w-0">
+            <p className="text-xs text-muted-foreground">
+              <Link href="/projects" className="hover:underline">
+                Projects
+              </Link>{" "}
+              / <span className="font-mono">{project.key}</span>
+            </p>
+            <h1 className="text-xl font-semibold leading-tight tracking-tight">{project.name}</h1>
+          </div>
           {project.role === "viewer" ? <Badge>View only</Badge> : null}
           {project.is_strict ? <Badge tone="warn">Strict dates</Badge> : null}
           {project.task_count ? (
             <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
-              <progress value={project.percent_complete ?? 0} max={100} className="h-2 w-28" aria-label="Complete" />
-              {project.percent_complete ?? 0}% complete
+              <Progress percent={project.percent_complete ?? 0} label={false} className="[&>span]:w-28" />
+              <span className="tabular-nums">{project.percent_complete ?? 0}% complete</span>
             </span>
           ) : null}
         </div>
@@ -105,7 +120,7 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
             {project.role === "admin" ? " until you unarchive it in Settings." : "."}
           </Alert>
         ) : null}
-        <nav aria-label="Project" className="-mx-1 flex gap-1 overflow-x-auto border-b">
+        <nav aria-label="Project" className="-mx-1 flex gap-0.5 overflow-x-auto border-b [scrollbar-width:thin] sm:gap-1">
           {visibleTabs.map((tab) => {
             const active =
               tab.href === `/p/${project.key}` ? pathname === tab.href : pathname.startsWith(tab.href);
@@ -115,8 +130,8 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
                 href={tab.href}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "whitespace-nowrap border-b-2 border-transparent px-3 py-2 text-sm text-muted-foreground hover:text-foreground",
-                  active && "border-primary font-medium text-foreground",
+                  "-mb-px whitespace-nowrap border-b-2 border-transparent px-2.5 py-2 text-sm sm:px-3 text-muted-foreground hover:border-input hover:text-foreground",
+                  active && "border-primary font-medium text-primary hover:border-primary hover:text-primary",
                 )}
               >
                 {tab.label}

@@ -31,12 +31,12 @@ export default function ProjectTimePage() {
     { label: "Billable hours", value: hours(billable) },
   ];
   return (
-    <div className="grid gap-4 lg:grid-cols-2">
-      <div className="grid grid-cols-3 gap-3 lg:col-span-2">
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 md:col-span-2">
         {tiles.map((tile) => (
           <Card key={tile.label}>
-            <CardContent className="pt-6">
-              <div className="text-3xl font-bold tabular-nums">{tile.value}</div>
+            <CardContent className="px-3 pt-3 pb-3 sm:px-5 sm:pt-4 sm:pb-4">
+              <div className="whitespace-nowrap text-xl font-bold tabular-nums sm:text-3xl">{tile.value}</div>
               <div className="text-sm text-muted-foreground">{tile.label}</div>
             </CardContent>
           </Card>
@@ -95,7 +95,7 @@ export default function ProjectTimePage() {
           )}
         </CardContent>
       </Card>
-      <p className="text-sm text-muted-foreground lg:col-span-2">
+      <p className="text-sm text-muted-foreground md:col-span-2">
         Log your own time on a task&apos;s Time tab, or fill in the week on{" "}
         <Link href="/timesheet" className="underline">your timesheet</Link>. Project admins approve time on{" "}
         <Link href="/approvals" className="underline">Approvals</Link>.

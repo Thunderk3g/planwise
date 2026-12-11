@@ -885,7 +885,7 @@ def test_the_time_report_splits_support_and_implementation_by_client(
     log(desk.admin_api, "APP-1", 1.1, day - timedelta(days=40))
 
     span = f"from={iso(day - timedelta(days=7))}&to={iso(day)}"
-    report = ok(desk.boss_api.get(f"/reports/time?{span}"))
+    report = ok(desk.boss_api.get(f"/support/time-report?{span}"))
     rows = [
         "|".join(
             (
@@ -932,7 +932,7 @@ def test_the_time_report_splits_support_and_implementation_by_client(
 
     # Filters: a person (admins only), a client, or no client.
     def total(api: Api, query: str) -> float:
-        return ok(api.get(f"/reports/time?{query}"))["totals"]["total_hours"]
+        return ok(api.get(f"/support/time-report?{query}"))["totals"]["total_hours"]
 
     assert total(desk.boss_api, f"{span}&user_id={desk.admin.id}") == 2.0
     assert total(desk.boss_api, f"{span}&client_id={acme.id}") == 3.58
@@ -940,11 +940,11 @@ def test_the_time_report_splits_support_and_implementation_by_client(
     assert total(desk.boss_api, f"from={iso(day - timedelta(days=92))}&to={iso(day)}") == 8.18
 
     # Everyone else sees only their own time, whatever user_id says.
-    own = ok(desk.agent_api.get(f"/reports/time?{span}&user_id={desk.admin.id}"))
+    own = ok(desk.agent_api.get(f"/support/time-report?{span}&user_id={desk.admin.id}"))
     assert own["totals"]["total_hours"] == 5.08
     assert {r["user"]["id"] for r in own["rows"]} == {str(desk.agent.id)}
     idle = signed_in(app, make_user(db, "idle@example.com"))
-    empty = ok(idle.get(f"/reports/time?{span}"))
+    empty = ok(idle.get(f"/support/time-report?{span}"))
     assert empty["rows"] == []
     assert empty["totals"]["total_hours"] == 0.0
 
@@ -957,7 +957,7 @@ def test_the_time_report_leaves_out_deleted_issues(
     day = iso(today(settings))
     body = {"hours": 2, "log_date": day}
     ok(desk.agent_api.post("/issues/IT-1/time-logs", json=body), 201)
-    query = f"/reports/time?from={day}&to={day}"
+    query = f"/support/time-report?from={day}&to={day}"
     assert ok(desk.agent_api.get(query))["totals"]["support_hours"] == 2.0
     edit(database, "IT-1", lambda _, issue: setattr(issue, "deleted_at", datetime.now(UTC)))
     assert ok(desk.agent_api.get(query))["totals"]["total_hours"] == 0.0
@@ -965,15 +965,15 @@ def test_the_time_report_leaves_out_deleted_issues(
 
 def test_the_time_report_needs_a_bounded_range(app: FastAPI, db: Session) -> None:
     api = signed_in(app, make_user(db, "staff@example.com"))
-    assert first_field(api.get("/reports/time?to=2026-12-01")) == "from"
-    assert first_field(api.get("/reports/time?from=2026-12-01")) == "to"
-    assert first_field(api.get("/reports/time?from=2026-12-02&to=2026-12-01")) == "to"
+    assert first_field(api.get("/support/time-report?to=2026-12-01")) == "from"
+    assert first_field(api.get("/support/time-report?from=2026-12-01")) == "to"
+    assert first_field(api.get("/support/time-report?from=2026-12-02&to=2026-12-01")) == "to"
     # 2026-09-01 to 2026-12-02 is 92 days apart; one more is too many.
-    ok(api.get("/reports/time?from=2026-09-01&to=2026-12-02"))
-    too_long = api.get("/reports/time?from=2026-09-01&to=2026-12-03")
+    ok(api.get("/support/time-report?from=2026-09-01&to=2026-12-02"))
+    too_long = api.get("/support/time-report?from=2026-09-01&to=2026-12-03")
     assert too_long.status_code == 422
     assert first_field(too_long) == "to"
-    one_day = "/reports/time?from=2026-12-01&to=2026-12-01"
+    one_day = "/support/time-report?from=2026-12-01&to=2026-12-01"
     assert first_field(api.get(f"{one_day}&client_id=nobody")) == "client_id"
     assert first_field(api.get(f"{one_day}&user_id=nobody")) == "user_id"
     requester = signed_in(app, make_user(db, "asker@example.com", account_type="requester"))

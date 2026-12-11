@@ -64,7 +64,12 @@ def _signed_in(
     response: Response, db: Session, settings: Settings, sign_in: service.SignIn
 ) -> dict[str, Any]:
     response.headers.append(
-        "set-cookie", session_cookie(sign_in.token, max_age=int(ABSOLUTE_TIMEOUT.total_seconds()))
+        "set-cookie",
+        session_cookie(
+            sign_in.token,
+            max_age=int(ABSOLUTE_TIMEOUT.total_seconds()),
+            plain_http=settings.plain_http,
+        ),
     )
     return service.me(db, settings, service.actor_for(sign_in))
 
@@ -78,9 +83,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = DB)
 
 
 @router.post("/logout", status_code=204)
-def logout(response: Response, ctx: Ctx = require("auth.logout")) -> Response:
+def logout(request: Request, response: Response, ctx: Ctx = require("auth.logout")) -> Response:
     service.logout(ctx.db, ctx.actor)
-    response.headers.append("set-cookie", clear_session_cookie())
+    response.headers.append(
+        "set-cookie", clear_session_cookie(plain_http=_settings(request).plain_http)
+    )
     response.status_code = 204
     return response
 
@@ -134,14 +141,14 @@ def request_reset(
             send_one,
             settings,
             user.email,
-            "Reset your TaskHub password",
-            f"Hello {user.display_name},\n\nSomeone (hopefully you) asked to reset your TaskHub "
+            "Reset your Planwise password",
+            f"Hello {user.display_name},\n\nSomeone (hopefully you) asked to reset your Planwise "
             f"password. Open this link within 24 hours to choose a new one:\n\n{link}\n\n"
             "If you didn't ask for this, you can ignore this email.",
         )
     return {
-        "message": "If that email belongs to a TaskHub account and email is set up, a reset link "
-        "is on its way. Otherwise, ask a TaskHub admin for a reset link."
+        "message": "If that email belongs to a Planwise account and email is set up, a reset link "
+        "is on its way. Otherwise, ask a Planwise admin for a reset link."
     }
 
 
@@ -160,8 +167,8 @@ def complete_reset(
         send_one,
         settings,
         sign_in.user.email,
-        "Your TaskHub password was changed",
-        f"Hello {sign_in.user.display_name},\n\nYour TaskHub password was just changed and you "
-        "were signed out everywhere else. If this wasn't you, tell your TaskHub admin now.",
+        "Your Planwise password was changed",
+        f"Hello {sign_in.user.display_name},\n\nYour Planwise password was just changed and you "
+        "were signed out everywhere else. If this wasn't you, tell your Planwise admin now.",
     )
     return _signed_in(response, db, settings, sign_in)

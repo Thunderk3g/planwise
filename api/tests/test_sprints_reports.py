@@ -103,8 +103,8 @@ def test_csv_export_is_safe_and_audited(lead: Api, db: Session) -> None:
     assert response.status_code == 200
     assert response.headers["content-disposition"].startswith("attachment;")
     text = response.content.decode("utf-8")
-    assert text.startswith("﻿")
-    rows = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
+    assert text.startswith("\ufeff")
+    rows = list(csv.reader(io.StringIO(text.lstrip("\ufeff"))))
     assert rows[0][:4] == ["key", "project", "type", "title"]
     titles = {row[3] for row in rows[1:]}
     assert '\'=HYPERLINK("http://evil")' in titles and "Normal, with comma" in titles

@@ -3,18 +3,21 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from typing import Any, Literal
 
-from fastapi import APIRouter, BackgroundTasks, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Query, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from app.authz import Ctx, require
 from app.core.errors import AppError
 from app.core.mail import MailConnectionError, Mailer, build_message, send_one
-from app.models import Client, User
+from app.models import Client, Project, User
+from app.services import activity
 from app.services import admin as service
 from app.services import auth as auth_service
-from app.services.common import audit
+from app.services.common import audit, field_error, utcnow
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 
@@ -35,6 +38,7 @@ class UserPatch(BaseModel):
     is_active: bool | None = None
     account_type: Literal["staff", "requester"] | None = None
     client_id: uuid.UUID | None = None
+    ai_access: bool | None = None
 
 
 @router.get("/users")
@@ -117,15 +121,15 @@ def create_invite(
     if settings.smtp_configured:
         where = f" to the {project.name} project" if project else ""
         what = (
-            "the TaskHub help portal, where you can raise and follow requests"
+            "the Planwise help portal, where you can raise and follow requests"
             if invite.account_type == "requester"
-            else f"TaskHub{where}, the team's work tracker"
+            else f"Planwise{where}, the team's work tracker"
         )
         background.add_task(
             send_one,
             settings,
             invite.email,
-            "You're invited to TaskHub",
+            "You're invited to Planwise",
             f"{ctx.actor.display_name} invited you to {what}.\n\n"
             f"Open this link within 72 hours to choose your password:\n\n{link}",
         )
@@ -151,7 +155,11 @@ def status(request: Request, ctx: Ctx = require("admin.status.read")) -> dict[st
     for check in checks:
         if check["level"] == "critical" or (check["level"] == "warn" and worst == "ok"):
             worst = check["level"]
-    return {"level": worst, "checks": checks, "version": request.app.state.settings.taskhub_version}
+    return {
+        "level": worst,
+        "checks": checks,
+        "version": request.app.state.settings.planwise_version,
+    }
 
 
 @router.post("/status/test-email")
@@ -162,8 +170,8 @@ def test_email(request: Request, ctx: Ctx = require("admin.status.test_email")) 
     message = build_message(
         settings,
         ctx.actor.email,
-        "TaskHub test email",
-        "This is a test email from TaskHub. If you can read it, email works.",
+        "Planwise test email",
+        "This is a test email from Planwise. If you can read it, email works.",
     )
     try:
         with Mailer(settings) as mailer:
@@ -176,3 +184,68 @@ def test_email(request: Request, ctx: Ctx = require("admin.status.test_email")) 
 @router.get("/audit")
 def audit_log(ctx: Ctx = require("admin.audit")) -> list[Any]:
     return service.audit_log(ctx.db)
+
+
+# --- the activity log (F-02) ------------------------------------------------------------
+def _activity_filters(
+    user: uuid.UUID | None, project: str | None, start: date | None, end: date | None, ctx: Ctx
+) -> activity.Filters:
+    project_id = None
+    if project:
+        found = ctx.db.scalar(select(Project).where(Project.key == project.upper()))
+        if found is None:
+            raise AppError("not_found", message="There is no project with that key.")
+        project_id = found.id
+    if start and end and start > end:
+        raise field_error("start", "The start date is after the end date.")
+    return activity.Filters(user_id=user, project_id=project_id, start=start, end=end)
+
+
+@router.get("/activity")
+def activity_log(
+    user: uuid.UUID | None = None,
+    project: str | None = Query(default=None, max_length=10),
+    start: date | None = None,
+    end: date | None = None,
+    ctx: Ctx = require("admin.audit"),
+) -> dict[str, Any]:
+    filters = _activity_filters(user, project, start, end, ctx)
+    return activity.activity(ctx.db, filters, ctx.settings.tz)
+
+
+@router.get("/activity.{fmt}")
+def activity_export(
+    fmt: Literal["csv", "xlsx"],
+    user: uuid.UUID | None = None,
+    project: str | None = Query(default=None, max_length=10),
+    start: date | None = None,
+    end: date | None = None,
+    ctx: Ctx = require("admin.audit"),
+) -> Response:
+    filters = _activity_filters(user, project, start, end, ctx)
+    log = activity.activity(ctx.db, filters, ctx.settings.tz, limit=activity.EXPORT_LIMIT)
+    audit(
+        ctx.db,
+        ctx.actor.user_id,
+        f"activity.{fmt}",
+        target_type="project" if filters.project_id else None,
+        target_id=filters.project_id,
+        ip=ctx.ip,
+        details={
+            "user": str(user) if user else None,
+            "start": str(start) if start else None,
+            "end": str(end) if end else None,
+            "rows": len(log["entries"]),
+        },
+    )
+    ctx.db.commit()
+    name = f"planwise-activity-{utcnow():%Y%m%d}.{fmt}"
+    headers = {"Content-Disposition": f'attachment; filename="{name}"'}
+    if fmt == "csv":
+        body = activity.to_csv(log, ctx.settings.tz).encode("utf-8")
+        return Response(body, media_type="text/csv; charset=utf-8", headers=headers)
+    return Response(
+        activity.to_xlsx(log, ctx.settings.tz),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )

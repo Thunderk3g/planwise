@@ -7,7 +7,7 @@ test("admin screens: people, adoption, status, and the project dashboard", async
   await expect(page.getByRole("heading", { name: "Invite someone" })).toBeVisible();
   await expect(page.getByText("e2e-viewer@example.com")).toBeVisible();
   await page.getByRole("link", { name: "Adoption", exact: true }).click();
-  await expect(page.getByRole("link", { name: "E2E Team" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "E2E Team" })).toBeVisible();
   await page.getByRole("link", { name: "Status", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Backups" })).toBeVisible();
   await page.goto("/p/E2E/dashboard");

@@ -14,13 +14,17 @@ resource:
   status        path parameters `key` and `status_id`
   label         path parameters `key` and `label_id`
   sprint        path parameters `key` and `sprint_id`
-  phase, task_list, time_log, page, field, rule, request_type
+  phase, task_list, time_log, page, field, rule, meeting, request_type
                 path parameter `key` and the matching `<name>_id`
   portal_desk   path parameter `key`: a service desk project open to every signed-in person
   portal_ticket path parameter `issue_key`: a ticket the signed-in person raised
   portal_attachment
                 path parameter `attachment_id`: a file the person uploaded, or one on their
                 ticket that is not on an internal note
+
+capability:
+  "ai"          the optional Meetings and AI feature. On top of the role, the person must
+                be a global Admin or have been named by one on the People screen.
 
 Requester (portal-only) accounts may use only the actions marked `allow_requester` (some
 signed-in-person actions and every portal action); everything else answers 403.
@@ -33,15 +37,17 @@ from typing import Literal
 
 Resource = Literal[
     "user", "global_admin", "project", "issue", "comment", "attachment", "status", "label",
-    "sprint", "phase", "task_list", "time_log", "page", "field", "rule", "request_type",
-    "portal_desk", "portal_ticket", "portal_attachment",
+    "sprint", "phase", "task_list", "time_log", "page", "field", "rule", "meeting",
+    "calendar_event", "request_type", "portal_desk", "portal_ticket", "portal_attachment",
 ]  # fmt: skip
+Capability = Literal["ai"]
 Role = Literal["viewer", "member", "admin"]
 ROLE_RANK: dict[str, int] = {"viewer": 1, "member": 2, "admin": 3}
 PROJECT_RESOURCES = frozenset(
     {
         "project", "issue", "comment", "attachment", "status", "label", "sprint",
-        "phase", "task_list", "time_log", "page", "field", "rule", "request_type",
+        "phase", "task_list", "time_log", "page", "field", "rule", "meeting",
+        "calendar_event", "request_type",
     }
 )  # fmt: skip
 # Open to the ticket's requester (or any signed-in person for a desk); membership plays no part.
@@ -55,6 +61,7 @@ class Action:
     min_role: Role | None = None
     write: bool = False
     allow_archived: bool = False  # only for "unarchive"
+    capability: Capability | None = None
     allow_requester: bool = False  # portal-only requester accounts may use it
 
 
@@ -76,6 +83,11 @@ def _member(name: str, resource: Resource) -> Action:
 
 def _project_admin(name: str, resource: Resource, *, write: bool = True) -> Action:
     return Action(name, resource, "admin", write)
+
+
+def _ai(name: str, resource: Resource, *, write: bool = True) -> Action:
+    """A project member who may also use Meetings and AI."""
+    return Action(name, resource, "member", write, capability="ai")
 
 
 def _portal(name: str, resource: Resource, *, write: bool = False) -> Action:
@@ -110,11 +122,15 @@ _ALL: tuple[Action, ...] = (
     _user("project_groups.list"),
     _user("project_templates.list"),
     _user("teams.list"),
+    _user("reports.projects"),
+    _user("reports.projects_export"),
+    _user("reports.time"),
+    _user("reports.time_export"),
     # Support operations (docs/support-operations.md): staff only, never requesters.
     _user("clients.list"),
     _user("support.overview"),
     _user("support.sla_report"),
-    _user("reports.time"),
+    _user("support.time_report"),
     # Global admin
     _admin("projects.create", write=True),
     _admin("admin.users.list"),
@@ -133,6 +149,11 @@ _ALL: tuple[Action, ...] = (
     _admin("teams.create", write=True),
     _admin("teams.update", write=True),
     _admin("teams.delete", write=True),
+    _admin("admin.integrations.read"),
+    _admin("admin.integrations.update", write=True),
+    _admin("admin.integrations.limits", write=True),
+    _admin("admin.integrations.remove", write=True),
+    _admin("admin.integrations.test", write=True),
     _admin("admin.clients.list"),
     _admin("admin.clients.create", write=True),
     _admin("admin.clients.update", write=True),
@@ -159,6 +180,8 @@ _ALL: tuple[Action, ...] = (
     _member("uploads.create", "project"),
     _read("stats.read", "project"),
     _project_admin("project.export", "project", write=False),
+    _read("reports.status", "project"),
+    _project_admin("reports.status_export", "project", write=False),
     _read("sprints.list", "project"),
     _project_admin("sprints.create", "project"),
     _project_admin("sprints.update", "sprint"),
@@ -166,6 +189,10 @@ _ALL: tuple[Action, ...] = (
     _project_admin("sprints.complete", "sprint"),
     _project_admin("sprints.delete", "sprint"),
     _read("outline.read", "project"),
+    # Shared calendar entries (F-03): members add them; the author or a project admin edits.
+    _member("events.create", "project"),
+    _member("events.update", "calendar_event"),
+    _member("events.delete", "calendar_event"),
     _project_admin("phases.create", "project"),
     _project_admin("phases.update", "phase"),
     _project_admin("phases.delete", "phase"),
@@ -187,6 +214,21 @@ _ALL: tuple[Action, ...] = (
     _project_admin("rules.update", "rule"),
     _project_admin("rules.delete", "rule"),
     _project_admin("members.add_team", "project"),
+    # Meetings and AI (optional feature; every action needs the "ai" capability)
+    _ai("meetings.list", "project", write=False),
+    _ai("meetings.create", "project"),
+    _ai("meeting.read", "meeting", write=False),
+    _ai("meeting.audio", "meeting", write=False),
+    _ai("meeting.upload", "meeting"),
+    _ai("meeting.finish", "meeting"),
+    _ai("meeting.retry", "meeting"),
+    _ai("meeting.delete", "meeting"),
+    _ai("meeting.proposal_update", "meeting"),
+    _ai("meeting.proposal_accept", "meeting"),
+    _ai("meeting.proposal_drop", "meeting"),
+    _ai("meeting.proposal_restore", "meeting"),
+    _ai("issue.ai_description", "issue"),
+    _ai("issue.ai_subtasks", "issue"),
     # Service desk (ticketing portal), agent side
     _read("service_desk.read", "project"),
     _project_admin("service_desk.update", "project"),

@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { DueDate, IssueLink, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { DueDate, IssueLink, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
 import { useMe } from "@/components/session";
 import { apiGet } from "@/lib/api";
@@ -31,15 +31,15 @@ export default function MyWorkPage() {
           Items assigned to you, or that you asked for, will show here. Use the Create button to ask a team for something.
         </EmptyState>
       ) : (
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="gap-4 lg:columns-2 2xl:columns-3">
           {SECTIONS.map((section) =>
             work.data[section.key].length ? (
-              <section key={section.key} aria-labelledby={`section-${section.key}`} className="flex flex-col gap-2">
+              <section key={section.key} aria-labelledby={`section-${section.key}`} className="mb-4 flex break-inside-avoid flex-col gap-2">
                 <h2 id={`section-${section.key}`} className="text-lg font-semibold">
                   {section.title} <span className="text-sm font-normal text-muted-foreground">({work.data[section.key].length})</span>
                 </h2>
                 {section.hint ? <p className="text-sm text-muted-foreground">{section.hint}</p> : null}
-                <ul className="flex flex-col divide-y rounded-lg border">
+                <ul className="flex flex-col divide-y rounded-lg border bg-card">
                   {work.data[section.key].map((issue) => (
                     <WorkItem key={issue.id} issue={issue} />
                   ))}
@@ -59,6 +59,7 @@ function WorkItem({ issue }: { issue: Issue }) {
       <div className="flex items-center gap-2 text-sm">
         <TypeIcon type={issue.type} />
         <IssueLink issueKey={issue.key} className="font-mono text-muted-foreground" />
+        <RepeatIcon recurrence={issue.recurrence} />
         <span className="text-muted-foreground">{issue.project.name}</span>
         <span className="ml-auto">
           <StatusBadge status={issue.status} />

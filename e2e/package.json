@@ -1,11 +1,11 @@
 {
-  "name": "taskhub-e2e",
+  "name": "planwise-e2e",
   "private": true,
   "scripts": {
     "test": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
-    "@types/node": "^24"
+    "@types/node": "^26"
   }
 }

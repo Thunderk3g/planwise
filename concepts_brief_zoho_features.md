@@ -1,11 +1,11 @@
-# TaskHub: Zoho Projects feature parity for the demo
+# Planwise: Zoho Projects feature parity for the demo
 
 * **Author:** Diwakar Adhikari
 * **Date:** 2026-12-03
 
 ## Overview
 
-The concept is to extend TaskHub, before a demo on 5 Dec 2026, with as many non-AI Zoho Projects features as fit in two days. Features are built in order of how visible they are in a walkthrough, and each must work on seeded demo data. The work-item hierarchy becomes Project > Phase > Task list > Task > Sub-task. The target user is the audience of that demo. The value is a self-hosted tracker that reads as "like Zoho Projects" on one 2 vCPU / 4 GB VM with no third-party service.
+The concept is to extend Planwise, before a demo on 5 Dec 2026, with as many non-AI Zoho Projects features as fit in two days. Features are built in order of how visible they are in a walkthrough, and each must work on seeded demo data. The work-item hierarchy becomes Project > Phase > Task list > Task > Sub-task. The target user is the audience of that demo. The value is a self-hosted tracker that reads as "like Zoho Projects" on one 2 vCPU / 4 GB VM with no third-party service.
 
 The concept cannot be built as written. Seven reviewers read the code and all seven reached the same three conclusions:
 
@@ -53,7 +53,7 @@ The concept gives no minimum, no stop time and no rule for a half-built feature.
 Eleven files are modified and six are untracked, including `api/app/demo.py` and `api/tests/test_cli.py`. One wrong `git clean`, `stash` or `checkout` loses the seed. CI has never run on this tree, so the first red build cannot be traced to Phase 7 or to a new feature. Feature work will edit the same files (`demo.py`, `cli.py`, `docker-compose.yml`, `README.md`).
 
 **B5. Demo data cannot be seeded on the default stack, topped up or reset.** (six lenses)
-- `seed-demo` exits when `TASKHUB_ENV=production` (`api/app/cli.py:165-168`). `docker-compose.yml:13` sets production. Only `compose.dev.yml:15` sets development.
+- `seed-demo` exits when `PLANWISE_ENV=production` (`api/app/cli.py:165-168`). `docker-compose.yml:13` sets production. Only `compose.dev.yml:15` sets development.
 - The seed skips any project whose key exists (`api/app/demo.py:126-127`). New seed content never reaches a seeded database.
 - The app role cannot delete history rows (`api/alembic/versions/0002_core_schema.py:817`), so there is no in-app reset.
 - `docker compose down -v` also deletes `caddy_data`, which holds the internal CA. The presenter's browser would then show a certificate warning.
@@ -191,7 +191,7 @@ A two-day build can reach this for the hierarchy, roll-up, read-only Gantt, depe
 What the plan changes in response, while still honouring the owner's wish for many features:
 
 1. The walkthrough script is written first and is the scope. A row not on the script is not built.
-2. Breadth is shown as a coverage sheet (row, screen, status) used as the demo script. Rows that TaskHub already covers count without new code.
+2. Breadth is shown as a coverage sheet (row, screen, status) used as the demo script. Rows that Planwise already covers count without new code.
 3. Row 11 is the off-switch, and the freeze is a clock time.
 4. The work happens on a demo branch. What merges to `main` is decided after the demo.
 
@@ -441,7 +441,7 @@ Also cut inside kept rows: multiple assignees (22), drag on the Gantt (36), XLS 
 - **Editing migration `0002` in place, or one `0003` file edited in place.** Not recommended: a database already stamped with that revision runs nothing, and the app then fails on missing columns.
 - **Custom modules as "a project of kind module", with one generic record mechanism for rows 25 and 48 to 52.** Proposed by the inventive-catalyst lens. Not recommended for two days: it needs cross-project links, which break the composite foreign key rule, and a `projects.kind` filter at several sites.
 - **One rule-engine hook for workflow rules, followers, reminders and the activity stream.** Not recommended: only rules need a hook. The activity stream and the reminder already exist, and followers are one edit in `notify()`.
-- **Presenting on the release-image path with `TASKHUB_ENV=production`.** Not recommended: `seed-demo` refuses production mode and the release bundle ships neither the dev overlay nor the source.
+- **Presenting on the release-image path with `PLANWISE_ENV=production`.** Not recommended: `seed-demo` refuses production mode and the release bundle ships neither the dev overlay nor the source.
 - **Suspending all CI gates on the demo branch.** Not recommended: the route walk and the permission matrix are the only guard against a new router leaking another project's data.
 
 ## Key Decisions & Staging for Next Steps

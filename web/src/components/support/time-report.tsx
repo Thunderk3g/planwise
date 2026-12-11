@@ -51,7 +51,7 @@ export function TimeReportTab() {
   const query = search.toString();
   const report = useQuery({
     queryKey: ["support", "time", query],
-    queryFn: () => apiGet<TimeReport>(`/reports/time?${query}`),
+    queryFn: () => apiGet<TimeReport>(`/support/time-report?${query}`),
     enabled: !problem,
   });
   const shiftWeek = (weeks: number) => {

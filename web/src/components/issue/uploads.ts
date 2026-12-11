@@ -26,7 +26,7 @@ export type Uploaded = {
 export function checkFile(file: File): string | null {
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
   if (!ALLOWED_EXTENSIONS.includes(extension) && !file.type.startsWith("image/")) {
-    return `${file.name}: TaskHub accepts images, PDF, text, CSV, Word, Excel, PowerPoint and OpenDocument files.`;
+    return `${file.name}: Planwise accepts images, PDF, text, CSV, Word, Excel, PowerPoint and OpenDocument files.`;
   }
   if (file.size > MAX_UPLOAD_BYTES) return `${file.name} is larger than 25 MB.`;
   if (file.size === 0) return `${file.name} is empty.`;
@@ -80,7 +80,7 @@ export function sendUpload<T>(url: string, file: File, onProgress?: (fraction: n
       if (xhr.status === 401) reportSignedOut(error);
       reject(error);
     };
-    xhr.onerror = () => reject(new ApiError("network", "Can't reach TaskHub. Check your connection and try again.", 0, null));
+    xhr.onerror = () => reject(new ApiError("network", "Can't reach Planwise. Check your connection and try again.", 0, null));
     xhr.send(file);
   });
 }

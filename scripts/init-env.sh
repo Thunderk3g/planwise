@@ -47,4 +47,4 @@ fi
 while IFS= read -r line || [[ -n "$line" ]]; do
   render "$line"
 done < .env.example > "$target"
-echo "Created $target with generated passwords. Review TASKHUB_DOMAIN, CADDY_TLS and the backup settings."
+echo "Created $target with generated passwords. Review PLANWISE_DOMAIN, CADDY_TLS and the backup settings."

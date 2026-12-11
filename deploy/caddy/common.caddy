@@ -1,0 +1,51 @@
+# Shared by Caddyfile (HTTPS) and Caddyfile.http (CADDY_TLS=off).
+
+(base_headers) {
+	header {
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		Permissions-Policy "camera=(), microphone=(self), display-capture=(self), geolocation=()"
+		X-Robots-Tag "noindex, nofollow"
+		X-Built-By "Wisp-tech"
+		-Server
+		-X-Powered-By
+	}
+}
+
+(app_routes) {
+	# Every request gets a fresh ID; any value sent by the client is replaced.
+	request_header X-Request-ID {http.request.uuid}
+	header >X-Request-ID {http.request.uuid}
+
+	@upload {
+		method POST
+		path_regexp upload ^/api/v1/projects/[^/]+/uploads$
+	}
+	handle @upload {
+		request_body {
+			max_size 26MB
+		}
+		reverse_proxy api:8000
+	}
+	handle /api/* {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy api:8000
+	}
+	handle {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy web:3000
+	}
+
+	# Shown while api or web restart (for example during an upgrade).
+	handle_errors 502 503 504 {
+		import static_page_csp
+		root * /srv/errors
+		rewrite * /restarting.html
+		file_server
+	}
+}

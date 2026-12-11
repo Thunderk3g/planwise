@@ -6,27 +6,33 @@ from __future__ import annotations
 import re
 import uuid
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.authz.registry import ACTIONS, PORTAL_RESOURCES, PROJECT_RESOURCES, Action
 from app.core.session import PUBLIC_PATHS
 from app.models import (
     Attachment,
+    CalendarEvent,
     Comment,
     CustomField,
     Issue,
     Label,
+    Meeting,
     Page,
     Phase,
+    Project,
+    ProjectMember,
     RequestType,
     Sprint,
     TaskList,
     TimeLog,
+    User,
     WorkflowRule,
 )
 from tests.helpers import Api, RouteInfo, iter_routes, make_project, make_user, signed_in, statuses
@@ -34,7 +40,7 @@ from tests.helpers import Api, RouteInfo, iter_routes, make_project, make_user, 
 
 def route_action(route: RouteInfo) -> Action | None:
     for dependency in route.dependant.dependencies:
-        action = getattr(dependency.call, "taskhub_action", None)
+        action = getattr(dependency.call, "planwise_action", None)
         if action is not None:
             return action
     return None
@@ -122,8 +128,21 @@ def world(app: FastAPI, db: Session) -> World:
         project_id=project.id, name="Tell the lead", trigger="created", action="set_priority",
         action_priority=2,
     )  # fmt: skip
+    meeting = Meeting(
+        project_id=project.id,
+        created_by=member.id,
+        title="Weekly sync",
+        held_on=date(2026, 12, 1),
+        source="upload",
+        consent_at=datetime.now(UTC),
+    )
+    event = CalendarEvent(
+        project_id=project.id, created_by=member.id, title="Launch", on_date=date(2026, 12, 1)
+    )
     request_type = RequestType(project_id=project.id, name="Access")
-    db.add_all([attachment, phase, task_list, time_log, page, field, rule, request_type])
+    db.add_all(
+        [attachment, phase, task_list, time_log, page, field, rule, meeting, event, request_type]
+    )
     db.commit()
     params = {
         "key": "PRJ",
@@ -140,6 +159,9 @@ def world(app: FastAPI, db: Session) -> World:
         "page_id": str(page.id),
         "field_id": str(field.id),
         "rule_id": str(rule.id),
+        "meeting_id": str(meeting.id),
+        "event_id": str(event.id),
+        "seq": "0",
         "request_type_id": str(request_type.id),
     }
     return World(
@@ -200,6 +222,27 @@ def test_viewers_can_read(app: FastAPI, world: World) -> None:
             continue
         response = _call(world.viewer, method, fill(path, world.params))
         assert response.status_code not in (401, 403, 404), f"{method} {path}: {response.text}"
+
+
+def test_meetings_and_ai_need_the_capability_as_well_as_the_role(
+    app: FastAPI, db: Session, world: World
+) -> None:
+    """A member, and even a project admin, is refused until a global admin names them."""
+    lead = make_user(db, "lead@example.com")
+    project_id = db.scalars(select(Project.id).where(Project.key == "PRJ")).one()
+    db.add(ProjectMember(project_id=project_id, user_id=lead.id, role="admin"))
+    db.commit()
+    lead_api = signed_in(app, lead)
+    gated = [(m, p, a) for m, p, a in project_routes(app) if a.capability == "ai"]
+    assert len(gated) >= 12
+    for method, path, _action in gated:
+        url = fill(path, world.params)
+        for api in (world.member, lead_api):
+            response = _call(api, method, url)
+            assert response.status_code == 403, f"{method} {path}: {response.status_code}"
+    db.execute(update(User).where(User.id == lead.id).values(ai_access=True))
+    db.commit()
+    assert signed_in(app, lead).get("/projects/PRJ/meetings").status_code == 200
 
 
 def test_global_admin_routes_refuse_everyone_else(app: FastAPI, world: World) -> None:

@@ -14,7 +14,7 @@ from redis.exceptions import RedisError
 
 from app.core.errors import AppError
 
-logger = logging.getLogger("taskhub.ratelimit")
+logger = logging.getLogger("planwise.ratelimit")
 
 ACCOUNT_FAILURES = 5  # failed sign-ins per account ...
 ACCOUNT_WINDOW = 15 * 60  # ... within 15 minutes lock the account for 15 minutes

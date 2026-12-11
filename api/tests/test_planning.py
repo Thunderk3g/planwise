@@ -170,6 +170,33 @@ def test_time_logs_timesheet_and_approval(
     assert lead.get(f"/issues/{item['key']}").json()["logged_hours"] == 2.5
     assert lead.get(f"/issues/{item['key']}/time-logs").json()["total_hours"] == 2.5
 
+    # The time of day of the work, if given; with both times the hours follow from them.
+    timed = member.post(
+        f"/issues/{item['key']}/time-logs",
+        json={"log_date": str(TODAY), "start_time": "10:00", "end_time": "11:30"},
+    )
+    assert timed.status_code == 201, timed.text
+    assert timed.json()["hours"] == 1.5
+    assert (timed.json()["start_time"], timed.json()["end_time"]) == ("10:00", "11:30")
+    with_break = {"hours": 1, "start_time": "13:00", "end_time": "15:00"}
+    assert member.post(f"/issues/{item['key']}/time-logs", json=with_break).json()["hours"] == 1
+    for bad in (
+        {"start_time": "10:00"},  # no hours and no end
+        {"hours": 1, "end_time": "10:00"},  # an end without a start
+        {"start_time": "11:00", "end_time": "10:00"},
+        {"hours": 3, "start_time": "10:00", "end_time": "11:00"},  # more than the span
+    ):
+        assert member.post(f"/issues/{item['key']}/time-logs", json=bad).status_code == 422, bad
+    timed_id = timed.json()["id"]
+    moved = member.patch(
+        f"/projects/MKT/time-logs/{timed_id}", json={"start_time": "09:00", "end_time": "12:00"}
+    )
+    assert moved.json()["hours"] == 3
+    assert member.patch(f"/projects/MKT/time-logs/{timed_id}", json={"hours": 5}).status_code == 422
+    for extra in member.get(f"/issues/{item['key']}/time-logs").json()["items"]:
+        if extra["start_time"]:
+            assert member.delete(f"/projects/MKT/time-logs/{extra['id']}").status_code == 204
+
     sheet = member.get(f"/timesheet?week={TODAY}").json()
     row = next(r for r in sheet["rows"] if r["issue"]["key"] == item["key"])
     assert row["cells"][str(TODAY)]["hours"] == 2.5
@@ -204,6 +231,30 @@ def test_time_logs_timesheet_and_approval(
     own = lead.post(f"/issues/{item['key']}/time-logs", json={"hours": 1}).json()
     assert member.delete(f"/projects/MKT/time-logs/{own['id']}").status_code == 403
     assert lead.delete(f"/projects/MKT/time-logs/{own['id']}").status_code == 204
+
+
+def test_rejected_time_does_not_count_as_logged(
+    app: FastAPI, lead: Api, people: dict[str, User]
+) -> None:
+    """B-02, as in the report: 2 h rejected + 1.5 h approved on a 2 h estimate."""
+    member = signed_in(app, people["member"])
+    item = task(lead, "Reverse calculation", estimate_hours=2)
+    url = f"/issues/{item['key']}/time-logs"
+    rejected = member.post(url, json={"hours": 2, "log_date": str(TODAY), "is_billable": False})
+    approved = member.post(url, json={"hours": 1.5, "log_date": str(TODAY)})
+    lead.post(f"/projects/MKT/time-logs/{rejected.json()['id']}/reject")
+    lead.post(f"/projects/MKT/time-logs/{approved.json()['id']}/approve")
+
+    logs = lead.get(url).json()
+    assert len(logs["items"]) == 2  # the rejected entry stays listed, as a record
+    assert (logs["total_hours"], logs["billable_hours"], logs["rejected_hours"]) == (1.5, 1.5, 2)
+    assert lead.get(f"/issues/{item['key']}").json()["logged_hours"] == 1.5  # not over 2 h
+    stats = lead.get("/projects/MKT/stats").json()
+    assert stats["rollup"]["logged_hours"] == 1.5
+    assert stats["hours_by_person"][0]["hours"] == 1.5
+    sheet = member.get(f"/timesheet?week={TODAY}").json()
+    row = next(r for r in sheet["rows"] if r["issue"]["key"] == item["key"])
+    assert row["total"] == 1.5 and sheet["total"] == 1.5
 
 
 def test_new_project_from_a_template_with_owner_group_and_dates(
@@ -401,9 +452,21 @@ def test_finishing_a_repeating_task_creates_the_next_one(lead: Api, db: Session)
         recurrence={"unit": "week", "interval": 1, "remaining": 2},
     )
     assert item["recurrence"] == {"unit": "week", "interval": 1, "remaining": 2}
-    assert lead.patch(f"/issues/{item['key']}", json={"status_id": done}).status_code == 200
+    finished = lead.patch(f"/issues/{item['key']}", json={"status_id": done})
+    assert finished.status_code == 200
     issues = db.scalars(select(Issue).where(Issue.title == "Weekly report").order_by(Issue.number))
     first, second = issues.all()
+    # The finished item says where its next copy went (the item page and board show it).
+    assert finished.json()["next_occurrence"] == {
+        "key": f"MKT-{second.number}",
+        "due_date": str(TODAY + timedelta(days=8)),
+        "start_date": str(TODAY + timedelta(days=7)),
+        "status": "To Do",
+    }
+    copy = lead.get(f"/issues/MKT-{second.number}").json()
+    assert copy["next_occurrence"] is None and copy["repeat_of"] == item["key"]
+    board = lead.get("/projects/MKT/board").json()["issues"]
+    assert {i["key"]: i["repeat_of"] for i in board}[f"MKT-{second.number}"] == item["key"]
     assert first.recurrence is None
     assert second.due_date == TODAY + timedelta(days=8)
     assert second.recurrence == {"unit": "week", "interval": 1, "remaining": 1}
@@ -415,6 +478,10 @@ def test_finishing_a_repeating_task_creates_the_next_one(lead: Api, db: Session)
     ).first()
     assert third.number == second.number + 1
     assert third.recurrence is None
+    # A task that does not repeat creates nothing when finished (here via the board).
+    one_off = task(lead, "One-off")
+    moved = lead.post(f"/issues/{one_off['key']}/move", json={"status_id": done})
+    assert moved.json()["next_occurrence"] is None
 
 
 def test_followers_hear_about_status_changes(
@@ -452,6 +519,16 @@ def test_home_and_documents(app: FastAPI, lead: Api, people: dict[str, User]) ->
     assert home["week"]["total"] == 3
     assert [p["key"] for p in home["projects"]] == ["MKT"]
     assert home["recent"][0]["issue"]["key"] == item["key"]
+    # Charts: eight weeks of flow and hours, and each project's work by status group.
+    weekly = home["trends"]["weekly"]
+    assert len(weekly) == 8 and weekly[-1]["week"] <= str(TODAY)
+    assert weekly[-1]["created"] >= 1 and weekly[-1]["hours"] == 3
+    assert sum(w["hours"] for w in weekly) == 3
+    mkt = next(p for p in home["trends"]["by_project"] if p["key"] == "MKT")
+    assert mkt["overdue"] == 1 and mkt["hours_30_days"] == 3
+    assert mkt["todo"] + mkt["in_progress"] >= 1
+    stats = lead.get("/projects/MKT/stats").json()
+    assert len(stats["weekly"]) == 8 and stats["weekly"][-1]["hours"] == 3
     assert lead.get("/projects/MKT/documents").json() == []
 
 
@@ -481,3 +558,12 @@ def test_people_see_nothing_from_projects_they_are_not_in(
         assert marker not in response.text, path
     assert error_code(outsider.get("/projects/MKT/outline")) == "not_found"
     assert marker in lead.get("/home").text
+    # The cross-project reports show project and people names, so those are the markers there.
+    for path in ("/reports/projects", "/reports/time"):
+        response = outsider.get(path)
+        assert response.status_code == 200, f"{path}: {response.text}"
+        for hidden in ("MKT", "Asha Lead"):
+            assert hidden not in response.text, path
+        assert "MKT" in lead.get(path).text, path
+    assert error_code(outsider.get("/projects/MKT/reports/status")) == "not_found"
+    assert error_code(outsider.get("/reports/time?project=MKT")) == "not_found"

@@ -1,0 +1,9 @@
+Planwise
+Designed and built by Wisp-tech.
+
+The "Built by Wisp-tech" credit and the Wisp-tech logo are part of Planwise.
+Keep them in place in every copy and every deployment, including changed
+versions: on the sign-in screens, in the app's sidebar and phone menu, on
+printed pages, in the X-Built-By response header and in the footer of the
+emails Planwise sends. scripts/check-attribution.sh checks them, and CI
+fails if any is missing.

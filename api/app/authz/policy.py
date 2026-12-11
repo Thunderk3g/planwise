@@ -4,6 +4,7 @@
 joins to its project, then the caller's membership:
   no membership              -> 404 (the same answer as "does not exist")
   role too low               -> 403
+  capability missing         -> 403 (the optional Meetings and AI feature)
   archived project + write   -> 409 project_archived
 Every denial is logged with its real reason.
 """
@@ -27,10 +28,12 @@ from app.core.text import parse_issue_key, valid_ip
 from app.db import Database
 from app.models import (
     Attachment,
+    CalendarEvent,
     Comment,
     CustomField,
     Issue,
     Label,
+    Meeting,
     Page,
     Phase,
     Project,
@@ -44,7 +47,7 @@ from app.models import (
     WorkflowRule,
 )
 
-logger = logging.getLogger("taskhub.authz")
+logger = logging.getLogger("planwise.authz")
 
 
 def get_db(request: Request) -> Iterator[Session]:
@@ -275,6 +278,8 @@ LOOKUPS: dict[str, Lookup] = {
     "portal_desk": _portal_desk,
     "portal_ticket": _portal_ticket,
     "portal_attachment": _portal_attachment,
+    "meeting": _child(Meeting, "meeting_id"),
+    "calendar_event": _child(CalendarEvent, "event_id"),
 }
 
 
@@ -308,6 +313,8 @@ def authorize(db: Session, actor: Actor | None, action: Action, request: Request
     assert action.min_role is not None
     if ROLE_RANK[role] < ROLE_RANK[action.min_role]:
         raise ctx.deny(403, "role_too_low")
+    if action.capability == "ai" and not (actor.is_admin or actor.ai_access):
+        raise ctx.deny(403, "no_ai_access")
     if action.write and project.is_archived and not action.allow_archived:
         raise ctx.deny(409, "archived")
     ctx.project, ctx.role, ctx.resource = project, role, resource
@@ -321,5 +328,5 @@ def require(name: str) -> Any:
         return authorize(db, getattr(request.state, "actor", None), action, request)
 
     dependency.__name__ = "require_" + name.replace(".", "_")
-    dependency.taskhub_action = action  # type: ignore[attr-defined]  # read by the route walk
+    dependency.planwise_action = action  # type: ignore[attr-defined]  # read by the route walk
     return Depends(dependency, scope="function")

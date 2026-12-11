@@ -140,7 +140,7 @@ def set_escalation_contacts(db: Session, project_id: uuid.UUID, user_ids: list[u
     )
     if len(allowed) != len(wanted):
         raise field_error(
-            "escalation_user_ids", "Choose people who work on this desk, or TaskHub admins."
+            "escalation_user_ids", "Choose people who work on this desk, or Planwise admins."
         )
     db.execute(
         delete(EscalationContact).where(

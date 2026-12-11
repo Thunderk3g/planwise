@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
+import { ProjectAvatar } from "@/components/project/avatar";
 import { Progress, dateRange } from "@/components/project/planning";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
@@ -77,20 +78,20 @@ export default function ProjectsPage() {
         >
           {me.user.is_admin
             ? "Create a project for each team. You can then invite people and add them as members."
-            : "You're not a member of any project yet. Ask your team lead or a TaskHub admin to add you."}
+            : "You're not a member of any project yet. Ask your team lead or a Planwise admin to add you."}
         </EmptyState>
       ) : shown.length === 0 ? (
         <p className="text-muted-foreground">No project in this group.</p>
       ) : (
-        <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3 min-[1800px]:grid-cols-4">
           {shown.map((project) => (
             <li key={project.id}>
               <Link
                 href={`/p/${project.key}`}
-                className="flex h-full flex-col gap-2 rounded-lg border bg-card p-5 shadow-sm transition-colors hover:border-ring"
+                className="flex h-full flex-col gap-1.5 rounded-lg border bg-card p-4 transition-colors hover:border-ring"
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono text-sm text-muted-foreground">{project.key}</span>
+                  <span className="flex items-center gap-2"><ProjectAvatar projectKey={project.key} /><span className="font-mono text-sm text-muted-foreground">{project.key}</span></span>
                   <div className="flex gap-1">
                     {project.group ? <Badge>{project.group.name}</Badge> : null}
                     {project.is_archived ? <Badge tone="warn">Archived</Badge> : null}
@@ -101,7 +102,7 @@ export default function ProjectsPage() {
                 {project.description ? (
                   <p className="line-clamp-2 text-sm text-muted-foreground">{project.description}</p>
                 ) : null}
-                <div className="mt-auto flex flex-col gap-1 pt-2 text-sm text-muted-foreground">
+                <div className="mt-auto flex flex-col gap-1 pt-1 text-sm text-muted-foreground">
                   <span className="flex items-center justify-between gap-2">
                     <Progress percent={project.percent_complete ?? 0} />
                     <span>

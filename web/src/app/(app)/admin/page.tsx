@@ -74,7 +74,7 @@ function InviteCard() {
         <CardTitle>Invite someone</CardTitle>
         <p className="text-sm text-muted-foreground">
           {me.smtp_configured
-            ? "TaskHub emails them a link. You'll also see the link here."
+            ? "Planwise emails them a link. You'll also see the link here."
             : "Email isn't set up, so send them the link yourself (for example in chat). It works once, for 72 hours."}
         </p>
       </CardHeader>
@@ -150,7 +150,7 @@ function InviteCard() {
           ) : (
             <label className="flex items-center gap-2 text-sm md:col-span-6">
               <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
-              Make them a TaskHub admin (they can see every project and manage people)
+              Make them a Planwise admin (they can see every project and manage people)
             </label>
           )}
         </form>
@@ -257,6 +257,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                       {user.display_name}{" "}
                       {user.is_admin ? <Badge>Admin</Badge> : null}{" "}
                       {user.account_type === "requester" ? <Badge tone="in_progress">Portal only</Badge> : null}{" "}
+                      {user.ai_access && !user.is_admin ? <Badge tone="in_progress">Meetings and AI</Badge> : null}{" "}
                       {!user.is_active ? <Badge tone="warn">Deactivated</Badge> : null}{" "}
                       {user.sign_in_locked ? <Badge tone="danger">Sign-in locked</Badge> : null}
                     </div>
@@ -301,6 +302,16 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                               onClick={() => update.mutate({ id: user.id, changes: { is_admin: !user.is_admin } })}
                             >
                               {user.is_admin ? "Remove admin" : "Make admin"}
+                            </Button>
+                          )}
+                          {user.is_admin || !user.is_active || user.account_type === "requester" ? null : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              title="Meetings and AI send recordings and text to outside services. Admins always have access."
+                              onClick={() => update.mutate({ id: user.id, changes: { ai_access: !user.ai_access } })}
+                            >
+                              {user.ai_access ? "Remove Meetings and AI" : "Allow Meetings and AI"}
                             </Button>
                           )}
                           <Button

@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-const PREFIX = "taskhub:draft:";
+const PREFIX = "planwise:draft:";
 
 function storage(): Storage | null {
   try {

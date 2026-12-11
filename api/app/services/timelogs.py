@@ -7,7 +7,7 @@ approved log can no longer be changed by its author.
 from __future__ import annotations
 
 import uuid
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -19,7 +19,7 @@ from app.core.errors import AppError
 from app.core.session import Actor
 from app.core.text import clean_line
 from app.models import Issue, Project, ProjectMember, Status, TimeLog, User
-from app.services.common import field_error, user_brief, users_by_id, utcnow
+from app.services.common import counted_time, field_error, user_brief, users_by_id, utcnow
 from app.services.issues import IssueFilters, filtered, issue_key, require_live
 
 MAX_NOTE = 500
@@ -43,12 +43,49 @@ def _day(value: date | None, today: date) -> date:
     return value
 
 
+def _span_hours(start: time, end: time) -> Decimal:
+    minutes = (datetime.combine(date.min, end) - datetime.combine(date.min, start)).seconds // 60
+    return (Decimal(minutes) / 60).quantize(Decimal("0.01"))
+
+
+def _apply_times(log: TimeLog, data: dict[str, Any], hours_given: bool) -> None:
+    """Set the optional start and end time of the work. With both, the hours are the time
+    between them unless the hours were given too (a break taken in between, say)."""
+    if "start_time" in data:
+        log.start_time = data["start_time"]
+    if "end_time" in data:
+        log.end_time = data["end_time"]
+    if log.end_time is not None and log.start_time is None:
+        raise field_error("start_time", "Give the start time too, or leave the end time empty.")
+    if log.start_time is not None and log.end_time is not None:
+        if log.end_time <= log.start_time:
+            raise field_error("end_time", "The end time must be after the start time.")
+        span = _span_hours(log.start_time, log.end_time)
+        if not hours_given:
+            log.hours = span
+        elif log.hours > span:
+            raise field_error(
+                "hours", f"That is more than the {span:g} h between the start and end time."
+            )
+
+
+def work_time(log: TimeLog) -> str:
+    """The time of day of the work: start and end joined by a dash, "from 10:00", or ""."""
+    if log.start_time is None:
+        return ""
+    if log.end_time is None:
+        return f"from {log.start_time:%H:%M}"
+    return f"{log.start_time:%H:%M}\u2013{log.end_time:%H:%M}"
+
+
 def log_out(log: TimeLog, user: User | None = None, **extra: Any) -> dict[str, Any]:
     return {
         "id": log.id,
         "issue_id": log.issue_id,
         "user": user_brief(user) if user is not None else {"id": log.user_id},
         "log_date": log.log_date,
+        "start_time": log.start_time.strftime("%H:%M") if log.start_time else None,
+        "end_time": log.end_time.strftime("%H:%M") if log.end_time else None,
         "hours": float(log.hours),
         "is_billable": log.is_billable,
         "note": log.note,
@@ -66,10 +103,14 @@ def list_for_issue(db: Session, issue: Issue) -> dict[str, Any]:
         .order_by(TimeLog.log_date.desc(), TimeLog.created_at.desc())
     ).all()
     users = users_by_id(db, {log.user_id for log in logs})
+    counted = [log for log in logs if log.approval != "rejected"]
     return {
         "items": [log_out(log, users.get(log.user_id)) for log in logs],
-        "total_hours": float(sum((log.hours for log in logs), Decimal(0))),
-        "billable_hours": float(sum((log.hours for log in logs if log.is_billable), Decimal(0))),
+        "total_hours": float(sum((log.hours for log in counted), Decimal(0))),
+        "billable_hours": float(sum((log.hours for log in counted if log.is_billable), Decimal(0))),
+        "rejected_hours": float(
+            sum((log.hours for log in logs if log.approval == "rejected"), Decimal(0))
+        ),
     }
 
 
@@ -78,15 +119,21 @@ def add_log(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
     issue: Issue = ctx.resource
     require_live(issue)
     today = utcnow().astimezone(ctx.settings.tz).date()
+    hours_given = data.get("hours") is not None
+    if not hours_given and not (data.get("start_time") and data.get("end_time")):
+        raise field_error("hours", "Enter the hours, or a start and an end time.")
     log = TimeLog(
         project_id=ctx.project.id,
         issue_id=issue.id,
         user_id=ctx.actor.user_id,
         log_date=_day(data.get("log_date"), today),
-        hours=_hours(data.get("hours")),
+        hours=_hours(data["hours"]) if hours_given else Decimal(0),
         is_billable=bool(data.get("is_billable", True)),
         note=clean_line(data.get("note") or "")[:MAX_NOTE],
     )
+    _apply_times(log, data, hours_given)
+    if log.hours <= 0:
+        raise field_error("end_time", "The end time must be after the start time.")
     ctx.db.add(log)
     ctx.db.flush()
     return log_out(log, ctx.db.get(User, ctx.actor.user_id))
@@ -111,6 +158,9 @@ def update_log(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
         log.log_date = _day(data["log_date"], today)
     if "is_billable" in data and data["is_billable"] is not None:
         log.is_billable = bool(data["is_billable"])
+    hours_given = data.get("hours") is not None
+    if "start_time" in data or "end_time" in data or (hours_given and log.start_time):
+        _apply_times(log, data, hours_given)
     if "note" in data:
         log.note = clean_line(data["note"] or "")[:MAX_NOTE]
     if log.approval == "rejected":
@@ -225,6 +275,8 @@ def timesheet(db: Session, actor: Actor, any_day: date) -> dict[str, Any]:
             cell["approval"] = "approved"
         elif log.approval == "rejected":
             cell["approval"] = "rejected"
+        if log.approval == "rejected":
+            continue  # shown in its cell, but not counted in the totals (B-02)
         row["total"] = round(row["total"] + float(log.hours), 2)
         day_totals[key] = round(day_totals[key] + float(log.hours), 2)
     return {
@@ -278,7 +330,7 @@ def hours_by_person(db: Session, project: Project) -> list[dict[str, Any]]:
     totals: dict[uuid.UUID, list[float]] = {}
     for user_id, hours, billable in db.execute(
         select(TimeLog.user_id, TimeLog.hours, TimeLog.is_billable).where(
-            TimeLog.project_id == project.id
+            TimeLog.project_id == project.id, counted_time()
         )
     ):
         entry = totals.setdefault(user_id, [0.0, 0.0])

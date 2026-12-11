@@ -89,13 +89,14 @@ def sla_report(
     )
 
 
-@router.get("/reports/time")
+# Not /reports/time: that is the Reports area's "time by person" report (routers/reports.py).
+@router.get("/support/time-report")
 def time_report(
     from_: Annotated[date, Query(alias="from")],
     to: date,
     user_id: uuid.UUID | None = None,
     client_id: str | None = Query(default=None, max_length=100),
-    ctx: Ctx = require("reports.time"),
+    ctx: Ctx = require("support.time_report"),
 ) -> dict[str, Any]:
     client = ClientFilter.parse(client_id)
     return support.time_report(ctx.db, ctx.actor, from_, to, user_id, client)

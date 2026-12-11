@@ -32,7 +32,7 @@ from app.core.markdown import ATTACHMENT_PATH, PORTAL_ATTACHMENT_PATH, attachmen
 from app.models import Attachment, Comment, Issue
 from app.services.common import user_brief, users_by_id, utcnow
 
-logger = logging.getLogger("taskhub.attachments")
+logger = logging.getLogger("planwise.attachments")
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
 STAGED_TTL = timedelta(hours=24)

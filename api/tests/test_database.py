@@ -25,7 +25,7 @@ BASE62 = string.digits + string.ascii_uppercase + string.ascii_lowercase
 
 
 def test_app_role_cannot_change_schema_or_truncate() -> None:
-    with psycopg.connect(role_conninfo("taskhub_app", APP_PASSWORD), autocommit=True) as conn:
+    with psycopg.connect(role_conninfo("planwise_app", APP_PASSWORD), autocommit=True) as conn:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute("CREATE TABLE sneaky (id int)")
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
@@ -37,13 +37,15 @@ def test_app_role_cannot_change_schema_or_truncate() -> None:
 
 
 def test_app_role_has_limits() -> None:
-    with psycopg.connect(role_conninfo("taskhub_app", APP_PASSWORD)) as conn:
+    with psycopg.connect(role_conninfo("planwise_app", APP_PASSWORD)) as conn:
         assert conn.execute("SHOW statement_timeout").fetchone() == ("15s",)
         assert conn.execute("SHOW idle_in_transaction_session_timeout").fetchone() == ("1min",)
 
 
 def test_backup_role_reads_all_and_writes_only_job_runs() -> None:
-    with psycopg.connect(role_conninfo("taskhub_backup", BACKUP_PASSWORD), autocommit=True) as conn:
+    with psycopg.connect(
+        role_conninfo("planwise_backup", BACKUP_PASSWORD), autocommit=True
+    ) as conn:
         conn.execute("SELECT count(*) FROM alembic_version")
         conn.execute(
             "INSERT INTO job_runs (job, period_key, status) VALUES ('backup', 'x', 'running')"
@@ -125,5 +127,5 @@ def test_migrations_single_head_and_idempotent(settings: Settings) -> None:
 
 
 def test_owner_url_required_for_migrations(settings: Settings) -> None:
-    with pytest.raises(RuntimeError, match="TASKHUB_OWNER_PASSWORD"):
-        _ = settings.model_copy(update={"taskhub_owner_password": None}).owner_database_url
+    with pytest.raises(RuntimeError, match="PLANWISE_OWNER_PASSWORD"):
+        _ = settings.model_copy(update={"planwise_owner_password": None}).owner_database_url

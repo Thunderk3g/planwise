@@ -43,6 +43,7 @@ MODULES = (
     "documents",
     "pages",
     "dashboard",
+    "meetings",
 )
 
 
@@ -154,7 +155,7 @@ def _owner(db: Session, user_id: uuid.UUID | None) -> uuid.UUID | None:
         return None
     user = db.get(User, user_id)
     if user is None or not user.is_active or user.is_requester:
-        raise field_error("owner_id", "Choose an active TaskHub user.")
+        raise field_error("owner_id", "Choose an active Planwise user.")
     return user.id
 
 
@@ -376,7 +377,7 @@ def set_member(ctx: Ctx, user_id: uuid.UUID, role: str) -> dict[str, Any]:
     assert project is not None
     user = ctx.db.get(User, user_id)
     if user is None or not user.is_active:
-        raise field_error("user_id", "Choose an active TaskHub user.")
+        raise field_error("user_id", "Choose an active Planwise user.")
     if user.is_requester:
         raise field_error("user_id", "Portal-only accounts can't join projects.")
     previous = ctx.db.scalar(

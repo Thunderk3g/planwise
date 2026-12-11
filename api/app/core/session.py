@@ -32,9 +32,11 @@ from app.core.security import csrf_matches, hash_token
 from app.db import Database
 from app.models import User, UserActivityDay, UserSession
 
-logger = logging.getLogger("taskhub.auth")
+logger = logging.getLogger("planwise.auth")
 
-COOKIE_NAME = "__Host-taskhub_session"
+COOKIE_NAME = "__Host-planwise_session"
+# CADDY_TLS=off (plain HTTP): browsers refuse __Host- and Secure cookies without HTTPS.
+HTTP_COOKIE_NAME = "planwise_session"
 IDLE_TIMEOUT = timedelta(minutes=30)
 ABSOLUTE_TIMEOUT = timedelta(hours=8)
 SAFE_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
@@ -65,6 +67,7 @@ class Actor:
     idle_deadline: datetime
     absolute_deadline: datetime
     account_type: str = "staff"
+    ai_access: bool = False  # named by an admin to use Meetings and AI
 
     @property
     def is_requester(self) -> bool:
@@ -76,15 +79,21 @@ def iso(value: datetime) -> str:
     return value.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
-def session_cookie(token: str, *, max_age: int) -> str:
-    return f"{COOKIE_NAME}={token}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax"
+def _cookie(value: str, max_age: int, plain_http: bool) -> str:
+    if plain_http:
+        return f"{HTTP_COOKIE_NAME}={value}; Path=/; Max-Age={max_age}; HttpOnly; SameSite=Lax"
+    return f"{COOKIE_NAME}={value}; Path=/; Max-Age={max_age}; HttpOnly; Secure; SameSite=Lax"
 
 
-def clear_session_cookie() -> str:
-    return f"{COOKIE_NAME}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+def session_cookie(token: str, *, max_age: int, plain_http: bool = False) -> str:
+    return _cookie(token, max_age, plain_http)
 
 
-def read_cookie(scope: Scope) -> str | None:
+def clear_session_cookie(*, plain_http: bool = False) -> str:
+    return _cookie("", 0, plain_http)
+
+
+def read_cookie(scope: Scope, *, plain_http: bool = False) -> str | None:
     raw = _header(scope, b"cookie")
     if not raw:
         return None
@@ -93,7 +102,7 @@ def read_cookie(scope: Scope) -> str | None:
         jar.load(raw.decode("latin-1"))
     except Exception:
         return None
-    morsel = jar.get(COOKIE_NAME)
+    morsel = jar.get(HTTP_COOKIE_NAME if plain_http else COOKIE_NAME)
     return morsel.value if morsel and morsel.value else None
 
 
@@ -105,9 +114,13 @@ class SessionMiddleware:
         self.settings = settings
         self.db = db
         self.limiter = limiter
-        self.secret = settings.taskhub_secret_key.get_secret_value()
-        self.allow_docs = settings.taskhub_env == "development"
-        self.allow_http_origin = settings.taskhub_env in ("development", "test")
+        self.secret = settings.planwise_secret_key.get_secret_value()
+        self.allow_docs = settings.planwise_env == "development"
+        self.plain_http = settings.plain_http
+        self.allow_http_origin = settings.plain_http or settings.planwise_env in (
+            "development",
+            "test",
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not scope.get("path", "").startswith(API_PREFIX):
@@ -126,7 +139,7 @@ class SessionMiddleware:
             await self.app(scope, receive, send)
             return
 
-        token = read_cookie(scope)
+        token = read_cookie(scope, plain_http=self.plain_http)
         if not token:
             await send_error(send, "unauthenticated")
             return
@@ -136,7 +149,7 @@ class SessionMiddleware:
         )
         if isinstance(result, str):
             clear = result in ("session_expired_idle", "session_expired_absolute")
-            await send_error(send, result, clear_cookie=clear)
+            await send_error(send, result, clear_cookie=clear, plain_http=self.plain_http)
             return
         actor = result
         if unsafe:
@@ -218,11 +231,17 @@ class SessionMiddleware:
                 idle_deadline=min(last_activity + IDLE_TIMEOUT, user_session.expires_at),
                 absolute_deadline=user_session.expires_at,
                 account_type=user.account_type,
+                ai_access=user.ai_access,
             )
 
 
 async def send_error(
-    send: Send, code: str, *, clear_cookie: bool = False, retry_after: int | None = None
+    send: Send,
+    code: str,
+    *,
+    clear_cookie: bool = False,
+    retry_after: int | None = None,
+    plain_http: bool = False,
 ) -> None:
     spec = CATALOGUE[code]
     body = json.dumps(error_body(code, spec.message)).encode()
@@ -231,7 +250,7 @@ async def send_error(
         (b"content-length", str(len(body)).encode()),
     ]
     if clear_cookie:
-        headers.append((b"set-cookie", clear_session_cookie().encode()))
+        headers.append((b"set-cookie", clear_session_cookie(plain_http=plain_http).encode()))
     if retry_after:
         headers.append((b"retry-after", str(retry_after).encode()))
     await send({"type": "http.response.start", "status": spec.status, "headers": headers})

@@ -1,4 +1,4 @@
-# TaskHub: design
+# Planwise: design
 
 * **Author:** Diwakar Adhikari
 * **Date:** 2026-12-01
@@ -10,15 +10,15 @@
 
 ## 1. Context and objective
 
-The company is replacing Jira with a tracker it hosts itself. TaskHub serves 20–30 people. Some are developers; others work in marketing, content or operations and don't think in Jira's terms. Every team starts fresh, with nothing imported from Jira.
+The company is replacing Jira with a tracker it hosts itself. Planwise serves 20–30 people. Some are developers; others work in marketing, content or operations and don't think in Jira's terms. Every team starts fresh, with nothing imported from Jira.
 
-**Objective:** each team's 3–5 core use cases work in TaskHub on one 2 vCPU / 4 GB VM. The stack is fully self-contained and free, and one part-time admin can keep it running.
+**Objective:** each team's 3–5 core use cases work in Planwise on one 2 vCPU / 4 GB VM. The stack is fully self-contained and free, and one part-time admin can keep it running.
 
 **How success is judged** (M1, D14):
 
 * "Team" means project.
-* At install, TaskHub creates a **TaskHub feedback** project with two templates, "Our use case" and "Something's missing", and one label per team.
-* Team leads file their use cases there before rollout, and close each one when it works in TaskHub.
+* At install, Planwise creates a **Planwise feedback** project with two templates, "Our use case" and "Something's missing", and one label per team.
+* Team leads file their use cases there before rollout, and close each one when it works in Planwise.
 * The owner sets numeric targets and review dates, for example 30, 60 and 90 days after a team's cutover.
 * The admin page shows, per team:
   * the share of members active each week (from `user_activity_days`);
@@ -58,6 +58,14 @@ No telemetry leaves the VM.
 * **Platforms:** no ARM images.
 * **Admin limits:** no protection of data from global Admins beyond the audit trail.
 * **Email:** delivered at least once, not exactly once.
+
+**Reports (`/reports`):** three reports, built in `api/app/services/report_pages.py`: project status, time by person, and all projects. Each is one response of named tables; the page, the printout and the CSV read that same response, so a figure is worked out once.
+
+* **Two kinds of figure.** *Position* figures (completion, overdue, open bugs, estimates, hours to date) show how things stand when the report is made. *Activity* figures (hours logged, tasks created and finished) follow the chosen period. Planwise keeps no daily history, so no report rebuilds a past day. The default period is the last 30 days in `PLANWISE_TZ`; the longest is one year.
+* **Who sees what.** The project status report is open to every member of the project. The two cross-project reports are `user` actions, so the filter lives in the service: they start from `visible_project_ids(actor)`. The time report shows everyone's hours in projects the reader administers, and only the reader's own hours elsewhere.
+* **CSV.** One file per report (`….csv` beside each report route), for project admins. Cross-project files hold only the projects the reader administers. Every download writes a `report.csv` audit event with the report name and the period. Cells pass through the same formula guard as the issue export.
+* **PDF.** There is no PDF generator. Report pages have print rules (`web/src/app/globals.css`): the app header is hidden, the light palette is pinned, table headers repeat, and the wide report prints landscape. People print to PDF from the browser.
+* **Logging.** Each report writes one log line: report name, project count, period, row count and duration.
 
 **Demo branch (`demo-zoho`):** the demo brief (`concepts_brief_zoho_features.md`) overrides three of the non-goals above on that branch only. It adds sub-tasks (one level), "waits for" links between tasks, time logs with a weekly timesheet and approval, per-project custom fields, simple rules that act when a task is created or changes status, and following a task. It also adds phases and task lists, project groups, owners and dates, a project gallery, a read-only Gantt chart, pages, teams and a home dashboard. The list of what was built and what was left out is in `docs/zoho-feature-list.md` and the brief.
 
@@ -137,7 +145,8 @@ The backend uses sync FastAPI endpoints with sync SQLAlchemy and psycopg 3. Thir
 * Next.js 16 (App Router, `output: "standalone"`), TypeScript, Tailwind 4, shadcn/ui, TanStack Query, and dnd-kit for the board (Phase 3).
 * The browser fetches all data from `/api/v1` through Caddy. The Next.js server never calls the API.
 * `proxy.ts` does two things. It creates a nonce for each request and sets it both on the forwarded request headers and in the response CSP; the nonce means every page renders dynamically. It also redirects to `/login` when there is no session cookie (it only checks that the cookie exists).
-* There are no web fonts for Latin text; the system font stack is used. Noto Sans Devanagari is self-hosted from `@fontsource-variable/noto-sans-devanagari` and bundled by Next.js. `NEXT_TELEMETRY_DISABLED=1` is set at build time and at run time.
+* Fonts are self-hosted and bundled by Next.js, so no page asks another site for one: Inter for Latin text, Noto Sans Mono for keys and code, and Noto Sans Devanagari (`@fontsource-variable/inter`, `-noto-sans-mono`, `-noto-sans-devanagari`).
+* **Layout and look.** Every signed-in page uses one frame (`components/app-shell.tsx`): a fixed menu on the left with the main places and the reader's projects, and a top bar with search, Create, the bell and the account menu. On a phone the menu folds behind a button. Colours, radius and fonts are tokens in `app/globals.css`, with a light and a dark set; there is one accent colour, used for actions, links, the current place and progress. Status colours are fixed per meaning and always come with a word or icon. Pages sit on a light grey canvas and content sits in white cards without shadows. Summary figures use `StatStrip` (`components/page.tsx`). `NEXT_TELEMETRY_DISABLED=1` is set at build time and at run time.
 * The package lockfile is generated inside the Linux Node container, so it includes the Linux-only native packages (M26).
 
 ## 4. Security
@@ -162,7 +171,7 @@ Action("issue.update", resource="issue", lookup=issue_by_project_key_number,
   * every write action as a Viewer → 403;
   * every action as a non-member → 404;
   * every body field that holds an ID (`status_id`, `sprint_id`, `parent_id`, `label_ids`, the neighbours in a move, `comment_id`, `assignee_id`, mentions, `saved_filter.project_id`) filled with an ID from another project → 404 or 422.
-* **Read paths:** every read path starts from `visible_project_ids(actor)` and has its own non-member test. Read paths are: lists, search, My Work, calendar, bell, digest, email jobs, due-soon sweep, dashboard stats, CSV export, epic children, sprint view, and running a saved filter.
+* **Read paths:** every read path starts from `visible_project_ids(actor)` and has its own non-member test. Read paths are: lists, search, My Work, calendar, bell, digest, email jobs, due-soon sweep, dashboard stats, CSV export, epic children, sprint view, running a saved filter, and the two cross-project reports (all projects, time by person).
 * **Body IDs:** in services, the assignee and every mentioned user must be members of the project. In the schema, composite foreign keys make a cross-project reference impossible (section 5).
 
 | Action group | Viewer | Member | Project Admin | Global Admin |
@@ -172,6 +181,8 @@ Action("issue.update", resource="issue", lookup=issue_by_project_key_number,
 | Edit or delete own comments | – | ✓ | ✓ | ✓ |
 | Delete others' comments; hide and restore issues | – | – | ✓ | ✓ |
 | Statuses, labels, sprints, members, archive, project CSV export | – | – | ✓ | ✓ |
+| Reports on screen and in print: project status, all projects, own hours | ✓ | ✓ | ✓ | ✓ |
+| Reports: other people's hours in the project; report CSV (audited) | – | – | ✓ | ✓ |
 | Create projects, invite/deactivate users, reset links, full export, status page | – | – | – | ✓ |
 
 People who only file requests join as Members (O5). History records every change they make.
@@ -179,7 +190,7 @@ People who only file requests join as Members (O5). History records every change
 ### 4.2 Sessions and CSRF (M12, D10)
 
 * **Passwords:** argon2id with fixed parameters `m=64 MiB, t=3, p=2`, tuned to take under 250 ms per hash on the target VM. A semaphore allows 2 hashes at a time per process.
-* **Session tokens:** a random 256-bit token sits in the `__Host-taskhub_session` cookie (`HttpOnly; Secure; SameSite=Lax; Path=/`). Only its SHA-256 hash is stored.
+* **Session tokens:** a random 256-bit token sits in the `__Host-planwise_session` cookie (`HttpOnly; Secure; SameSite=Lax; Path=/`). Only its SHA-256 hash is stored.
 * **What counts as activity:** only unsafe-method requests and `POST /api/v1/auth/activity` update `last_activity_at`. The browser sends the activity call at most once a minute while there is keyboard, pointer or scroll input. Plain GETs never count, so a background request can't keep a session alive. A test checks that a client sending only GETs for 31 minutes gets a 401.
 * **Deadlines:** every response carries `X-Session-Idle-Deadline` and `X-Session-Absolute-Deadline`. Before a tab shows a warning, it asks the server for the current deadlines with `GET /api/v1/auth/session`, which doesn't count as activity. The idle warning comes 2 minutes before the deadline and has a **Stay signed in** button. A second warning comes 10 minutes before the absolute limit and can't be extended.
 * **Expired session on write:** if a write gets a 401, a sign-in dialog opens over the page. After sign-in, the write is sent again with the new CSRF token, as long as the same user signed in.
@@ -222,12 +233,12 @@ People who only file requests join as Members (O5). History records every change
 
 | Where | Headers |
 |---|---|
-| Caddy, every response | `Strict-Transport-Security: max-age=31536000`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=()`, `X-Robots-Tag: noindex`, `X-Request-ID` |
-| Pages (`proxy.ts`) | `Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-…' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'` |
+| Caddy, every response | `Strict-Transport-Security: max-age=31536000`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `Permissions-Policy: camera=(), microphone=(self), display-capture=(self), geolocation=()` (the microphone and tab capture are for recording meetings, section 18), `X-Robots-Tag: noindex`, `X-Request-ID` |
+| Pages (`proxy.ts`) | `Content-Security-Policy: default-src 'self'; script-src 'self' 'nonce-…' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'` |
 | API, every response | `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Cache-Control: no-store` |
 | Attachment content | The headers above, plus those listed in 4.4 |
 
-There are no Open Graph tags and the server never fetches URLs, so links never get previews and there is no server-side request forgery.
+There are no Open Graph tags and the server never fetches a URL that a person typed, so links never get previews and there is no server-side request forgery. The optional Meetings and AI feature (section 18) calls outside services, but only at addresses fixed in the code.
 
 ## 5. Data model
 
@@ -241,9 +252,9 @@ There are no Open Graph tags and the server never fetches URLs, so links never g
 
 | Role | Rights |
 |---|---|
-| `taskhub_owner` | Owns the database and schema. Used only by `migrate`. |
-| `taskhub_app` | `SELECT, INSERT, UPDATE, DELETE` on tables through default privileges. Only `SELECT, INSERT` on `issue_events` and `audit_events`. Never `TRUNCATE`. |
-| `taskhub_backup` | `pg_read_all_data`, plus `INSERT, UPDATE` on `job_runs` |
+| `planwise_owner` | Owns the database and schema. Used only by `migrate`. |
+| `planwise_app` | `SELECT, INSERT, UPDATE, DELETE` on tables through default privileges. Only `SELECT, INSERT` on `issue_events` and `audit_events`. Never `TRUNCATE`. |
+| `planwise_backup` | `pg_read_all_data`, plus `INSERT, UPDATE` on `job_runs` |
 
 ```mermaid
 erDiagram
@@ -512,7 +523,7 @@ erDiagram
 | Clean up sessions and tokens (30 days after they expire or are used), read notifications (after 180 days) and unclaimed uploads (after 24 hours) | daily | 1, 3 |
 | Email sweep | every tick | 5 |
 | Due-soon reminders (due within 2 days, one per issue per due date) | daily | 5 |
-| Daily digest at 08:00 `TASKHUB_TZ` | daily | 5 |
+| Daily digest at 08:00 `PLANWISE_TZ` | daily | 5 |
 
 ### 6.2 Notifications (M10, M19)
 
@@ -573,7 +584,7 @@ LIMIT 50
   * The calendar becomes an agenda list on narrow screens.
 * **Create** (M21): Create opens with template cards (Request, Bug, Content task, Blank). Only the title is required; type, epic, priority and due date sit under **More details**. The editor has Write/Preview tabs and a small toolbar, and pasted or dropped images upload as attachments. Templates live in one data file in code (A16).
 * **Errors** (M17): there is one error catalogue with a code, HTTP status, plain-English text and next step for each error. Both the API and the UI use it.
-  * **Not found and no access** show the same text, so the message doesn't reveal whether the issue exists: "We can't show MKT-42. It may not exist, or you may not be a member of this project. Ask the person who shared the link, or a TaskHub admin, to add you."
+  * **Not found and no access** show the same text, so the message doesn't reveal whether the issue exists: "We can't show MKT-42. It may not exist, or you may not be a member of this project. Ask the person who shared the link, or a Planwise admin, to add you."
   * **Hidden issues:** members see "Deleted by <name> on <date>". Project admins can restore them.
   * **Viewers:** see a "View only" badge, and write controls are hidden from them.
   * **Archived projects:** show a read-only banner.
@@ -592,9 +603,9 @@ All settings live in `.env`. `.env.example` documents every key. Secrets exist o
 
 | Group | Keys |
 |---|---|
-| Site and version | `TASKHUB_DOMAIN`, `CADDY_TLS`, `TASKHUB_TZ`, `TASKHUB_VERSION`, `TASKHUB_IMAGE_PREFIX` |
-| Database passwords | `POSTGRES_SUPERUSER_PASSWORD`, `TASKHUB_OWNER_PASSWORD`, `TASKHUB_APP_PASSWORD`, `TASKHUB_BACKUP_PASSWORD` |
-| App secret | `TASKHUB_SECRET_KEY` |
+| Site and version | `PLANWISE_DOMAIN`, `CADDY_TLS`, `PLANWISE_TZ`, `PLANWISE_VERSION`, `PLANWISE_IMAGE_PREFIX` |
+| Database passwords | `POSTGRES_SUPERUSER_PASSWORD`, `PLANWISE_OWNER_PASSWORD`, `PLANWISE_APP_PASSWORD`, `PLANWISE_BACKUP_PASSWORD` |
+| App secret | `PLANWISE_SECRET_KEY` |
 | Email (optional) | `SMTP_*` |
 | Backups | `BACKUP_AGE_RECIPIENTS`, `BACKUP_GITHUB_REPO`, `BACKUP_GITHUB_TOKEN` |
 
@@ -614,7 +625,7 @@ All settings live in `.env`. `.env.example` documents every key. Secrets exist o
 `scripts/upgrade.sh <version>`:
 
 1. Runs `preflight.sh`: Docker ≥ 20.10.10 and Compose ≥ 2.7, amd64, free disk, `.env` present, last backup under 26 hours old.
-2. Sets `TASKHUB_VERSION` and pulls the images.
+2. Sets `PLANWISE_VERSION` and pulls the images.
 3. Stops `worker`.
 4. Takes a safety dump: `docker compose run --rm backup safety-dump`, keeping the last 3.
 5. Runs `docker compose run --rm migrate`. **If this fails, the script stops and the old release keeps running.** The worker is restarted on the old version.
@@ -630,11 +641,11 @@ All settings live in `.env`. `.env.example` documents every key. Secrets exist o
 
 **Release bundle:** `release.yml` attaches a deploy bundle to each GitHub release. It contains the compose file with image digests filled in, `.env.example`, and the scripts.
 
-**After an upgrade:** `/auth/me` returns a build ID. When it changes, the UI shows "TaskHub was updated. Reload; your unsaved text is kept."
+**After an upgrade:** `/auth/me` returns a build ID. When it changes, the UI shows "Planwise was updated. Reload; your unsaved text is kept."
 
 ### 9.4 Backups (W1, B5, B6, M2, M3, M7, D6, O3)
 
-The backup container runs `backup.sh` nightly at 02:00 `TASKHUB_TZ`. The script uses `set -euo pipefail`.
+The backup container runs `backup.sh` nightly at 02:00 `PLANWISE_TZ`. The script uses `set -euo pipefail`.
 
 1. **Check free disk.** If there is less than 1.2 × the expected size, record a failure and stop.
 2. **Dump the database** with `pg_dump -Fc` (the same major version as the server, B6) inside an exported snapshot. In that same snapshot, record the row count of every table. The unencrypted dump exists only in the container's temporary folder while this run lasts.
@@ -657,10 +668,10 @@ The backup container runs `backup.sh` nightly at 02:00 `TASKHUB_TZ`. The script 
 
 1. Stop api, worker and web.
 2. Decrypt the backup and check its checksums.
-3. Create the database roles and restore with `--no-owner --role=taskhub_owner`.
+3. Create the database roles and restore with `--no-owner --role=planwise_owner`.
 4. Stop if the dump's revision is unknown to the current code ("deploy vX first").
 5. Run `migrate`.
-6. Run `taskhub_post_restore()`: this revokes all sessions, invites and reset links, and lists users deactivated after the dump date.
+6. Run `planwise_post_restore()`: this revokes all sessions, invites and reset links, and lists users deactivated after the dump date.
 7. Restore the attachment chain and Caddy's `pki`.
 8. List attachment rows that have no file. The API returns 410 "file not in the last backup" for those.
 
@@ -751,7 +762,7 @@ docs/        requirements.md, architecture.md, ops.md (Phase 7)
 | A14 | Deactivating a user, or removing them from a project, ends their access at once. Their name stays in history. Issues assigned to them keep that assignment, are marked "(no longer a member)", and appear in a built-in filter. |
 | A15 | Saved filters are private to the user who saved them. |
 | A16 | Templates are defined in code and record a `template_key` on each issue. Whether to make them editable is reconsidered after the pilot. |
-| A17 | The daily digest goes out at 08:00 `TASKHUB_TZ`. "Due soon" means due within 2 days. |
+| A17 | The daily digest goes out at 08:00 `PLANWISE_TZ`. "Due soon" means due within 2 days. |
 | A20 | The VM pulls images from a private GHCR, using a classic token with `read:packages` from a machine account (N9). The fallback is `docker compose build` on the VM, which needs swap. |
 | A21 | The data isn't confidential. Backups are still encrypted because they contain user emails and password hashes. |
 
@@ -765,7 +776,7 @@ docs/        requirements.md, architecture.md, ops.md (Phase 7)
 | Key holders lose their keys | Owner | Several recipients, an offline key, and the quarterly drill |
 | A compromised VM deletes the off-site backups | Owner | Accepted until Phase 7 (inbox/vault deferred) |
 | The disk fills up | Admin | Disk-space guard, warnings, cleanup jobs |
-| Teams don't adopt TaskHub | Owner | Use cases recorded in the feedback project, a pilot after Phase 5 (O8) |
+| Teams don't adopt Planwise | Owner | Use cases recorded in the feedback project, a pilot after Phase 5 (O8) |
 | GitHub Actions minutes run out on a private repo | Owner | End-to-end tests run only on PRs and tags (13) |
 
 ## 13. Cost
@@ -795,7 +806,7 @@ Every phase passes the same exit check before it stops for the owner's OK:
 | **3** | comments, attachments (staged) | move, comments, mentions, uploads, attachment content | Board with drag, Move to…, comments, mentions, attachments | Rank property, `<img>` in 3 browsers, uploads, OOXML and ODF detection, drag e2e, comment e2e |
 | **4** | search_vector, trigram indexes, saved_filters | search, filters, saved filters, My Work, calendar | Search, filters, My Work, calendar or agenda | Team sample queries, normalising, pagination |
 | **5** | email columns on notifications | notifications, preferences | Bell, preferences, SMTP test | Outbox states, recipient permission checks, retries, digest idempotency |
-| **Pilot** | One team uses TaskHub for real, after a restore from GitHub has been tested | | | |
+| **Pilot** | One team uses Planwise for real, after a restore from GitHub has been tested | | | |
 | **6** | sprints, `issues.sprint_id` | sprints, stats, CSV export (streamed, injection-safe, with BOM) | Sprints, dashboard, admin screens, adoption panel | Sprint state rules, export |
 | **7** | — | — | Polish | Load test of 30 users during a backup; restore onto a fresh VM by someone other than the author; inbox/vault backups; `docs/ops.md` |
 
@@ -839,3 +850,24 @@ Where the built system differs from, or adds detail to, the sections above:
 | UI components (3.4) | shadcn/ui via its CLI | The same shadcn style, written by hand: the CLI's registry is blocked on the build network. Dialogs and selects use native `<dialog>` and `<select>` for built-in accessibility. |
 | FastAPI 0.165 | — | Its built-in OpenTelemetry hooks are switched off explicitly (no telemetry). |
 | Sign-in page | — | Shows the system status line that the Phase 0 home page had. |
+
+## 18. Meetings and AI (optional, added 2026-12-04)
+
+The owner asked for meeting recording with AI-written minutes and tasks, and accepted that this ends the "no outside services" rule for the people who switch it on. The feature is off until a Planwise admin enters keys. The guide for admins and users is [`docs/meetings.md`](meetings.md); the design review is [`concepts_brief_meetings.md`](../concepts_brief_meetings.md). This section records how it is built.
+
+| Concern | Decision |
+|---|---|
+| Outside calls | Only from `app/integrations/`. The service addresses are constants; an admin picks from a list and cannot enter a URL. Redirects are not followed. The model is never given tools. |
+| Services | Speech to text: Sarvam, OpenAI, Groq. AI: Claude through the `anthropic` SDK; OpenAI, Gemini, Grok and Sarvam through the chat-completions format. |
+| Keys | Table `integration_settings`. The key is encrypted with Fernet under a key derived from `PLANWISE_SECRET_KEY` (`core/secretbox.py`) and never returned by the API. A key that cannot be decrypted switches the feature off. |
+| Access | Registry actions carry `capability="ai"`. `authorize()` requires a Planwise admin or `users.ai_access`, on top of the member role in the project. The permission tests cover every such route. |
+| Upload | The browser sends the recording as numbered parts under 1 MB (`POST …/meetings/{id}/parts/{seq}`), so the request-size limits in 4.4 did not change. A repeated part is acknowledged; a gap is refused with the number the server expects. |
+| Storage | Volume `meetings` at `/data/meetings`, mounted in `api` and `worker` only. It is not mounted in the backup container, so recordings are never in backups. |
+| Conversion | `ffmpeg` from the `imageio-ffmpeg` package, with `-protocol_whitelist file`: one run writes a 32 kbit/s Opus copy for playback and 29-second 16 kHz WAV pieces for the speech service. |
+| Processing | A state machine in Postgres (`meetings.status`, `stage`, one `meeting_pieces` row per piece). The worker runs slices of at most 150 seconds, queued every 15 seconds by the ticker. No database transaction is held across `ffmpeg` or an outside call. A meeting whose heartbeat is older than 20 minutes is picked up again. |
+| Model output | Minutes, decisions and tasks come back as one JSON object, checked with Pydantic, with one retry. Mention and attachment tokens are stripped from model text. Owners and task lists are used only on an exact, single match; otherwise the spoken words are kept beside an empty field. |
+| Proposals | Table `meeting_proposals`. Each is accepted one at a time through `create_issue`, under the accepting person's own permissions. |
+| Limits | Audio hours per month and AI drafts per person per day (`integration_settings`, kind `meetings`); every outside call writes an `ai_usage` row. |
+| Deletion | Deleting a meeting removes its rows and files. A daily job deletes recordings past the retention period and uploads abandoned for 7 days. |
+
+Not done: speaker separation, live captions, video, and Claude's server-side refusal fallbacks (the model is chosen by the admin, and a refusal is reported to the user instead).

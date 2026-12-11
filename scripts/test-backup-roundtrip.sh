@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 
-sql() { docker compose exec -T postgres psql -U postgres -d taskhub -At -c "$1" | tr -d '\r'; }
+sql() { docker compose exec -T postgres psql -U postgres -d planwise -At -c "$1" | tr -d '\r'; }
 
 sql "DELETE FROM job_runs WHERE job = 'roundtrip-marker'" >/dev/null
 sql "INSERT INTO job_runs (job, period_key, status) VALUES ('roundtrip-marker', 'x', 'ok')" >/dev/null

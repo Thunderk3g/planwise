@@ -42,6 +42,9 @@ def describe(kind: str, payload: dict[str, Any]) -> str:
         return f"{actor} moved {key} to {payload.get('status', 'a new status')}: {title}"
     if kind == "due_soon":
         return f"{key} is due {payload.get('due_label', 'soon')}: {title}"
+    if kind == "calendar_reminder":
+        where = payload.get("project_name", "your project")
+        return f"Reminder: {payload.get('title', '')} ({payload.get('when', 'today')}) in {where}"
     if kind == "admin_alert":
         check = payload.get("title", "a check")
         return f"Status page: {check} needs attention. {payload.get('summary', '')}".strip()
@@ -71,6 +74,8 @@ def link_for(kind: str, payload: dict[str, Any], recipient_is_requester: bool = 
     /portal/t/{key}."""
     if kind == "admin_alert":
         return "/admin/status"
+    if kind == "calendar_reminder" and payload.get("project_key"):
+        return f"/p/{payload['project_key']}/calendar"
     key = payload.get("issue_key")
     if not key:
         return "/portal" if recipient_is_requester else "/"

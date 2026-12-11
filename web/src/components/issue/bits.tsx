@@ -1,20 +1,80 @@
 import Link from "next/link";
 
+import { colourFor } from "@/components/project/avatar";
 import { Badge } from "@/components/ui/badge";
 import { formatDueDate } from "@/lib/format";
 import { LABEL_COLORS, PRIORITIES, TYPES, isOverdue } from "@/lib/issues";
-import type { Assignee, Category, IssueType, Label, StatusRef } from "@/lib/types";
+import type { Assignee, Category, IssueType, Label, Recurrence, StatusRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export function StatusBadge({ status }: { status: Pick<StatusRef, "name" | "category"> }) {
   return <Badge tone={status.category}>{status.name}</Badge>;
 }
 
+const TYPE_ICON: Record<IssueType, { colour: string; mark: React.ReactNode }> = {
+  // Three lines, like a to-do list. A tick made open tasks look finished (O-01).
+  task: { colour: "#4c9aff", mark: <path d="M4.5 5h7M4.5 8h7M4.5 11h4.5" /> },
+  bug: { colour: "#e2483d", mark: <circle cx="8" cy="8" r="2.6" fill="#fff" stroke="none" /> },
+  story: { colour: "#4bae6c", mark: <path d="M5.5 4.2h5v7.6L8 9.6l-2.5 2.2z" fill="#fff" stroke="none" /> },
+  epic: { colour: "#8270db", mark: <path d="M8.8 3.5L5 8.6h2.6l-.4 3.9L11 7.4H8.4z" fill="#fff" stroke="none" /> },
+};
+
+const EVERY = { day: "daily", week: "weekly", month: "monthly" } as const;
+
+/** "Repeats daily", "Repeats every 2 weeks". */
+export function repeatShort(rule: Recurrence): string {
+  return rule.interval === 1 ? `Repeats ${EVERY[rule.unit]}` : `Repeats every ${rule.interval} ${rule.unit}s`;
+}
+
+/**
+ * The line a repeating card carries, so the next occurrence is not taken for the finished
+ * one (B-01): "Repeats daily · next occurrence of HRIS-19".
+ */
+export function RepeatLine({ recurrence, repeatOf }: { recurrence: Recurrence | null; repeatOf: string | null }) {
+  if (!recurrence && !repeatOf) return null;
+  return (
+    <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+      {recurrence ? <RepeatIcon recurrence={recurrence} /> : <span aria-hidden>↻</span>}
+      <span className="truncate" title={repeatOf ? `The next occurrence of ${repeatOf}, which is done` : undefined}>
+        {recurrence ? repeatShort(recurrence) : "Last of its repeats"}
+        {repeatOf ? " · next occurrence" : ""}
+      </span>
+    </span>
+  );
+}
+
+export function repeatText(rule: Recurrence): string {
+  const unit = rule.interval === 1 ? rule.unit : `${rule.interval} ${rule.unit}s`;
+  const left = rule.remaining === null ? "" : `, ${rule.remaining} more time${rule.remaining === 1 ? "" : "s"}`;
+  return `Repeats every ${unit}${left}. Finishing it creates the next copy.`;
+}
+
+/** Shown on repeating items, so a new copy appearing in To Do is not a surprise (B-01). */
+export function RepeatIcon({ recurrence, className }: { recurrence: Recurrence | null | undefined; className?: string }) {
+  if (!recurrence) return null;
+  const text = repeatText(recurrence);
+  return (
+    <span title={text} aria-label={text} role="img" className={cn("inline-flex shrink-0 text-muted-foreground", className)}>
+      <svg viewBox="0 0 16 16" className="size-3.5" aria-hidden fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M12.5 6.5A4.8 4.8 0 0 0 3.6 5.2M3.5 9.5a4.8 4.8 0 0 0 8.9 1.3" />
+        <path d="M3.4 2.6v2.8h2.8M12.6 13.4v-2.8H9.8" />
+      </svg>
+    </span>
+  );
+}
+
+/** A small coloured square per type: blue lines for a task, red dot for a bug, and so on. */
 export function TypeIcon({ type, className }: { type: IssueType; className?: string }) {
   const item = TYPES.find((t) => t.value === type) ?? TYPES[0];
+  const icon = TYPE_ICON[item.value] ?? TYPE_ICON.task;
   return (
-    <span title={item.label} aria-label={item.label} role="img" className={cn("inline-block w-5 text-center", className)}>
-      {item.symbol}
+    <span title={item.label} aria-label={item.label} role="img" className={cn("inline-flex w-5 shrink-0 justify-center align-middle", className)}>
+      <svg viewBox="0 0 16 16" className="size-4" aria-hidden>
+        <rect width="16" height="16" rx="3" fill={icon.colour} />
+        <g fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+          {icon.mark}
+        </g>
+      </svg>
     </span>
   );
 }
@@ -58,9 +118,10 @@ export function Avatar({ name, className }: { name: string; className?: string }
     <span
       aria-hidden
       className={cn(
-        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-[10px] font-semibold",
+        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white",
         className,
       )}
+      style={{ backgroundColor: colourFor(name) }}
     >
       {initials(name)}
     </span>

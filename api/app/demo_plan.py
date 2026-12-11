@@ -7,6 +7,8 @@ builder the template gallery uses, then moved forward in time: work that should 
 done, work under way is in progress and has time logged against it.
 """
 
+# ruff: noqa: E501 - demo sentences, some in Nepali, read better on one line
+
 from __future__ import annotations
 
 import hashlib
@@ -26,6 +28,8 @@ from app.models import (
     Issue,
     IssueFollower,
     Label,
+    Meeting,
+    MeetingProposal,
     Phase,
     Project,
     ProjectGroup,
@@ -565,6 +569,7 @@ def _flagship(
             },
         )
     _documents(session, settings, project, tasks)
+    _meeting(session, project, users, today)
     session.flush()
     return len(tasks) + 1
 
@@ -637,6 +642,142 @@ def _plan_existing(
             if issue.due_date:
                 issue.start_date = issue.due_date - timedelta(days=3)
                 issue.estimate_hours = Decimal(_pick(issue.title, (2, 4, 6, 8)))
+
+
+MEETING_MINUTES = """## Discussed
+
+- **Testing.** Five of the eight test users have finished. Two could not find where to pay a premium; the button sits below the fold on small phones.
+- **Payments.** The payment gateway's test account works. The live account needs a signed form from Finance.
+- **Launch date.** The store review takes up to a week, so the build has to be sent a week before the launch.
+
+## Agreed
+
+- The payment button moves to the top of the policy screen before more testing.
+- The launch stays on the planned date as long as the store build goes in on time.
+
+## Open questions
+
+- Who signs the payment gateway form if the Finance head is still away?
+"""
+
+MEETING_HEARD = (
+    "[00:00] नमस्ते सबैलाई, आज launch readiness review गरौं। सुरुमा testing को status।",
+    "[00:29] Testing मा आठ जना मध्ये पाँच जनाले सकिसके। दुई जनाले premium तिर्ने button भेट्टाएनन्।",
+    "[00:58] त्यो button सानो phone मा तल पर्छ। Policy screen को माथि सार्नुपर्छ, Deepa ले शुक्रबार सम्म गर्छिन्।",
+    "[01:27] Payment gateway को test account चल्यो। Live account को लागि Finance बाट form चाहिन्छ, Chandra ले follow up गर्ने।",
+    "[01:56] Store review एक हप्ता लाग्न सक्छ। त्यसैले build launch भन्दा एक हप्ता अगाडि पठाउनुपर्छ। Bikash ले release checklist बनाउने।",
+    "[02:25] Launch announcement को draft Asha ले अर्को बुधबार सम्म तयार गर्ने। अरू केही छ? छैन भने धन्यवाद।",
+)
+
+MEETING_TASKS = (
+    (
+        "Move the payment button to the top of the policy screen",
+        "Two of five test users could not find where to pay. On small phones the button is below the fold.",
+        "deepa@example.com", "Deepa", 3, "by Friday", "Mobile app", 2,
+        "[00:58] त्यो button सानो phone मा तल पर्छ। Policy screen को माथि सार्नुपर्छ, Deepa ले शुक्रबार सम्म गर्छिन्।",
+    ),
+    (
+        "Get the payment gateway form signed by Finance",
+        "The live payment account needs a signed form. Find out who signs if the Finance head is away.",
+        "chandra@example.com", "Chandra", None, "", "Backend", 2,
+        "[01:27] Live account को लागि Finance बाट form चाहिन्छ, Chandra ले follow up गर्ने।",
+    ),
+    (
+        "Write the release checklist for the store build",
+        "The store review can take a week, so the build goes in one week before the launch.",
+        "bikash@example.com", "Bikash", None, "", "Launch", 3,
+        "[01:56] Bikash ले release checklist बनाउने।",
+    ),
+    (
+        "Draft the launch announcement",
+        "",
+        "asha@example.com", "Asha", 8, "by next Wednesday", "Launch", 3,
+        "[02:25] Launch announcement को draft Asha ले अर्को बुधबार सम्म तयार गर्ने।",
+    ),
+    (
+        "Finish testing with the last three users",
+        "Three of the eight test users have not finished yet.",
+        None, "the testing team", None, "", "Testing", 3,
+        "[00:29] Testing मा आठ जना मध्ये पाँच जनाले सकिसके।",
+    ),
+)  # fmt: skip
+
+
+def _meeting(session: Session, project: Project, users: dict[str, User], today: date) -> None:
+    """A finished meeting, as the optional Meetings and AI feature leaves it: minutes, the
+    text of what was said, and proposed tasks waiting for a person. No recording is kept,
+    and nothing here was sent anywhere: it is demo data."""
+    asha = users["asha@example.com"]
+    asha.ai_access = True
+    now = utcnow()
+    meeting = Meeting(
+        project_id=project.id,
+        created_by=asha.id,
+        title="Launch readiness review",
+        held_on=today - timedelta(days=1),
+        language="ne-IN",
+        minutes_language="en",
+        source="recording",
+        status="ready",
+        stage="writing",
+        consent_at=now - timedelta(days=1),
+        duration_seconds=2340,
+        size_bytes=9_400_000,
+        pieces_total=81,
+        pieces_done=81,
+        summary=(
+            "Testing is going well but two users could not find the payment button. The launch "
+            "date stays, provided the store build goes in a week early."
+        ),
+        minutes_md=MEETING_MINUTES,
+        decisions=[
+            "Move the payment button to the top of the policy screen.",
+            "Keep the launch date; send the store build one week before it.",
+        ],
+        transcript="\n".join(MEETING_HEARD),
+        transcript_clean="\n".join(MEETING_HEARD),
+        audio_state="deleted",
+        usage={
+            "speech_calls": 81,
+            "speech_seconds": 2340,
+            "ai_calls": 6,
+            "ai_input_tokens": 21400,
+            "ai_output_tokens": 5200,
+        },
+        processed_at=now - timedelta(hours=20),
+    )
+    session.add(meeting)
+    session.flush()
+    lists = {
+        row.name: row.id
+        for row in session.scalars(select(TaskList).where(TaskList.project_id == project.id))
+    }
+    for position, (
+        title,
+        text,
+        owner,
+        spoken,
+        due_in,
+        due_spoken,
+        task_list,
+        priority,
+        quote,
+    ) in enumerate(MEETING_TASKS):
+        session.add(
+            MeetingProposal(
+                meeting_id=meeting.id,
+                position=position,
+                title=title,
+                description=text,
+                assignee_id=users[owner].id if owner else None,
+                assignee_spoken=spoken,
+                due_date=today + timedelta(days=due_in) if due_in is not None else None,
+                due_spoken=due_spoken,
+                task_list_id=lists.get(task_list),
+                priority=priority,
+                quote=quote,
+            )
+        )
 
 
 def seed_plan(session: Session, settings: Settings, users: dict[str, User], today: date) -> int:

@@ -5,6 +5,10 @@
 *.agekey
 backups/
 
+# Certificate authorities added on one server (deploy/ca/README.md)
+deploy/ca/*
+!deploy/ca/README.md
+
 # Python
 __pycache__/
 *.pyc
@@ -40,3 +44,6 @@ demo-video/raw/
 
 # Local agent worktrees
 .claude/worktrees/
+demo-video/tts/
+demo-video/*.srt
+demo-video/*.marks.json

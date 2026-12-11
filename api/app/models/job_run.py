@@ -1,6 +1,6 @@
 """job_runs: one row per periodic job per period, so each job runs once per period (M9, D2).
 
-The backup container writes here too (as taskhub_backup).
+The backup container writes here too (as planwise_backup).
 """
 
 from __future__ import annotations

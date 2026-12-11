@@ -4,20 +4,25 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, tzinfo
 from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.errors import AppError
-from app.models import AuditEvent, User
+from app.models import AuditEvent, TimeLog, User
 
 EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 
 
 def utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def local_today(tz: tzinfo) -> date:
+    """Today's date in the Planwise time zone (settings.tz), not the container's."""
+    return utcnow().astimezone(tz).date()
 
 
 def field_error(field: str, problem: str) -> AppError:
@@ -72,3 +77,9 @@ def audit(
             details=details or {},
         )
     )
+
+
+def counted_time() -> Any:
+    """Time that counts as logged: everything except entries an admin rejected (B-02).
+    Rejected entries stay listed, greyed out, as a record."""
+    return TimeLog.approval != "rejected"

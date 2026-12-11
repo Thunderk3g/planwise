@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Check that this machine can run TaskHub (architecture.md 9.3, M26).
+# Check that this machine can run Planwise (architecture.md 9.3, M26).
 # Usage: scripts/preflight.sh [--upgrade]
-#   --upgrade  also require the TaskHub stack to be running with a backup under 26 hours old
+#   --upgrade  also require the Planwise stack to be running with a backup under 26 hours old
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Git Bash on Windows would otherwise rewrite container paths such as /backups/... .
@@ -15,7 +15,7 @@ warn() { printf '  WARN  %s\n' "$*"; warnings=$((warnings + 1)); }
 bad()  { printf '  FAIL  %s\n' "$*"; problems=$((problems + 1)); }
 version_at_least() { [[ "$(printf '%s\n%s\n' "$2" "$1" | sort -V | head -1)" == "$2" ]]; }
 
-echo "TaskHub preflight"
+echo "Planwise preflight"
 
 docker_version="$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"
 if [[ -z "$docker_version" ]]; then bad "Docker is not running or not installed"
@@ -30,7 +30,7 @@ else bad "Docker Compose $compose_version is too old (need 2.7.0 or newer)"; fi
 arch="$(docker info --format '{{.Architecture}}' 2>/dev/null || uname -m)"
 case "$arch" in
   x86_64|amd64) ok "CPU architecture $arch" ;;
-  *) bad "CPU architecture $arch: TaskHub images are built for amd64 only" ;;
+  *) bad "CPU architecture $arch: Planwise images are built for amd64 only" ;;
 esac
 
 mem_bytes="$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)"
@@ -57,7 +57,7 @@ else
 fi
 
 if [[ "${1:-}" == "--upgrade" ]]; then
-  if docker compose exec -T backup taskhub-backup healthcheck >/dev/null 2>&1; then
+  if docker compose exec -T backup planwise-backup healthcheck >/dev/null 2>&1; then
     ok "Last backup is under 26 hours old"
   else
     bad "No successful backup in the last 26 hours (or the stack is not running): fix backups before upgrading"

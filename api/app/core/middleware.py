@@ -15,7 +15,7 @@ from typing import Any
 from app.core.errors import CATALOGUE, AppError, error_body
 from app.logging import request_id_var
 
-logger = logging.getLogger("taskhub.errors")
+logger = logging.getLogger("planwise.errors")
 
 Scope = MutableMapping[str, Any]
 Message = MutableMapping[str, Any]
@@ -30,6 +30,7 @@ API_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"),
     (b"cache-control", b"no-store"),
     (b"x-content-type-options", b"nosniff"),
+    (b"x-built-by", b"Wisp-tech"),  # the builder's credit; see NOTICE
 )
 
 

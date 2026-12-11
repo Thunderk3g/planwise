@@ -42,7 +42,7 @@ from app.services.common import utcnow
 from app.services.notifications import describe, link_for
 from app.services.notify import notify
 
-logger = logging.getLogger("taskhub.email")
+logger = logging.getLogger("planwise.email")
 
 RETRY_DELAYS = (60, 300, 1800, 7200, 43200)
 BATCH = 50
@@ -97,9 +97,9 @@ def _email_for(
     title = item.payload.get("issue_title")
     if title is None:
         title = item.payload.get("title", "")
-    subject = f"[TaskHub] {sentence}" if not key else f"[TaskHub] {key}: {title}"
+    subject = f"[Planwise] {sentence}" if not key else f"[Planwise] {key}: {title}"
     url = f"{settings.public_url}{link_for(item.kind, item.payload, recipient_is_requester)}"
-    body = f"{sentence}\n\nOpen it in TaskHub:\n{url}"
+    body = f"{sentence}\n\nOpen it in Planwise:\n{url}"
     return subject[:200], body
 
 
@@ -212,14 +212,14 @@ def send_digests(session: Session, settings: Settings) -> dict[str, Any]:
                     for i in visible
                 ]
                 body = (
-                    f"Hello {user.display_name},\n\nHere is what happened in TaskHub:\n\n"
+                    f"Hello {user.display_name},\n\nHere is what happened in Planwise:\n\n"
                     + "\n".join(lines)
                 )
                 mailer.send(
                     build_message(
                         settings,
                         user.email,
-                        f"[TaskHub] Your daily summary ({len(visible)})",
+                        f"[Planwise] Your daily summary ({len(visible)})",
                         body,
                         message_id=f"digest-{user_id}-{now:%Y%m%d}",
                     )

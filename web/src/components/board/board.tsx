@@ -2,7 +2,8 @@
 
 /**
  * Kanban board (architecture.md 8, M16, M22).
- * - Drag cards within and between columns (mouse, touch after a short press, or keyboard).
+ * - Drag cards within and between columns from anywhere on the card (mouse, touch after a
+ *   short press, or keyboard). A plain click or tap opens the card.
  * - Every card also has a "Move to…" menu.
  * - Phones show one column at a time with a status switcher.
  * - Polls every 20 seconds while visible; an unchanged board costs a 304.
@@ -24,10 +25,13 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { refreshProgress } from "@/lib/progress";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { Avatar, DueDate, LabelChip, PriorityIcon, TypeIcon } from "@/components/issue/bits";
+import { Avatar, DueDate, LabelChip, PriorityIcon, RepeatLine, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { Alert } from "@/components/ui/alert";
@@ -92,6 +96,10 @@ export function Board() {
       etag.current = response.headers.get("etag");
       return (await response.json()) as BoardData;
     },
+    // Always ask the server when the board opens (an unchanged board costs a 304), so a
+    // status changed on an item's page shows at once instead of after the next poll.
+    staleTime: 0,
+    refetchOnMount: "always",
     refetchInterval: (query) => (query.state.error ? false : POLL_MS),
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
@@ -100,7 +108,11 @@ export function Board() {
   const [items, setItems] = useState<Items>({});
   const [activeId, setActiveId] = useState<string | null>(null);
   const dragStart = useRef<{ container: string; index: number } | null>(null);
+  // The click that ends a drag must not open the card.
+  const lastDragEnd = useRef(0);
+  const justDragged = () => Date.now() - lastDragEnd.current < 300;
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [selectedColumn, setSelectedColumn] = useState<string | null>(null);
 
   // Take the server's order whenever it changes, except in the middle of a drag.
@@ -120,7 +132,17 @@ export function Board() {
         after_id: args.afterId,
         before_id: args.beforeId,
       }),
-    onMutate: () => setError(null),
+    onMutate: () => {
+      setError(null);
+      setNotice(null);
+    },
+    onSuccess: (data) => {
+      const next = data.next_occurrence;
+      if (next) {
+        const due = next.due_date ? `, due ${formatDueDate(next.due_date)}` : "";
+        setNotice(`${data.key} is done. It repeats, so its next copy ${next.key} was added to ${next.status}${due}.`);
+      }
+    },
     onError: (err) => {
       setError(errorText(err));
       if (board.data) setItems(itemsOf(board.data));
@@ -129,6 +151,7 @@ export function Board() {
       etag.current = null;
       void queryClient.invalidateQueries({ queryKey: ["board", project.key] });
       void queryClient.invalidateQueries({ queryKey: ["issues"] });
+      refreshProgress(queryClient, project.key);
     },
   });
 
@@ -184,6 +207,7 @@ export function Board() {
   function finish(id: string, to: string, list: string[]) {
     const start = dragStart.current;
     dragStart.current = null;
+    lastDragEnd.current = Date.now();
     setActiveId(null);
     const index = list.indexOf(id);
     if (start && start.container === to && start.index === index) return;
@@ -197,6 +221,7 @@ export function Board() {
     const id = String(active.id);
     const to = over ? container(String(over.id)) : undefined;
     if (!to) {
+      lastDragEnd.current = Date.now();
       setActiveId(null);
       setItems(itemsOf(data));
       return;
@@ -245,6 +270,14 @@ export function Board() {
         {move.isPending ? <span role="status">Saving…</span> : null}
       </div>
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {notice ? (
+        <Alert tone="info" className="flex items-start justify-between gap-3">
+          <span>{notice}</span>
+          <button type="button" className="text-muted-foreground hover:text-foreground" aria-label="Dismiss" onClick={() => setNotice(null)}>
+            ×
+          </button>
+        </Alert>
+      ) : null}
       {!wide ? (
         <label className="flex flex-col gap-1 text-sm font-medium">
           Column
@@ -269,6 +302,7 @@ export function Board() {
         onDragOver={onDragOver}
         onDragEnd={onDragEnd}
         onDragCancel={() => {
+          lastDragEnd.current = Date.now();
           setActiveId(null);
           setItems(itemsOf(data));
         }}
@@ -288,6 +322,7 @@ export function Board() {
               columns={columns}
               canWrite={canWrite}
               onMoveTo={moveTo}
+              justDragged={justDragged}
               onLoadMore={column.total > column.issue_ids.length ? () => setLimit((l) => l + PAGE) : undefined}
               wide={wide}
             />
@@ -306,6 +341,7 @@ function BoardColumn({
   columns,
   canWrite,
   onMoveTo,
+  justDragged,
   onLoadMore,
   wide,
 }: {
@@ -315,6 +351,7 @@ function BoardColumn({
   columns: Column[];
   canWrite: boolean;
   onMoveTo: (issue: Issue, statusId: string) => void;
+  justDragged: () => boolean;
   onLoadMore?: () => void;
   wide: boolean;
 }) {
@@ -322,18 +359,18 @@ function BoardColumn({
   return (
     <section
       aria-label={`${column.name} column`}
-      className={cn("flex shrink-0 flex-col gap-2 rounded-lg bg-muted/60 p-2", wide ? "w-72" : "w-full", isOver && "ring-2 ring-ring")}
+      className={cn("flex shrink-0 flex-col gap-2 rounded-md bg-muted p-2", wide ? "max-w-[32rem] min-w-64 flex-1 basis-72" : "w-full", isOver && "ring-2 ring-ring")}
     >
-      <h2 className="flex items-center justify-between px-1 text-sm font-semibold">
+      <h2 className="flex items-center justify-between px-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         <span>{column.name}</span>
-        <span className="text-muted-foreground">{column.total}</span>
+        <span>{column.total}</span>
       </h2>
       <SortableContext id={column.id} items={ids} strategy={verticalListSortingStrategy}>
         <ul ref={setNodeRef} className="flex min-h-16 flex-col gap-2" data-testid={`column-${column.name}`}>
           {ids.map((id) => {
             const issue = issues.get(id);
             return issue ? (
-              <SortableCard key={id} issue={issue} columns={columns} canWrite={canWrite} onMoveTo={onMoveTo} />
+              <SortableCard key={id} issue={issue} columns={columns} canWrite={canWrite} onMoveTo={onMoveTo} justDragged={justDragged} />
             ) : null;
           })}
         </ul>
@@ -352,18 +389,26 @@ function SortableCard({
   columns,
   canWrite,
   onMoveTo,
+  justDragged,
 }: {
   issue: Issue;
   columns: Column[];
   canWrite: boolean;
   onMoveTo: (issue: Issue, statusId: string) => void;
+  justDragged: () => boolean;
 }) {
+  const router = useRouter();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: issue.id, disabled: !canWrite });
   return (
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn(isDragging && "opacity-40")}
+      className={cn(canWrite ? "cursor-grab active:cursor-grabbing" : "cursor-pointer", isDragging && "opacity-40")}
+      onClick={(e) => {
+        // The title link and the "Move to…" menu handle their own clicks.
+        if ((e.target as HTMLElement).closest("a, select, button")) return;
+        if (!justDragged()) router.push(`/i/${issue.key}`);
+      }}
       data-testid={`card-${issue.key}`}
       {...attributes}
       {...listeners}
@@ -372,6 +417,9 @@ function SortableCard({
     >
       <CardBody
         issue={issue}
+        onTitleClick={(e) => {
+          if (justDragged()) e.preventDefault();
+        }}
         moveMenu={
           canWrite ? (
             <Select
@@ -398,17 +446,28 @@ function SortableCard({
   );
 }
 
-function CardBody({ issue, moveMenu, dragging }: { issue: Issue; moveMenu?: React.ReactNode; dragging?: boolean }) {
+function CardBody({
+  issue,
+  moveMenu,
+  dragging,
+  onTitleClick,
+}: {
+  issue: Issue;
+  moveMenu?: React.ReactNode;
+  dragging?: boolean;
+  onTitleClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
+}) {
   return (
-    <div className={cn("flex flex-col gap-2 rounded-md border bg-card p-3 text-sm shadow-sm", dragging && "rotate-1 shadow-lg")}>
+    <div className={cn("flex flex-col gap-1.5 rounded-[3px] bg-card px-3 py-2.5 text-sm shadow-[0_1px_1px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)] hover:bg-muted/60 dark:border", dragging && "rotate-1 shadow-lg")}>
       <Link
         href={`/i/${issue.key}`}
         className="font-medium leading-snug hover:underline"
-        onPointerDown={(e) => e.stopPropagation()}
+        onClick={onTitleClick}
         draggable={false}
       >
         {issue.title}
       </Link>
+      <RepeatLine recurrence={issue.recurrence} repeatOf={issue.repeat_of} />
       {issue.labels.length ? (
         <div className="flex flex-wrap gap-1">
           {issue.labels.map((label) => (
@@ -416,12 +475,12 @@ function CardBody({ issue, moveMenu, dragging }: { issue: Issue; moveMenu?: Reac
           ))}
         </div>
       ) : null}
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <TypeIcon type={issue.type} />
-        <span className="font-mono">{issue.key}</span>
+        <span className="whitespace-nowrap font-mono">{issue.key}</span>
         <PriorityIcon priority={issue.priority} />
         <DueDate due={issue.due_date} category={issue.status.category} />
-        <span className="ml-auto flex items-center gap-1">
+        <span className="ml-auto flex min-w-0 items-center gap-1">
           {moveMenu}
           {issue.assignee ? (
             <span title={issue.assignee.display_name}>
