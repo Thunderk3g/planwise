@@ -10,6 +10,30 @@ namespace Planwise.Tests;
 public class TimelogsTests(TestEnv env) : PlanningTestBase(env)
 {
     [Fact]
+    public async Task HoursByPersonAreSummedPerPerson()
+    {
+        var lead = await As(Lead);
+        var member = await As(Member);
+        var item = await Task(lead, new { title = "Shared work" });
+        var url = $"/issues/{item["key"]}/time-logs";
+        await member.Post(url, new { hours = 2, log_date = Iso(Today), is_billable = false }).Expect(HttpStatusCode.Created);
+        await member.Post(url, new { hours = 1.5, log_date = Iso(Today.AddDays(-1)) }).Expect(HttpStatusCode.Created);
+        var refused = await member.Post(url, new { hours = 8, log_date = Iso(Today.AddDays(-2)) }).Ok(HttpStatusCode.Created);
+        await lead.Post($"/projects/MKT/time-logs/{refused["id"]}/reject").Expect(HttpStatusCode.OK);
+        await lead.Post(url, new { hours = 1.25, log_date = Iso(Today) }).Expect(HttpStatusCode.Created);
+
+        var rows = (await lead.Get("/projects/MKT/stats").Ok())["hours_by_person"]!.AsArray();
+        Assert.Equal(
+            [("Bikash Member", 3.5, 1.5), ("Asha Lead", 1.25, 1.25)],
+            rows.Select(r => ((string)r!["user"]!["display_name"]!, (double)r["hours"]!, (double)r["billable_hours"]!)));
+        // Written as before: a number with a fraction part, as the Python release wrote it.
+        await member.Post(url, new { hours = 0.5, log_date = Iso(Today), is_billable = false }).Expect(HttpStatusCode.Created);
+        var again = (await lead.Get("/projects/MKT/stats").Ok())["hours_by_person"]!.AsArray();
+        Assert.Equal("""{"hours":4.0,"billable_hours":1.5}""",
+            new JsonObject { ["hours"] = again[0]!["hours"]!.DeepClone(), ["billable_hours"] = again[0]!["billable_hours"]!.DeepClone() }.ToJsonString());
+    }
+
+    [Fact]
     public async Task TimeLogsTimesheetAndApproval()
     {
         var lead = await As(Lead);

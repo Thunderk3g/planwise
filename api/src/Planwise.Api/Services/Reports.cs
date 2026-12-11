@@ -234,38 +234,61 @@ public static class Reports
     {
         var now = DateTime.UtcNow;
         var weekAgoDay = DateOnly.FromDateTime(now.AddDays(-7));
-        var rows = new List<Dictionary<string, object?>>();
+        // A fixed handful of questions for all teams together; asked team by team this was ten
+        // round trips for each project.
         var projects = await db.Projects.Where(p => !p.IsArchived).OrderBy(p => p.Name).ToListAsync();
+        var members = projects.ToDictionary(p => p.Id, _ => new HashSet<Guid>());
+        var memberships = await (
+            from m in db.ProjectMembers
+            join u in db.Users on m.UserId equals u.Id
+            where u.IsActive
+            select new { m.ProjectId, m.UserId }).ToListAsync();
+        foreach (var membership in memberships)
+            if (members.TryGetValue(membership.ProjectId, out var people)) people.Add(membership.UserId);
+        var seen = (await db.UserActivityDays.Where(a => a.Day >= weekAgoDay).Select(a => a.UserId).Distinct().ToListAsync()).ToHashSet();
+        var spans = Enumerable.Range(0, 4).Select(back => (Start: now.AddDays(-7 * (back + 1)), End: now.AddDays(-7 * back))).ToList();
+        DateTime s0 = spans[0].Start, e0 = spans[0].End, s1 = spans[1].Start, e1 = spans[1].End,
+            s2 = spans[2].Start, e2 = spans[2].End, s3 = spans[3].Start, e3 = spans[3].End;
+        var created = (await db.Issues.Where(i => i.DeletedAt == null && i.CreatedAt >= s3 && i.CreatedAt < now)
+                .GroupBy(i => i.ProjectId)
+                .Select(g => new
+                {
+                    g.Key,
+                    W0 = g.Count(i => i.CreatedAt >= s0 && i.CreatedAt < e0),
+                    W1 = g.Count(i => i.CreatedAt >= s1 && i.CreatedAt < e1),
+                    W2 = g.Count(i => i.CreatedAt >= s2 && i.CreatedAt < e2),
+                    W3 = g.Count(i => i.CreatedAt >= s3 && i.CreatedAt < e3),
+                }).ToListAsync())
+            .ToDictionary(r => r.Key, r => new[] { r.W0, r.W1, r.W2, r.W3 });
+        var closed = (await db.Issues.Where(i => i.DeletedAt == null && i.ResolvedAt >= s3 && i.ResolvedAt < now)
+                .GroupBy(i => i.ProjectId)
+                .Select(g => new
+                {
+                    g.Key,
+                    W0 = g.Count(i => i.ResolvedAt >= s0 && i.ResolvedAt < e0),
+                    W1 = g.Count(i => i.ResolvedAt >= s1 && i.ResolvedAt < e1),
+                    W2 = g.Count(i => i.ResolvedAt >= s2 && i.ResolvedAt < e2),
+                    W3 = g.Count(i => i.ResolvedAt >= s3 && i.ResolvedAt < e3),
+                }).ToListAsync())
+            .ToDictionary(r => r.Key, r => new[] { r.W0, r.W1, r.W2, r.W3 });
+        int[] nothing = [0, 0, 0, 0];
+        var rows = new List<Dictionary<string, object?>>();
         foreach (var project in projects)
         {
-            var members = await (
-                from m in db.ProjectMembers
-                join u in db.Users on m.UserId equals u.Id
-                where m.ProjectId == project.Id && u.IsActive
-                select m.UserId).Distinct().ToListAsync();
-            var active = members.Count == 0 ? 0 : await db.UserActivityDays
-                .Where(a => members.Contains(a.UserId) && a.Day >= weekAgoDay)
-                .Select(a => a.UserId).Distinct().CountAsync();
-            var weeks = new List<Dictionary<string, object?>>();
-            for (var back = 0; back < 4; back++)
-            {
-                var start = now.AddDays(-7 * (back + 1));
-                var end = now.AddDays(-7 * back);
-                var pid = project.Id;
-                weeks.Add(new Dictionary<string, object?>
-                {
-                    ["week_ending"] = DateOnly.FromDateTime(end),
-                    ["created"] = await db.Issues.CountAsync(i => i.ProjectId == pid && i.DeletedAt == null && i.CreatedAt >= start && i.CreatedAt < end),
-                    ["closed"] = await db.Issues.CountAsync(i => i.ProjectId == pid && i.DeletedAt == null && i.ResolvedAt >= start && i.ResolvedAt < end),
-                });
-            }
+            var people = members[project.Id];
+            var active = people.Count(seen.Contains);
             rows.Add(new Dictionary<string, object?>
             {
                 ["project"] = new { key = project.Key, name = project.Name },
-                ["members"] = members.Count,
+                ["members"] = people.Count,
                 ["active_last_7_days"] = active,
-                ["active_share"] = members.Count > 0 ? Math.Round((double)active / members.Count, 2) : 0.0,
-                ["weeks"] = weeks,
+                ["active_share"] = people.Count > 0 ? Math.Round((double)active / people.Count, 2) : 0.0,
+                ["weeks"] = spans.Select((span, back) => new Dictionary<string, object?>
+                {
+                    ["week_ending"] = DateOnly.FromDateTime(span.End),
+                    ["created"] = created.GetValueOrDefault(project.Id, nothing)[back],
+                    ["closed"] = closed.GetValueOrDefault(project.Id, nothing)[back],
+                }).ToList(),
             });
         }
 

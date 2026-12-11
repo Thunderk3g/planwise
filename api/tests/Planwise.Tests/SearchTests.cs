@@ -2,6 +2,7 @@
 #pragma warning disable xUnit1051
 using System.Net;
 using System.Text.Json.Nodes;
+using Microsoft.EntityFrameworkCore;
 using Planwise.Data;
 using Planwise.Tests.Support;
 
@@ -39,6 +40,98 @@ public class SearchTests(TestEnv env) : ApiTest(env)
     {
         var body = await _api.Get("/search" + Qs([("q", q), .. parameters])).Ok();
         return body["items"]!.AsArray().Select(i => (string)i!["title"]!).ToList();
+    }
+
+    [Fact]
+    public async Task SearchAnswersTheSameForFewAndForManyMatches()
+    {
+        // Few text matches are looked up by id, many by one statement over what the person may
+        // see. Both give the same items in the same order, and neither shows a hidden project.
+        await using var db = Env.Db();
+        var other = await As(db.Users.Single(u => u.Email == "other@example.com"));
+        await other.Post("/projects/OPS/issues", new { title = "Budget for the server room" }).Expect(HttpStatusCode.Created);
+        await New("Budget review", new { priority = 1 });
+        await New("Plan the budget", new { description_md = "Budget, budget and more budget" });
+        await New("Team lunch", new { description_md = "Nothing about money" });
+        await New("Yearly budgets");
+        await New("Old budget"); // deleted: in neither answer
+        var now = DateTime.UtcNow;
+        await db.Issues.Where(i => i.Title == "Old budget").ExecuteUpdateAsync(i => i.SetProperty(x => x.DeletedAt, now));
+
+        async Task<List<string>> TitlesFor(Api api, string q, params (string Key, object Value)[] parameters)
+        {
+            var body = await api.Get("/search" + Qs([("q", q), .. parameters])).Ok();
+            Assert.Null(body["next_cursor"]);
+            return body["items"]!.AsArray().Select(i => (string)i!["title"]!).ToList();
+        }
+
+        async Task<List<(List<string> Mine, List<string> Theirs)>> Answers()
+        {
+            var answers = new List<(List<string>, List<string>)>();
+            foreach (var (q, parameters) in new (string, (string, object)[])[]
+                     {
+                         ("budget", []), ("budget", [("priority", 1)]), ("bud", []), ("lunch", []), ("no such thing", []),
+                     })
+                answers.Add((await TitlesFor(_api, q, parameters), await TitlesFor(other, q)));
+            return answers;
+        }
+
+        var byId = await Answers();
+        Assert.Equal(["Budget review", "Plan the budget", "Yearly budgets"], byId[0].Mine.Order());
+        Assert.Equal(["Budget for the server room"], byId[0].Theirs);
+        Assert.Equal(["Budget review"], byId[1].Mine);
+        Assert.Equal(["Team lunch"], byId[3].Mine);
+        Assert.Empty(byId[4].Mine);
+        Assert.Empty(byId[4].Theirs);
+        Assert.Equal(300, Services.Search.FewMatches);
+        Services.Search.FewMatches = 1; // four items match "budget": the other way
+        try
+        {
+            var inOne = await Answers();
+            Assert.Equal(byId.Count, inOne.Count);
+            for (var i = 0; i < byId.Count; i++)
+            {
+                Assert.Equal(byId[i].Mine, inOne[i].Mine);
+                Assert.Equal(byId[i].Theirs, inOne[i].Theirs);
+            }
+        }
+        finally
+        {
+            Services.Search.FewMatches = 300;
+        }
+    }
+
+    [Fact]
+    public async Task MyWorkUsesTheLocalDay()
+    {
+        // At 01:45 in Kathmandu the date in UTC is still yesterday; work due yesterday is late.
+        var today = Env.Settings.Today(new DateTime(2026, 12, 11, 20, 0, 0, DateTimeKind.Utc));
+        Assert.Equal(new DateOnly(2026, 12, 12), today);
+        await New("Due on the 11th", new { assignee_id = _member.Id, due_date = "2026-12-11" });
+        await New("Due on the 12th", new { assignee_id = _member.Id, due_date = "2026-12-12" });
+        await New("Due on the 19th", new { assignee_id = _member.Id, due_date = "2026-12-19" });
+        await New("Due on the 20th", new { assignee_id = _member.Id, due_date = "2026-12-20" });
+        var actor = new Authz.Actor(_member.Id, Guid.NewGuid(), _member.Email, _member.DisplayName, false, "staff", DateTime.UtcNow, DateTime.UtcNow);
+        await using var db = Env.Db();
+        var work = await Services.Search.MyWorkAsync(db, actor, today);
+        static List<string> TitlesIn(object? items) =>
+            ((IEnumerable<Dictionary<string, object?>>)items!).Select(i => (string)i["title"]!).ToList();
+        Assert.Equal(["Due on the 11th"], TitlesIn(work["overdue"]));
+        Assert.Equal(["Due on the 12th", "Due on the 19th"], TitlesIn(work["due_soon"]));
+        Assert.Equal(["Due on the 20th"], TitlesIn(work["assigned"]));
+
+        // The page itself, at whatever time the test runs: yesterday here is late, today is not.
+        var here = Env.Settings.Today();
+        await New("Due yesterday here", new { assignee_id = _member.Id, due_date = here.AddDays(-1).ToString("yyyy-MM-dd") });
+        await New("Due today here", new { assignee_id = _member.Id, due_date = here.ToString("yyyy-MM-dd") });
+        await New("Due in a week here", new { assignee_id = _member.Id, due_date = here.AddDays(7).ToString("yyyy-MM-dd") });
+        await New("Due in eight days here", new { assignee_id = _member.Id, due_date = here.AddDays(8).ToString("yyyy-MM-dd") });
+        var page = await _api.Get("/my-work").Ok();
+        List<string> Named(string group) =>
+            page[group]!.AsArray().Select(i => (string)i!["title"]!).Where(t => t.EndsWith(" here", StringComparison.Ordinal)).ToList();
+        Assert.Equal(["Due yesterday here"], Named("overdue"));
+        Assert.Equal(["Due today here", "Due in a week here"], Named("due_soon"));
+        Assert.Equal(["Due in eight days here"], Named("assigned"));
     }
 
     [Fact]

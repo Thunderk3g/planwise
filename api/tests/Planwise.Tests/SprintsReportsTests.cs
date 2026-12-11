@@ -154,6 +154,54 @@ public class SprintsReportsTests(TestEnv env) : ApiTest(env)
         Assert.Equal(1, (int)mkt["weeks"]![0]!["created"]!);
     }
 
+    [Fact]
+    public async Task AdoptionCountsEachTeamAndWeekWithAFixedNumberOfQuestions()
+    {
+        var statements = new StatementLog();
+        var admin = await Env.SignInDirect(Client(AppWith(services: statements.Install)), await MakeUser("admin@example.com", isAdmin: true));
+        var quiet = await MakeUser("quiet@example.com", "Quiet"); // never signed in
+        var left = await MakeUser("left@example.com", "Left");
+        await MakeProject("OPS", new Dictionary<User, string> { [quiet] = "member", [left] = "member" });
+        await MakeProject("OLD", new Dictionary<User, string> { [quiet] = "member" });
+        var recent = await NewIssue("a");
+        var older = Guid.Parse((string)(await NewIssue("b"))["id"]!);
+        var closed = Guid.Parse((string)(await NewIssue("c"))["id"]!);
+        var deleted = Guid.Parse((string)(await NewIssue("d"))["id"]!);
+        await using (var db = Env.Db())
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE users SET is_active = false WHERE email = 'left@example.com'");
+            await db.Database.ExecuteSqlAsync($"UPDATE projects SET is_archived = true WHERE key = 'OLD'");
+            await db.Database.ExecuteSqlAsync($"UPDATE issues SET created_at = now() - interval '10 days' WHERE id = {older}");
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE issues SET created_at = now() - interval '24 days', resolved_at = now() - interval '15 days' WHERE id = {closed}");
+            await db.Database.ExecuteSqlAsync($"UPDATE issues SET deleted_at = now() WHERE id = {deleted}");
+        }
+
+        statements.Clear();
+        var report = await admin.Get("/admin/adoption").Ok();
+        var asked = statements.Statements.Count;
+        var teams = report["projects"]!.AsArray().ToDictionary(p => (string)p!["project"]!["key"]!, p => p!);
+        Assert.Equal(["MKT", "OPS"], teams.Keys.Order());
+        var (mkt, ops) = (teams["MKT"], teams["OPS"]);
+        Assert.Equal((1, 1, 1.0), ((int)mkt["members"]!, (int)mkt["active_last_7_days"]!, (double)mkt["active_share"]!));
+        Assert.Equal([(1, 0), (1, 0), (0, 1), (1, 0)], mkt["weeks"]!.AsArray().Select(w => ((int)w!["created"]!, (int)w["closed"]!)));
+        Assert.Equal((1, 0, 0.0), ((int)ops["members"]!, (int)ops["active_last_7_days"]!, (double)ops["active_share"]!));
+        Assert.Equal(Enumerable.Repeat((0, 0), 4), ops["weeks"]!.AsArray().Select(w => ((int)w!["created"]!, (int)w["closed"]!)));
+        // Each week ends seven days before the one listed before it, the first one today.
+        var endings = mkt["weeks"]!.AsArray().Select(w => DateOnly.Parse((string)w!["week_ending"]!)).ToList();
+        Assert.Equal(DateOnly.FromDateTime(DateTime.UtcNow), endings[0]);
+        Assert.Equal(Enumerable.Range(0, 4).Select(back => endings[0].AddDays(-7 * back)), endings);
+        // The same few questions however many teams there are (it was ten for each team).
+        Assert.InRange(asked, 5, 12);
+        Assert.StartsWith("MKT-", (string)recent["key"]!);
+
+        // Ten more teams: not one more question.
+        for (var n = 0; n < 10; n++) await MakeProject($"T{n}", new Dictionary<User, string> { [quiet] = "member" });
+        statements.Clear();
+        Assert.Equal(12, (await admin.Get("/admin/adoption").Ok())["projects"]!.AsArray().Count);
+        Assert.Equal(asked, statements.Statements.Count);
+    }
+
     /// <summary>A small RFC 4180 reader (Python's csv.reader for the test).</summary>
     private static List<List<string>> ParseCsv(string text)
     {

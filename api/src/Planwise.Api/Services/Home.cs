@@ -9,6 +9,9 @@ namespace Planwise.Services;
 /// <summary>The home dashboard: one person's view across every project they can see (port of app/services/home.py).</summary>
 public static class Home
 {
+    /// <summary>History entries shown on the home page.</summary>
+    public const int Recent = 12;
+
     public static async Task<Dictionary<string, object?>> HomeAsync(PlanwiseDb db, Actor actor, Settings settings)
     {
         var today = settings.Today();
@@ -43,16 +46,27 @@ public static class Home
             orderby ph.EndDate
             select new { Phase = ph, p.Key, p.Name }).Take(6).ToListAsync();
 
+        // The newest history entries: the newest few of each project, then the newest of those.
+        // Sorting every entry of every visible project took most of this page's time, and the
+        // history only grows.
+        var recentIds = await db.Projects.Where(p => visible.Contains(p.Id))
+            .SelectMany(p => (
+                from e in db.IssueEvents
+                join i in db.Issues on e.IssueId equals i.Id
+                where e.ProjectId == p.Id && i.DeletedAt == null
+                orderby e.CreatedAt descending
+                select new { e.Id, e.CreatedAt }).Take(Recent))
+            .OrderByDescending(e => e.CreatedAt).Take(Recent).Select(e => e.Id).ToListAsync();
         var events = await (
             from e in db.IssueEvents
             join i in db.Issues on e.IssueId equals i.Id
             join p in db.Projects on i.ProjectId equals p.Id
             join u in db.Users on e.ActorId equals u.Id into us
             from u in us.DefaultIfEmpty()
-            where visible.Contains(e.ProjectId) && i.DeletedAt == null
+            where recentIds.Contains(e.Id)
             orderby e.CreatedAt descending
-            select new { Event = e, i.Number, i.Title, p.Key, ActorName = u == null ? null : u.DisplayName })
-            .Take(12).ToListAsync();
+            select new { e.Id, e.Kind, e.Field, e.CreatedAt, i.Number, i.Title, p.Key, ActorName = u == null ? null : u.DisplayName })
+            .ToListAsync();
 
         var projects = (await Projects.ListProjectsAsync(db, actor, false))
             .OrderBy(p => -Convert.ToInt64(p["open_issues"] ?? 0))
@@ -93,10 +107,10 @@ public static class Home
             }).ToList(),
             ["recent"] = events.Select(r => new
             {
-                id = r.Event.Id,
-                kind = r.Event.Kind,
-                field = r.Event.Field,
-                created_at = r.Event.CreatedAt,
+                id = r.Id,
+                kind = r.Kind,
+                field = r.Field,
+                created_at = r.CreatedAt,
                 actor = r.ActorName,
                 issue = new { key = $"{r.Key}-{r.Number}", title = r.Title },
             }).ToList(),

@@ -22,6 +22,9 @@ namespace Planwise.Services;
 public static partial class Search
 {
     public const int SearchLimit = 50;
+
+    /// <summary>Up to this many text matches are looked up by id (see <see cref="SearchAsync"/>). Only tests set another value.</summary>
+    internal static int FewMatches { get; set; } = 300;
     public const int MaxQuery = 200;
 
     public static async Task<Project> ProjectByKeyAsync(PlanwiseDb db, Actor actor, string key)
@@ -71,20 +74,52 @@ public static partial class Search
         }
         var jump = await JumpTargetAsync(db, actor, queryText);
         var like = $"%{Text.EscapeLike(queryText)}%";
-        var hits = db.Database.SqlQuery<Hit>($"""
-            SELECT i.id AS "Id",
-                   greatest(
-                       ts_rank(i.search_vector, websearch_to_tsquery('simple'::regconfig, {queryText})),
-                       ts_rank(i.search_vector, websearch_to_tsquery('english'::regconfig, {queryText})),
-                       word_similarity({queryText}, i.title)
-                   )::double precision AS "Score"
+        // First the text matches alone, which the search indexes answer in a few milliseconds.
+        // When there are few, the items are then looked up by id. Asked in one statement, the
+        // planner starts from the items the person may see instead: for a member of large
+        // projects it walks every item of those projects and tests the text of each, about
+        // 350 ms at 50,000 items even when nothing matches. A text that many items contain
+        // keeps the one statement.
+        var few = FewMatches;
+        var matched = await db.Database.SqlQuery<Guid>($"""
+            SELECT i.id AS "Value"
             FROM issues i
-            WHERE i.search_vector @@ websearch_to_tsquery('simple'::regconfig, {queryText})
+            WHERE i.deleted_at IS NULL
+              AND (i.search_vector @@ websearch_to_tsquery('simple'::regconfig, {queryText})
                OR i.search_vector @@ websearch_to_tsquery('english'::regconfig, {queryText})
                OR i.title ILIKE {like} ESCAPE '\'
                OR i.search_body ILIKE {like} ESCAPE '\'
-               OR {queryText} <% i.title
-            """);
+               OR {queryText} <% i.title)
+            LIMIT {few + 1}
+            """).ToListAsync();
+        if (matched.Count == 0)
+            return new Dictionary<string, object?> { ["items"] = new List<object>(), ["next_cursor"] = null, ["jump"] = jump };
+        var ids = matched.ToArray();
+        var hits = matched.Count <= few
+            ? db.Database.SqlQuery<Hit>($"""
+                SELECT i.id AS "Id",
+                       greatest(
+                           ts_rank(i.search_vector, websearch_to_tsquery('simple'::regconfig, {queryText})),
+                           ts_rank(i.search_vector, websearch_to_tsquery('english'::regconfig, {queryText})),
+                           word_similarity({queryText}, i.title)
+                       )::double precision AS "Score"
+                FROM issues i
+                WHERE i.id = ANY({ids})
+                """)
+            : db.Database.SqlQuery<Hit>($"""
+                SELECT i.id AS "Id",
+                       greatest(
+                           ts_rank(i.search_vector, websearch_to_tsquery('simple'::regconfig, {queryText})),
+                           ts_rank(i.search_vector, websearch_to_tsquery('english'::regconfig, {queryText})),
+                           word_similarity({queryText}, i.title)
+                       )::double precision AS "Score"
+                FROM issues i
+                WHERE i.search_vector @@ websearch_to_tsquery('simple'::regconfig, {queryText})
+                   OR i.search_vector @@ websearch_to_tsquery('english'::regconfig, {queryText})
+                   OR i.title ILIKE {like} ESCAPE '\'
+                   OR i.search_body ILIKE {like} ESCAPE '\'
+                   OR {queryText} <% i.title
+                """);
         var found = await (
             from i in Issues.Filtered(db, actor, filters)
             join h in hits on i.Id equals h.Id
@@ -98,9 +133,12 @@ public static partial class Search
         };
     }
 
-    public static async Task<Dictionary<string, object?>> MyWorkAsync(PlanwiseDb db, Actor actor)
+    /// <summary>
+    /// <paramref name="today"/> is the date in the Planwise time zone: a day that has begun here
+    /// is overdue here, whatever the date still is in UTC.
+    /// </summary>
+    public static async Task<Dictionary<string, object?>> MyWorkAsync(PlanwiseDb db, Actor actor, DateOnly today)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
         var week = today.AddDays(7);
         IQueryable<Issue> Mine() => Issues.Filtered(db, actor, new IssueFilters { Assignee = "me", NotDone = true });
         var overdue = await Mine().Where(i => i.DueDate < today)

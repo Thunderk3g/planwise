@@ -376,16 +376,17 @@ public static class Timelogs
     /// <summary>Logged hours per person, for the project dashboard.</summary>
     public static async Task<List<Dictionary<string, object?>>> HoursByPersonAsync(PlanwiseDb db, Guid projectId)
     {
-        var logs = await db.TimeLogs.Where(t => t.ProjectId == projectId && t.Approval != "rejected")
-            .Select(t => new { t.UserId, t.Hours, t.IsBillable }).ToListAsync();
-        var totals = new Dictionary<Guid, (double Total, double Billable)>();
-        foreach (var l in logs)
-        {
-            var (total, billable) = totals.GetValueOrDefault(l.UserId);
-            total += (double)l.Hours;
-            if (l.IsBillable) billable += (double)l.Hours;
-            totals[l.UserId] = (total, billable);
-        }
+        // Summed in the database: a busy project has tens of thousands of entries.
+        var totals = (await db.TimeLogs.Where(t => t.ProjectId == projectId && t.Approval != "rejected")
+                .GroupBy(t => t.UserId)
+                .Select(g => new
+                {
+                    UserId = g.Key,
+                    Total = g.Sum(t => t.Hours),
+                    Billable = g.Sum(t => t.IsBillable ? t.Hours : 0m),
+                })
+                .ToListAsync())
+            .ToDictionary(r => r.UserId, r => (Total: (double)r.Total, Billable: (double)r.Billable));
         var users = await Common.UsersByIdAsync(db, totals.Keys);
         return totals.Select(kv => new Dictionary<string, object?>
             {

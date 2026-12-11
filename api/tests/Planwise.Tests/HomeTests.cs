@@ -2,6 +2,7 @@
 #pragma warning disable xUnit1051
 using System.Net;
 using System.Text.Json.Nodes;
+using Planwise.Data;
 using Planwise.Tests.Support;
 
 namespace Planwise.Tests;
@@ -9,6 +10,33 @@ namespace Planwise.Tests;
 /// <summary>The home dashboard (test_planning.py).</summary>
 public class HomeTests(TestEnv env) : PlanningTestBase(env)
 {
+    [Fact]
+    public async Task HomeShowsTheNewestChangesAcrossProjects()
+    {
+        // The newest twelve, whichever project they are in; never a deleted item's, never
+        // another team's.
+        var lead = await As(Lead);
+        await MakeProject("DEV", new Dictionary<User, string> { [Lead] = "member" });
+        await (await As(Outsider)).Post("/projects/OPS/issues", new { title = "Another team's" }).Expect(HttpStatusCode.Created);
+        var old = new List<JsonNode>();
+        for (var n = 0; n < 8; n++) old.Add(await Task(lead, new { title = $"Old {n}" }));
+        var gone = await Task(lead, new { title = "Thrown away" });
+        await lead.Delete($"/issues/{gone["key"]}").Expect(HttpStatusCode.OK);
+        var created = new List<JsonNode>();
+        for (var n = 0; n < 7; n++)
+            created.Add(await lead.Post("/projects/DEV/issues", new { title = $"New {n}" }).Ok(HttpStatusCode.Created));
+
+        var recent = (await lead.Get("/home").Ok())["recent"]!.AsArray();
+        Assert.Equal(
+            created.AsEnumerable().Reverse().Select(i => (string)i["key"]!).Concat(old.Skip(3).Reverse().Select(i => (string)i["key"]!)),
+            recent.Select(r => (string)r!["issue"]!["key"]!));
+        Assert.Equal("Asha Lead", (string?)recent[0]!["actor"]);
+        Assert.Equal("created", (string?)recent[0]!["kind"]);
+        Assert.Equal("New 6", (string?)recent[0]!["issue"]!["title"]);
+        var times = recent.Select(r => (string)r!["created_at"]!).ToList();
+        Assert.Equal(times.OrderByDescending(t => t, StringComparer.Ordinal), times);
+    }
+
     [Fact]
     public async Task HomeAndDocuments()
     {

@@ -56,7 +56,7 @@ public static class SearchEndpoints
         }).Action("search.run");
 
         api.MapGet("/my-work", async (Ctx ctx) =>
-            Respond.Ok(await Search.MyWorkAsync(ctx.Db, ctx.Actor))).Action("mywork.read");
+            Respond.Ok(await Search.MyWorkAsync(ctx.Db, ctx.Actor, ctx.Settings.Today()))).Action("mywork.read");
 
         api.MapGet("/calendar", async (Ctx ctx) =>
         {
