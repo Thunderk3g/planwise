@@ -18,7 +18,7 @@ from rq import Queue, SimpleWorker
 from rq.exceptions import DuplicateJobError, NoSuchJobError
 from rq.job import Job, JobStatus
 
-from app.config import Settings, get_settings
+from app.config import WORKER_CONNECTIONS, Settings, get_settings
 from app.db import Database
 from app.jobs import meetings, runner
 from app.logging import configure_logging
@@ -92,7 +92,9 @@ def ticker_loop(
 def run(settings: Settings) -> None:
     connection = Redis.from_url(settings.valkey_url)
     queue = Queue(QUEUE_NAME, connection=connection)
-    runner.set_worker_database(Database(settings, pool_size=3))
+    # Exactly this many connections, whatever the API's pool settings are: the connection
+    # budget counts on it (config.py). Jobs run one at a time and use two at most.
+    runner.set_worker_database(Database(settings, pool_size=WORKER_CONNECTIONS, max_overflow=0))
 
     stop = threading.Event()
     ticker = threading.Thread(target=ticker_loop, args=(queue, stop), name="ticker", daemon=True)

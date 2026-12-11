@@ -4,7 +4,7 @@ Planwise ships sized for 20–30 people on a 2 vCPU / 4 GB VM (architecture.md 3
 
 Short version:
 
-* The steady work of 100–200 people is light: about 0.3 requests per second per person, most of them cheap. The stack's defaults are too small in three places: the VM, the memory limits of the API and Postgres, and the database connection pool.
+* The steady work of 100–200 people is light: about 0.3 requests per second per person, most of them cheap. The stack's defaults are too small in three places: the VM, the number of API processes (Python build) or the size of the connection pool (.NET build), and the memory and connections Postgres gets. All of them are settings in `.env`.
 * The weak spot is many people signing in at the same moment, not the work after it. See [Sign-in at 9:00](#sign-in-at-900).
 * One VM without a standby is still reasonable for an internal tool at this size, if backups run more often than nightly and a restore has been practised. See [One VM, no standby](#one-vm-no-standby).
 
@@ -33,56 +33,48 @@ The test data behind these numbers: about 360 accounts, 52 projects, 50,000 issu
 
 These come from reading the code and the Compose file and from short trial runs. Confirm them against the table above once it is filled.
 
+Every row with a name in capitals is a line in `.env` (the Sizing block of `.env.example`; `scripts/upgrade.sh` adds lines that an older `.env` does not have). Change the value and run `docker compose up -d --wait`.
+
 | Setting | Shipped (20–30 people) | 100 people | 200 people |
 |---|---|---|---|
-| VM | 2 vCPU, 4 GB, 2 GB swap | 4 vCPU, 8 GB, 2 GB swap | 4 vCPU, 16 GB, 2 GB swap |
+| VM | 2 vCPU, 4 GB, 2 GB swap | 4 vCPU, 8 GB, 2 GB swap | 4 vCPU, 8 GB, 2 GB swap |
 | Disk | 20 GB+ | 100 GB+ | 200 GB+ (see [Disk](#disk)) |
-| Postgres memory limit | 1g | 2g | 4g |
-| Postgres `shared_buffers` | 256MB | 512MB | 1GB |
-| Postgres `effective_cache_size` | default (4GB) | 2GB | 6GB |
-| Postgres `work_mem` | 8MB | 8MB | 8MB |
-| Postgres `max_connections` | 40 | 60 | 80 |
-| Postgres `shm_size` | Docker default (64 MB) | 256m | 256m |
-| API memory limit | 768m | 1536m | 2g |
-| API database pool, .NET (`DB_POOL_SIZE`, the whole pool) | 10 | 24 | 32 |
-| API database pool, Python (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`, per worker process) | 5 + 2 | 8 + 4 | 8 + 4 |
-| API worker processes, Python only | 2 | 2 | 4 |
-| Worker, web, Caddy, Valkey | as shipped | as shipped | web 512m, Caddy 256m |
+| `POSTGRES_MEM_LIMIT` | 1g | 2g | 2g |
+| `POSTGRES_SHARED_BUFFERS` | 256MB | 512MB | 1GB |
+| `POSTGRES_EFFECTIVE_CACHE_SIZE` | 4GB (the Postgres default) | 2GB | 2GB |
+| `POSTGRES_MAX_CONNECTIONS` | 40 | 60 | 60 |
+| Postgres `work_mem` (fixed in the Compose file) | 8MB | 8MB | 8MB |
+| Postgres `shm_size` (override file, below) | Docker default (64 MB) | 256m | 256m |
+| `API_MEM_LIMIT` | 2560m | 2560m | 2560m |
+| `API_WORKERS`, Python build only | 2 | 2 | 4 |
+| `DB_POOL_SIZE` + `DB_MAX_OVERFLOW`, Python build (for each API process) | 5 + 2 | 5 + 2 | 5 + 2 |
+| `DB_POOL_SIZE`, .NET build (the whole pool) | 10 | 24 | 32 |
+| Worker, web, Caddy, Valkey | as shipped | as shipped | web 512m, Caddy 256m (override file, below) |
 
 Why these:
 
-* **Connections.** Every request holds one database connection from start to finish. In steady work only a few are busy at once, even at 200 people. The pool runs out when requests wait while holding a connection, which happens when many people sign in together. A bigger pool gives that queue room. Keep this sum under `max_connections`: API pool (Python: pool plus overflow, times worker processes) + 3 for the worker + 2 for the backup + 2 for migrations + 3 that Postgres reserves.
-* **API memory.** In trial runs with 100 people and the test data, the API used 800–950 MB (.NET) and 830–1,130 MB (Python, two processes), measured without a container limit. The shipped 768m limit is too tight for both. The processes of the Python build are killed and restarted when they go over the limit; the .NET build adapts to the limit by collecting garbage more often, which costs CPU.
-* **Python worker processes.** One Python process uses at most one CPU core for request handling. Two processes are enough for 100 people. At 200 people two processes leave little room for peaks: one slow report keeps a process's core busy for seconds.
+* **Python API processes.** One Python process uses at most one CPU core for request handling. Two processes are enough for 100 people. At 200 people two processes leave little room for peaks: one slow report keeps a process's core busy for seconds. Four processes need a VM with four cores.
+* **Connections.** Every request holds one database connection from start to finish. In steady work only a few are busy at once, even at 200 people. On the Python build the pool of a process fills when its requests wait for the processor, not for the database, so more processes help and a bigger pool does not; leave the pool at 5 + 2. On the .NET build the pool runs out when many people sign in together (see [Sign-in at 9:00](#sign-in-at-900)), and a bigger pool gives that queue room. What has to fit in `POSTGRES_MAX_CONNECTIONS` is worked out under [Database connections](#database-connections).
+* **API memory.** See [API memory](#api-memory). The shipped limit already fits four processes, so it is the same in all three columns.
+* **Postgres memory.** The test database of 630 MB no longer fits in 256 MB of `shared_buffers`. `POSTGRES_EFFECTIVE_CACHE_SIZE` tells the query planner how much of the database is likely to be in memory. The container's limit covers the file cache too, so a value above `POSTGRES_MEM_LIMIT` promises the planner memory that Postgres cannot have. The shipped 4GB is the Postgres default, left as it was. A database of several GB wants more than this table gives: a 16 GB VM with a limit of 4g and a cache size of 6GB (not measured).
 * **`shm_size`.** A precaution. Postgres uses shared memory when it runs a large query on several cores, and Docker gives a container only 64 MB of it. When that runs out, the query fails with "could not resize shared memory segment".
 
-Put the changes in an override file so that upgrades do not overwrite them. Save this as `compose.scale.yml` next to `docker-compose.yml` (values for 200 people):
+For 200 people on the Python build, `.env` has these lines (the others stay as shipped):
+
+```
+API_WORKERS=4
+POSTGRES_MAX_CONNECTIONS=60
+POSTGRES_SHARED_BUFFERS=1GB
+POSTGRES_EFFECTIVE_CACHE_SIZE=2GB
+POSTGRES_MEM_LIMIT=2g
+```
+
+The three values that are not in `.env` go in an override file, so that upgrades do not overwrite them. Save this as `compose.scale.yml` next to `docker-compose.yml`:
 
 ```yaml
 services:
   postgres:
-    # A command list replaces the shipped one, so every setting is repeated here.
-    command:
-      - postgres
-      - -c
-      - shared_buffers=1GB
-      - -c
-      - effective_cache_size=6GB
-      - -c
-      - work_mem=8MB
-      - -c
-      - max_connections=80
-      - -c
-      - log_min_duration_statement=500
-    mem_limit: 4g
     shm_size: 256m
-  api:
-    mem_limit: 2g
-    environment:
-      DB_POOL_SIZE: "32"        # .NET build. Python build: "8", and add DB_MAX_OVERFLOW: "4"
-    # Python build only: four worker processes instead of two.
-    # command: ["uvicorn", "--factory", "app.main:create_app", "--host", "0.0.0.0", "--port", "8000",
-    #           "--workers", "4", "--proxy-headers", "--no-access-log", "--timeout-graceful-shutdown", "20"]
   web:
     mem_limit: 512m
   caddy:
@@ -91,12 +83,52 @@ services:
 
 Then add `COMPOSE_FILE=docker-compose.yml:compose.scale.yml` to `.env` (so every `docker compose` command and script uses both files) and run `docker compose up -d --wait`. `docker compose config` shows the merged result.
 
+### Database connections
+
+Postgres refuses a connection once `POSTGRES_MAX_CONNECTIONS` are open, and keeps 3 of them for its superuser (for you, with `psql`, when something is wrong). What Planwise can open at the same moment:
+
+| Who | Connections |
+|---|---|
+| API, Python build | `API_WORKERS` × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) |
+| API, .NET build | `DB_POOL_SIZE` |
+| Worker | 3 |
+| A migration run (every start and upgrade) | 2 |
+| The nightly backup | 2 |
+
+So the rule is: **API connections + 7 ≤ `POSTGRES_MAX_CONNECTIONS` − 3.**
+
+| Python build | API | + 7 | + 3 kept back | `POSTGRES_MAX_CONNECTIONS` | Free |
+|---|---|---|---|---|---|
+| Shipped: 2 processes, 5 + 2 | 2 × 7 = 14 | 21 | 24 | 40 | 16 |
+| 4 processes, 5 + 2, nothing else changed | 4 × 7 = 28 | 35 | 38 | 40 | 2 |
+| 200 people: 4 processes, 5 + 2 | 4 × 7 = 28 | 35 | 38 | 60 | 22 |
+| The largest pool that fits in 60: 4 processes, 8 + 4 | 4 × 12 = 48 | 55 | 58 | 60 | 2 |
+
+For the .NET build: shipped 10 + 7 + 3 = 20 of 40; at 200 people 32 + 7 + 3 = 42 of 60.
+
+Four processes fit in the shipped 40 connections with two to spare. Raise the limit to 60 all the same: a connection costs Postgres a few MB only while it is open, and the spare ones are what a second `psql` window or a larger pool later needs.
+
+The Python build checks this sum each time the stack starts. The `migrate` service, which runs before the API and the worker, reads `max_connections` from the database and stops with a message that shows the sum when the settings do not fit; `docker compose up` then fails, and `docker compose logs migrate` shows the message. Nothing is changed in the database before the check. The two pool settings are limited to 20 each, and `API_WORKERS` to 32.
+
+### API memory
+
+The API container's limit is a ceiling. The Python build's processes are killed and restarted when the container goes over it, which drops the requests they were answering; the .NET build adapts to the limit by collecting garbage more often, which costs CPU. So the limit has to be above the busiest moment, and memory that is not used stays free for the rest of the VM.
+
+* In trial runs with 100 people and the test data, measured without a container limit, the API used 800–950 MB (.NET) and 765–1,130 MB (Python, two processes). With 30 people the Python build used 510–620 MB.
+* For the Python build that is at most 1,130 / 2 = 565 MB for a process that serves 50 people.
+* 200 people on four processes are again 50 people for each process: 4 × 565 MB = 2,260 MB. This is worked out from the 100-people runs, not measured.
+* The shipped `API_MEM_LIMIT=2560m` is that plus 300 MB (13 %).
+* Two short runs with 200 people on four processes used at most 1,150 and 1,210 MB. They ran on a small database (the demo data), where the reports are cheap, so they show that the limit has room, not how much real data needs.
+
+On the shipped 4 GB VM the limits of all containers now add up to about 5.0 GB, which is more than the VM has. That is safe as long as two API processes run there (they stay under 1.2 GB), and the 30-person load test checks that all containers together use less than 2.2 GB. If you prefer limits that add up to less than the VM's memory, set `API_MEM_LIMIT=1280m` on a 4 GB VM; do not run four processes with it. On the 8 GB VM for 200 people the limits add up to 6.2 GB (Postgres 2g, API 2560m, worker 384m, web 512m, Valkey 96m, Caddy 256m, backup 512m).
+
 ## Sign-in at 9:00
 
 Checking a password is slow on purpose (about 0.1–0.5 s of one CPU core), and each API process checks at most two at a time. Everyone else waits in line.
 
 * An ordinary morning, with sign-ins spread over ten minutes or more, is no problem: in a trial run, 100 people signing in over 100 seconds had no errors on either build.
-* When everyone signs in within a minute (after an outage, or when all sessions end together), sign-in takes several seconds. In a trial run with 100 people signing in within 30 seconds on the shipped settings, the .NET build ran out of database connections: sign-ins and other requests failed with a server error for about 40 seconds, then everything recovered by itself. The Python build queued the sign-ins without errors. The larger pool above gives more room; the real fix is a code change (a waiting sign-in should not hold a database connection).
+* When everyone signs in within a minute (after an outage, or when all sessions end together), sign-in takes several seconds. In a trial run with 100 people signing in within 30 seconds on the shipped settings, the .NET build ran out of database connections: sign-ins and other requests failed with a server error for about 40 seconds, then everything recovered by itself. The Python build queued the sign-ins without errors.
+* On the Python build a sign-in that waits for its password check holds no database connection, so a wave of sign-ins makes sign-in slow and leaves the pool to everyone else. A request that still cannot get a connection within 10 seconds is answered 503 with `Retry-After`. On the .NET build, until it has the same change, a waiting sign-in holds a connection; the larger pool in the table gives that queue more room.
 * Sessions end after 8 hours, or after 30 minutes without activity. People are signed out one by one, not all at once, so a storm needs a cause such as a restore (which signs everyone out).
 
 ## Everyone behind one office address

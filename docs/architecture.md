@@ -109,15 +109,17 @@ Each built image runs as a fixed non-root user ID. Postgres and Valkey run as th
 | Service | `mem_limit` | Notes |
 |---|---|---|
 | postgres | 1 GB | `shared_buffers=256MB`, `work_mem=8MB`, `max_connections=40`, `oom_score_adj=-500` |
-| api | 768 MB | 2 processes; up to 2 argon2 hashes at a time per process |
+| api | 2,560 MB | 2 processes, which use 0.4–1.1 GB together; up to 2 argon2 hashes at a time per process. The limit leaves room for 4 processes (scaling.md) |
 | worker | 384 MB | |
 | web | 384 MB | |
 | valkey | 96 MB | `maxmemory 64mb`, `noeviction`, `--save '' --appendonly no` |
 | caddy | 128 MB | |
 | backup | 512 MB | Briefly starts a scratch Postgres to verify each dump |
-| **Total of limits** | **≈3.2 GB** | The services stay well under their limits in normal use. The install creates a 2 GB swap file |
+| **Total of limits** | **≈5.0 GB** | Each limit is a ceiling, not what the service uses: together they stay under 2.2 GB in the 30-person load test, which CI checks (`scripts/check-memory.sh`). The total is more than the VM's 4 GB and less than its memory plus the 2 GB swap file the install creates. With `API_MEM_LIMIT=1280m` the total is 3.7 GB |
 
-Connection pools: api uses 5 connections plus 2 overflow per process (14 at most with the default 2 processes). The number of API processes and the pool are set with `API_WORKERS`, `DB_POOL_SIZE` and `DB_MAX_OVERFLOW` in `.env`; keep `API_WORKERS x (DB_POOL_SIZE + DB_MAX_OVERFLOW)` plus the 7 below under `max_connections`. The worker uses 3, migrate 2 and backup 2, for a total of 21 out of 40. The app's database role has `statement_timeout=15s` and `idle_in_transaction_session_timeout=60s`. `migrate` sets `lock_timeout=5s`. Postgres logs queries that take longer than 500 ms.
+The limits of the api and postgres services, `shared_buffers` and `max_connections` are settings in `.env` (9.1); the table shows the shipped values. scaling.md has the values for 100–200 people.
+
+Connection pools: api uses 5 connections plus 2 overflow per process (14 at most with the default 2 processes), set with `API_WORKERS`, `DB_POOL_SIZE` and `DB_MAX_OVERFLOW`. The worker has a fixed pool of 3, a migration run uses 2 and the backup 2, for a total of 21. Postgres keeps 3 of its `max_connections` (40, `POSTGRES_MAX_CONNECTIONS`) for the superuser, so 37 are there to be used. `migrate` works out `API_WORKERS x (DB_POOL_SIZE + DB_MAX_OVERFLOW) + 7` and refuses to run, which keeps the stack from starting, when that is more than Postgres allows. The app's database role has `statement_timeout=15s` and `idle_in_transaction_session_timeout=60s`. `migrate` sets `lock_timeout=5s`. Postgres logs queries that take longer than 500 ms.
 
 ### 3.3 Backend structure
 
@@ -617,6 +619,7 @@ All settings live in `.env`. `.env.example` documents every key. Secrets exist o
 | Database passwords | `POSTGRES_SUPERUSER_PASSWORD`, `PLANWISE_OWNER_PASSWORD`, `PLANWISE_APP_PASSWORD`, `PLANWISE_BACKUP_PASSWORD` |
 | App secret | `PLANWISE_SECRET_KEY` |
 | Email (optional) | `SMTP_*` |
+| Sizing (scaling.md) | `API_WORKERS`, `DB_POOL_SIZE`, `DB_MAX_OVERFLOW`, `API_MEM_LIMIT`, `POSTGRES_MAX_CONNECTIONS`, `POSTGRES_SHARED_BUFFERS`, `POSTGRES_EFFECTIVE_CACHE_SIZE`, `POSTGRES_MEM_LIMIT` |
 | Backups | `BACKUP_AGE_RECIPIENTS`, `BACKUP_GITHUB_REPO`, `BACKUP_GITHUB_TOKEN` |
 
 ### 9.2 TLS (M4, O9)

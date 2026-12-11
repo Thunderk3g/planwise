@@ -15,6 +15,21 @@ def test_invalid_timezone_rejected() -> None:
         make_settings(planwise_tz="Mars/Olympus")
 
 
+def test_sizing_settings_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("API_WORKERS", "DB_POOL_SIZE", "DB_MAX_OVERFLOW"):
+        monkeypatch.delenv(name, raising=False)
+    shipped = make_settings()
+    assert (shipped.api_workers, shipped.db_pool_size, shipped.db_max_overflow) == (2, 5, 2)
+    monkeypatch.setenv("API_WORKERS", "4")
+    monkeypatch.setenv("DB_POOL_SIZE", "8")
+    monkeypatch.setenv("DB_MAX_OVERFLOW", "4")
+    sized = make_settings()
+    assert (sized.api_workers, sized.db_pool_size, sized.db_max_overflow) == (4, 8, 4)
+    assert sized.database_connections == 4 * 12 + 7
+    with pytest.raises(ValidationError):
+        make_settings(api_workers=0)
+
+
 def test_database_url_escapes_password() -> None:
     settings = make_settings(planwise_app_password="p@ss:w/rd#1")
     url = settings.app_database_url

@@ -12,11 +12,18 @@ POOL_WAIT_SECONDS = 10
 
 
 class Database:
-    def __init__(self, settings: Settings, *, pool_size: int | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        pool_size: int | None = None,
+        max_overflow: int | None = None,
+    ) -> None:
+        """DB_POOL_SIZE and DB_MAX_OVERFLOW size the API's pool; other callers name theirs."""
         self.engine: Engine = create_engine(
             settings.app_database_url,
             pool_size=pool_size or settings.db_pool_size,
-            max_overflow=settings.db_max_overflow,
+            max_overflow=settings.db_max_overflow if max_overflow is None else max_overflow,
             # A request that cannot get a connection in this time is told the server is busy
             # (core/middleware.py). The library's default, 30 s, is longer than people wait.
             pool_timeout=POOL_WAIT_SECONDS,

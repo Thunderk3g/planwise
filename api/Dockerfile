@@ -39,8 +39,9 @@ ENV PLANWISE_VERSION=${PLANWISE_VERSION}
 USER 10001:10001
 EXPOSE 8000
 # API_WORKERS: how many API processes (default 2, the size for a 2 vCPU server). Each has its
-# own database pool (DB_POOL_SIZE + DB_MAX_OVERFLOW, default 5 + 2), so keep
-# workers x (pool + overflow) + 3 for the worker + a few spare under Postgres max_connections.
+# own database pool (DB_POOL_SIZE + DB_MAX_OVERFLOW, default 5 + 2). `python -m app.migrate`
+# refuses to run when workers x (pool + overflow) + 7 (worker 3, migrations 2, backup 2) is
+# more than Postgres max_connections less its 3 superuser connections (docs/scaling.md).
 # `exec` keeps uvicorn as PID 1 so it gets the stop signal.
 ENV API_WORKERS=2
 CMD ["sh", "-c", "exec uvicorn --factory app.main:create_app --host 0.0.0.0 --port 8000 --workers \"${API_WORKERS:-2}\" --proxy-headers --no-access-log --timeout-graceful-shutdown 20"]
