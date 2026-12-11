@@ -7,6 +7,10 @@
  * desktop notification is shown too if they allowed those. Dismissed alerts are remembered
  * in this browser. The bell still gets the reminder from the server, so nothing is lost when
  * Planwise was closed at the time.
+ *
+ * With several tabs open, the tabs agree through the browser's storage: the first tab to
+ * raise an alert announces it (chime, desktop notification) and the others only show it;
+ * dismissing it in one tab dismisses it in all.
  */
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
@@ -22,6 +26,8 @@ import { cn } from "@/lib/utils";
 
 const SEEN_KEY = "planwise.alerts.seen";
 const SOUND_KEY = "planwise.alerts.sound";
+/** Alerts some tab has already announced with a chime or a desktop notification. */
+const ANNOUNCED_KEY = "planwise.alerts.announced";
 const MORNING = "09:00";
 const EARLY_MINUTES = 10;
 
@@ -41,12 +47,34 @@ function isDue(entry: CalendarEntry, now: number) {
   return now >= start - EARLY_MINUTES && now < end;
 }
 
-function readSeen(): string[] {
+function readList(name: string): string[] {
   try {
-    return JSON.parse(window.localStorage.getItem(SEEN_KEY) ?? "[]") as string[];
+    const list: unknown = JSON.parse(window.localStorage.getItem(name) ?? "[]");
+    return Array.isArray(list) ? (list as string[]) : [];
   } catch {
     return [];
   }
+}
+
+function writeList(name: string, list: string[]) {
+  try {
+    window.localStorage.setItem(name, JSON.stringify(list.slice(-300)));
+  } catch {
+    // Storage is full or switched off: the alert still shows in this tab.
+  }
+}
+
+const readSeen = () => readList(SEEN_KEY);
+
+/**
+ * Of these alerts, the ones no tab has announced yet; they are marked as announced, so the
+ * other tabs stay quiet about them.
+ */
+function claim(keys: string[]): string[] {
+  const announced = readList(ANNOUNCED_KEY);
+  const mine = keys.filter((key) => !announced.includes(key));
+  if (mine.length) writeList(ANNOUNCED_KEY, [...announced, ...mine]);
+  return mine;
 }
 
 let audio: AudioContext | null = null;
@@ -120,7 +148,14 @@ export function ReminderAlerts() {
     };
     window.addEventListener("pointerdown", unlock, { once: true });
     window.addEventListener("keydown", unlock, { once: true });
+    // Another tab dismissed an alert or switched the sound: follow it.
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === SEEN_KEY || event.key === null) setSeen(readSeen());
+      if (event.key === SOUND_KEY || event.key === null) setSound(window.localStorage.getItem(SOUND_KEY) !== "off");
+    };
+    window.addEventListener("storage", onStorage);
     return () => {
+      window.removeEventListener("storage", onStorage);
       window.clearInterval(timer);
       window.removeEventListener("pointerdown", unlock);
       window.removeEventListener("keydown", unlock);
@@ -142,18 +177,18 @@ export function ReminderAlerts() {
   useEffect(() => {
     const fresh = due.filter((entry) => !chimed.current.has(alertKey(entry)));
     if (!fresh.length) return;
-    for (const entry of fresh) {
-      chimed.current.add(alertKey(entry));
-      desktopNotice(entry);
-    }
+    for (const entry of fresh) chimed.current.add(alertKey(entry));
+    // One chime and one desktop notification per alert, whatever the number of open tabs.
+    const mine = new Set(claim(fresh.map(alertKey)));
+    if (!mine.size) return;
+    for (const entry of fresh) if (mine.has(alertKey(entry))) desktopNotice(entry);
     if (sound) chime();
   }, [due, sound]);
 
-  if (!due.length) return null;
-
   const dismiss = (keys: string[]) => {
-    const next = [...(seen ?? []), ...keys].slice(-300);
-    window.localStorage.setItem(SEEN_KEY, JSON.stringify(next));
+    // Read again: another tab may have dismissed something since this one last looked.
+    const next = [...new Set([...readSeen(), ...keys])].slice(-300);
+    writeList(SEEN_KEY, next);
     setSeen(next);
   };
   const toggleSound = () => {
@@ -163,11 +198,13 @@ export function ReminderAlerts() {
   };
   const shown = due.slice(0, 2);
 
+  // The live region is on the page before any alert is: screen readers announce what is
+  // added to a region they already know, not a region that arrives with its content.
   return (
     <section
       aria-label="Reminders and events now"
       aria-live="assertive"
-      className="fixed right-3 top-16 z-50 flex w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 print:hidden"
+      className={cn("fixed right-3 top-16 z-50 flex w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 print:hidden", !due.length && "pointer-events-none")}
     >
       {shown.map((entry) => {
         const reminder = entry.kind === "reminder";
@@ -206,6 +243,7 @@ export function ReminderAlerts() {
           </article>
         );
       })}
+      {due.length ? (
       <div className="flex flex-wrap items-center justify-end gap-1 rounded-lg border bg-card/95 px-2 py-1 text-xs shadow-sm backdrop-blur">
         {due.length > shown.length ? <span className="mr-auto text-muted-foreground">{due.length - shown.length} more</span> : null}
         {canAskDesktop ? (
@@ -227,6 +265,7 @@ export function ReminderAlerts() {
           </Button>
         ) : null}
       </div>
+      ) : null}
     </section>
   );
 }
