@@ -13,6 +13,7 @@
     <PackageReference Include="Markdig" />
     <PackageReference Include="HtmlSanitizer" />
     <PackageReference Include="MailKit" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Data/Migrations/*.sql" LogicalName="TaskHub.Data.Migrations.%(Filename)%(Extension)" />

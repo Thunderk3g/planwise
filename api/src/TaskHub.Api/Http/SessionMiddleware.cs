@@ -38,6 +38,9 @@ public sealed class SessionMiddleware(RequestDelegate next, Settings settings, R
         "/api/v1/auth/password-reset/complete",
     ];
 
+    /// <summary>The OpenAPI document: public, and mapped only when TASKHUB_ENV=development.</summary>
+    public const string OpenApiPath = "/api/v1/openapi.json";
+
     public static string Iso(DateTime value) =>
         DateTime.SpecifyKind(value, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
@@ -63,7 +66,7 @@ public sealed class SessionMiddleware(RequestDelegate next, Settings settings, R
             await Errors.WriteAsync(http, "csrf_invalid");
             return;
         }
-        if (PublicPaths.Contains(path))
+        if (PublicPaths.Contains(path) || (settings.IsDevelopment && path == OpenApiPath))
         {
             await next(http);
             return;

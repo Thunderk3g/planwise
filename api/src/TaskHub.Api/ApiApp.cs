@@ -41,12 +41,14 @@ public static class ApiApp
             options.SerializerOptions.Encoder = Json.Options.Encoder;
         });
         builder.Services.AddRouting();
+        // The API description is served in development only, like the Python app's /docs.
+        if (settings.IsDevelopment) builder.Services.AddOpenApi();
         configure?.Invoke(builder);
 
         var app = builder.Build();
         Security.UseFastHashing(settings.FastPasswordHashing && settings.IsTest);
 
-        // uvicorn's --forwarded-allow-ips: trust X-Forwarded-For only from Caddy (architecture.md 4.3).
+        // Trust X-Forwarded-For only from Caddy (architecture.md 4.3).
         var forwarded = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto };
         forwarded.KnownProxies.Clear();
         forwarded.KnownIPNetworks.Clear();
@@ -78,6 +80,7 @@ public static class ApiApp
 
         var api = app.MapGroup(ApiPrefix).AddEndpointFilter<UnitOfWorkFilter>();
         MapAll(api);
+        if (settings.IsDevelopment) app.MapOpenApi(SessionMiddleware.OpenApiPath);
         return app;
     }
 
