@@ -3,6 +3,8 @@
     <IsPackable>false</IsPackable>
     <OutputType>Exe</OutputType>
     <RootNamespace>TaskHub.Tests</RootNamespace>
+    <!-- Tests talk to a local database; per-call cancellation tokens add noise, not safety. -->
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />

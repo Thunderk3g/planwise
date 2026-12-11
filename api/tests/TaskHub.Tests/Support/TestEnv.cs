@@ -194,6 +194,9 @@ public static class Factories
             AccountType = accountType,
         };
         db.Users.Add(user);
+        // The EF model has no navigation between users and notification_prefs,
+        // so flush the user first or the prefs row may be inserted before it.
+        await db.SaveChangesAsync();
         db.NotificationPrefs.Add(new NotificationPref { UserId = user.Id });
         await db.SaveChangesAsync();
         return user;
