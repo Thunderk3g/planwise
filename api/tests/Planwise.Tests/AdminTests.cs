@@ -146,6 +146,26 @@ public class AdminTests(TestEnv env) : ApiTest(env)
     }
 
     [Fact]
+    public async Task AdminsNameWhoMayUseMeetingsAndAi()
+    {
+        var admin = await MakeUser("admin@example.com", "Sita Admin", isAdmin: true);
+        var asha = await MakeUser("asha@example.com", "Asha");
+        var api = await SignedIn(admin);
+        var listed = ((JsonArray)(await api.Get("/admin/users").Ok())["users"]!).Single(u => (string)u!["email"]! == asha.Email)!;
+        Assert.False((bool)listed["ai_access"]!);
+        var updated = await api.Patch($"/admin/users/{asha.Id}", new { ai_access = true }).Ok();
+        Assert.True((bool)updated["ai_access"]!);
+        // Saying the same again changes nothing and is not audited twice.
+        await api.Patch($"/admin/users/{asha.Id}", new { ai_access = true }).Expect(HttpStatusCode.OK);
+        listed = ((JsonArray)(await api.Get("/admin/users").Ok())["users"]!).Single(u => (string)u!["email"]! == asha.Email)!;
+        Assert.True((bool)listed["ai_access"]!);
+        Assert.False((bool)(await api.Patch($"/admin/users/{asha.Id}", new { ai_access = (bool?)null }).Ok())["ai_access"]!);
+        await using var db = Env.Db();
+        var actions = await db.AuditEvents.Where(e => e.TargetId == asha.Id).OrderBy(e => e.CreatedAt).Select(e => e.Action).ToListAsync();
+        Assert.Equal(["user.ai_access_granted", "user.ai_access_removed"], actions);
+    }
+
+    [Fact]
     public async Task MalformedIdsAreValidationErrors()
     {
         var admin = await MakeUser("admin@example.com", isAdmin: true);

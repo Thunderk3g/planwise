@@ -34,6 +34,7 @@ public static partial class Admin
                 ["display_name"] = u.DisplayName,
                 ["is_admin"] = u.IsAdmin,
                 ["is_active"] = u.IsActive,
+                ["ai_access"] = u.AiAccess,
                 ["account_type"] = u.AccountType,
                 ["client"] = Clients.Brief(u.ClientId is { } cid ? clients.GetValueOrDefault(cid) : null),
                 ["last_login_at"] = u.LastLoginAt,
@@ -56,6 +57,7 @@ public static partial class Admin
         [System.ComponentModel.DataAnnotations.MaxLength(80)] public string? DisplayName { get; set; }
         public bool? IsAdmin { get; set; }
         public bool? IsActive { get; set; }
+        public bool? AiAccess { get; set; }
         [System.ComponentModel.DataAnnotations.RegularExpression("^(staff|requester)$")] public string? AccountType { get; set; }
         public Guid? ClientId { get; set; }
     }
@@ -108,6 +110,11 @@ public static partial class Admin
             user.IsAdmin = isAdmin;
             Common.Audit(db, actor.UserId, user.IsAdmin ? "user.admin_granted" : "user.admin_removed", "user", user.Id, ip);
         }
+        if (patch.Has("ai_access") && (changes.AiAccess ?? false) != user.AiAccess)
+        {
+            user.AiAccess = changes.AiAccess ?? false;
+            Common.Audit(db, actor.UserId, user.AiAccess ? "user.ai_access_granted" : "user.ai_access_removed", "user", user.Id, ip);
+        }
         if (patch.Has("is_active") && changes.IsActive is { } isActive && isActive != user.IsActive)
         {
             user.IsActive = isActive;
@@ -133,6 +140,7 @@ public static partial class Admin
             ["display_name"] = user.DisplayName,
             ["is_admin"] = user.IsAdmin,
             ["is_active"] = user.IsActive,
+            ["ai_access"] = user.AiAccess,
             ["account_type"] = user.AccountType,
             ["client"] = await Clients.BriefAsync(db, user.ClientId),
         };

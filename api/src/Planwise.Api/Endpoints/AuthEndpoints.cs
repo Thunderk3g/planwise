@@ -58,7 +58,7 @@ public static class AuthEndpoints
     private static async Task<IResult> SignedIn(HttpContext http, PlanwiseDb db, Settings settings, Auth.SignIn signIn)
     {
         http.Response.Headers.Append("Set-Cookie",
-            SessionMiddleware.SessionCookie(signIn.Token, (int)SessionMiddleware.AbsoluteTimeout.TotalSeconds));
+            SessionMiddleware.SessionCookie(signIn.Token, (int)SessionMiddleware.AbsoluteTimeout.TotalSeconds, settings.PlainHttp));
         return Respond.Ok(await Auth.MeAsync(db, settings, Auth.ActorFor(signIn)));
     }
 
@@ -81,7 +81,7 @@ public static class AuthEndpoints
         auth.MapPost("/logout", async (Ctx ctx) =>
         {
             await Auth.LogoutAsync(ctx.Db, ctx.Actor, Log(ctx.Http));
-            ctx.Http.Response.Headers.Append("Set-Cookie", SessionMiddleware.ClearSessionCookie());
+            ctx.Http.Response.Headers.Append("Set-Cookie", SessionMiddleware.ClearSessionCookie(ctx.Settings.PlainHttp));
             return Respond.NoContent();
         }).Action("auth.logout");
 

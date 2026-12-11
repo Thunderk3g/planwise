@@ -71,6 +71,8 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
             if (!headers.ContainsKey("Content-Security-Policy")) headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
             if (!headers.ContainsKey("Cache-Control")) headers.CacheControl = "no-store";
             if (!headers.ContainsKey("X-Content-Type-Options")) headers["X-Content-Type-Options"] = "nosniff";
+            // The builder's credit; see NOTICE (scripts/check-attribution.sh looks for this line).
+            if (!headers.ContainsKey("X-Built-By")) headers["X-Built-By"] = "Wisp-tech";
             return Task.CompletedTask;
         });
         return next(http);

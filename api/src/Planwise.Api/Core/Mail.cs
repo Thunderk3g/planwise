@@ -30,7 +30,7 @@ public static class Mail
         message.Headers.Add("Auto-Submitted", "auto-generated");
         message.Body = new TextPart("plain")
         {
-            Text = body + "\n\n-- \nSent by Planwise. Change your email settings in Planwise.\n",
+            Text = body + "\n\n-- \nSent by Planwise, built by Wisp-tech. Change your email settings in Planwise.\n",
         };
         return message;
     }

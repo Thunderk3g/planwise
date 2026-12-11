@@ -65,6 +65,73 @@ public class AuthTests(TestEnv env) : ApiTest(env)
     }
 
     [Fact]
+    public async Task PlainHttpModeUsesACookieBrowsersKeepWithoutHttps()
+    {
+        // CADDY_TLS=off: browsers drop __Host- and Secure cookies on http://, so neither is used.
+        await MakeUser("asha@example.com", "Asha");
+        var api = Client(AppWith(new Dictionary<string, string?> { ["CADDY_TLS"] = "off", ["PLANWISE_ENV"] = "production" }));
+        var response = await api.Login("asha@example.com");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var cookie = response.Headers.GetValues("Set-Cookie").First();
+        Assert.StartsWith(SessionMiddleware.HttpCookieName + "=", cookie);
+        Assert.DoesNotContain("Secure", cookie);
+        Assert.Contains("HttpOnly", cookie);
+        await api.Get("/auth/me").Expect(HttpStatusCode.OK);
+        await api.Post("/auth/activity", headers: new Dictionary<string, string> { ["Origin"] = "http://testserver" }).Expect(HttpStatusCode.OK);
+        await api.Post("/auth/activity", headers: new Dictionary<string, string> { ["Origin"] = "http://evil.example" }).Expect(HttpStatusCode.Forbidden);
+        var logout = await api.Post("/auth/logout").Expect(HttpStatusCode.NoContent);
+        Assert.StartsWith(SessionMiddleware.HttpCookieName + "=;", logout.Headers.GetValues("Set-Cookie").First());
+    }
+
+    [Fact]
+    public async Task HttpsModeIgnoresThePlainHttpCookieAndPlainHttpOrigins()
+    {
+        var user = await MakeUser("asha@example.com");
+        var api = await SignedIn(user);
+        var token = api.Cookies[SessionMiddleware.CookieName]!.Value;
+        Assert.NotEmpty(token);
+        var other = Client();
+        var response = await other.Get("/auth/me", new Dictionary<string, string> { ["Cookie"] = $"{SessionMiddleware.HttpCookieName}={token}" });
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+        // Outside development and tests, an http:// origin is only accepted in plain-HTTP mode.
+        var production = Client(AppWith(new Dictionary<string, string?> { ["PLANWISE_ENV"] = "production" }));
+        await production.Login(user.Email);
+        await production.Post("/auth/activity", headers: new Dictionary<string, string> { ["Origin"] = "http://testserver" }).Expect(HttpStatusCode.Forbidden);
+        await production.Post("/auth/activity", headers: new Dictionary<string, string> { ["Origin"] = "https://testserver" }).Expect(HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task MeSaysWhoMayUseMeetingsAndAi()
+    {
+        var plain = await MakeUser("asha@example.com");
+        var named = await MakeUser("bikash@example.com");
+        var admin = await MakeUser("admin@example.com", isAdmin: true);
+        await using (var db = Env.Db())
+            await db.Users.Where(u => u.Id == named.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.AiAccess, true));
+        var ai = (await (await SignedIn(plain)).Get("/auth/me").Ok())["ai"]!;
+        Assert.Equal("{\"access\":false,\"ai_ready\":false,\"meetings_ready\":false}", ai.ToJsonString());
+        Assert.True((bool)(await (await SignedIn(named)).Get("/auth/me").Ok())["ai"]!["access"]!);
+        var forAdmin = (await (await SignedIn(admin)).Get("/auth/me").Ok())["ai"]!;
+        Assert.True((bool)forAdmin["access"]!);
+        // No outside service is set up on a new server.
+        Assert.False((bool)forAdmin["ai_ready"]!);
+        Assert.False((bool)forAdmin["meetings_ready"]!);
+    }
+
+    [Fact]
+    public async Task BuilderCreditOnEveryResponseAndEmail()
+    {
+        // The Wisp-tech credit is part of Planwise (see NOTICE).
+        var health = await Client().Get("/health");
+        Assert.Equal("Wisp-tech", health.Headers.GetValues("X-Built-By").Single());
+        var refused = await Client().Get("/auth/me");
+        Assert.Equal("Wisp-tech", refused.Headers.GetValues("X-Built-By").Single());
+        var settings = TestEnv.MakeSettings(new Dictionary<string, string?> { ["SMTP_HOST"] = "smtp.example.com", ["SMTP_FROM"] = "planwise@example.com" });
+        var message = Planwise.Core.Mail.BuildMessage(settings, "a@example.com", "Hello", "Body");
+        Assert.Contains("Sent by Planwise, built by Wisp-tech.", message.TextBody);
+    }
+
+    [Fact]
     public async Task AForeignOriginIsRefused()
     {
         var user = await MakeUser("asha@example.com");

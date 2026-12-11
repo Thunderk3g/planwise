@@ -23,8 +23,8 @@ need web/src/components/app-shell.tsx '<BuiltBy className="px-2.5 pb-1 pt-3" />'
 need web/src/components/app-shell.tsx "Planwise · Built by Wisp-tech"
 need web/src/app/layout.tsx 'creator: "Wisp-tech"'
 need web/src/proxy.ts "brand/"
-need api/app/core/middleware.py '(b"x-built-by", b"Wisp-tech")'
-need api/app/core/mail.py "Sent by Planwise, built by Wisp-tech."
+need api/src/Planwise.Api/Http/Middleware.cs 'headers["X-Built-By"] = "Wisp-tech"'
+need api/src/Planwise.Api/Core/Mail.cs "Sent by Planwise, built by Wisp-tech."
 need deploy/caddy/common.caddy 'X-Built-By "Wisp-tech"'
 need deploy/caddy/srv/errors/restarting.html "Planwise is built by Wisp-tech."
 

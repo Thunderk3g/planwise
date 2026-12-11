@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using Planwise.Authz;
 using Planwise.Data;
 using Planwise.Http;
@@ -161,6 +162,37 @@ public partial class AuthzTests(TestEnv env) : ApiTest(env)
             var response = await Call(world.Viewer, method, Fill(pattern, world.Values));
             Assert.True(response.StatusCode is not (HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden or HttpStatusCode.NotFound),
                 $"{method} {pattern}: {(int)response.StatusCode} {await response.Content.ReadAsStringAsync()}");
+        }
+    }
+
+    [Fact]
+    public async Task MeetingsAndAiNeedTheCapabilityAsWellAsTheRole()
+    {
+        // A member, and even a project admin, is refused until a global admin names them.
+        var gatedActions = Registry.Actions.Values.Where(a => a.Capability == "ai").ToList();
+        Assert.True(gatedActions.Count >= 12, $"{gatedActions.Count} actions need the capability");
+        Assert.All(gatedActions, a => Assert.Equal("member", a.MinRole));
+        Assert.All(gatedActions, a => Assert.False(a.AllowRequester));
+        Assert.All(gatedActions, a => Assert.Contains(a.Resource, Registry.ProjectResources));
+
+        var world = await MakeWorld();
+        var lead = await MakeUser("lead@example.com");
+        await using (var db = Env.Db())
+        {
+            var projectId = await db.Projects.Where(p => p.Key == "PRJ").Select(p => p.Id).SingleAsync();
+            db.ProjectMembers.Add(new ProjectMember { ProjectId = projectId, UserId = lead.Id, Role = "admin" });
+            await db.SaveChangesAsync();
+        }
+        var leadApi = await SignedIn(lead);
+        // The routes arrive with the meetings port; every one of them is then checked here.
+        foreach (var (method, pattern, _) in ProjectRoutes().Where(r => r.Action!.Capability == "ai"))
+        {
+            var url = Fill(pattern, world.Values);
+            foreach (var api in new[] { world.Member, leadApi })
+            {
+                var response = await Call(api, method, url);
+                Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{method} {pattern}: {(int)response.StatusCode}");
+            }
         }
     }
 

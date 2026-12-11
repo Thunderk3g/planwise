@@ -127,6 +127,7 @@ public static class Auth
             ["build"] = settings.Version,
             ["time_zone"] = settings.Tz,
             ["smtp_configured"] = settings.SmtpConfigured,
+            ["ai"] = await Integrations.PublicStateAsync(db, settings, actor),
             ["session"] = SessionDeadlines(actor),
         };
     }

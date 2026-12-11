@@ -19,6 +19,8 @@ namespace Planwise.Http;
 public sealed class SessionMiddleware(RequestDelegate next, Settings settings, RateLimiter limiter, ILogger<SessionMiddleware> log)
 {
     public const string CookieName = "__Host-planwise_session";
+    /// <summary>CADDY_TLS=off (plain HTTP): browsers refuse __Host- and Secure cookies without HTTPS.</summary>
+    public const string HttpCookieName = "planwise_session";
     public static readonly TimeSpan IdleTimeout = TimeSpan.FromMinutes(30);
     public static readonly TimeSpan AbsoluteTimeout = TimeSpan.FromHours(8);
     private static readonly HashSet<string> SafeMethods = ["GET", "HEAD", "OPTIONS"];
@@ -44,10 +46,11 @@ public sealed class SessionMiddleware(RequestDelegate next, Settings settings, R
     public static string Iso(DateTime value) =>
         DateTime.SpecifyKind(value, DateTimeKind.Utc).ToString("yyyy-MM-dd'T'HH:mm:ss.ffffff'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
-    public static string SessionCookie(string token, int maxAge) =>
-        $"{CookieName}={token}; Path=/; Max-Age={maxAge}; HttpOnly; Secure; SameSite=Lax";
+    public static string SessionCookie(string token, int maxAge, bool plainHttp = false) => plainHttp
+        ? $"{HttpCookieName}={token}; Path=/; Max-Age={maxAge}; HttpOnly; SameSite=Lax"
+        : $"{CookieName}={token}; Path=/; Max-Age={maxAge}; HttpOnly; Secure; SameSite=Lax";
 
-    public static string ClearSessionCookie() => $"{CookieName}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax";
+    public static string ClearSessionCookie(bool plainHttp = false) => SessionCookie("", 0, plainHttp);
 
     public async Task InvokeAsync(HttpContext http, PlanwiseDb db)
     {
@@ -72,7 +75,8 @@ public sealed class SessionMiddleware(RequestDelegate next, Settings settings, R
             return;
         }
 
-        var token = http.Request.Cookies[CookieName];
+        // Only the cookie of the mode this server runs in is read.
+        var token = http.Request.Cookies[settings.PlainHttp ? HttpCookieName : CookieName];
         if (string.IsNullOrEmpty(token))
         {
             await Errors.WriteAsync(http, "unauthenticated");
@@ -83,7 +87,7 @@ public sealed class SessionMiddleware(RequestDelegate next, Settings settings, R
         if (actor is null)
         {
             if (error is "session_expired_idle" or "session_expired_absolute")
-                http.Response.Headers.Append("Set-Cookie", ClearSessionCookie());
+                http.Response.Headers.Append("Set-Cookie", ClearSessionCookie(settings.PlainHttp));
             await Errors.WriteAsync(http, error!);
             return;
         }
@@ -115,7 +119,7 @@ public sealed class SessionMiddleware(RequestDelegate next, Settings settings, R
         if (separator <= 0) return false;
         var scheme = origin[..separator].ToLowerInvariant();
         var netloc = origin[(separator + 3)..].Split('/', '?', '#')[0].ToLowerInvariant();
-        var schemes = settings.IsDevelopment || settings.IsTest ? new[] { "https", "http" } : ["https"];
+        var schemes = settings.PlainHttp || settings.IsDevelopment || settings.IsTest ? new[] { "https", "http" } : ["https"];
         return schemes.Contains(scheme) && host.Length > 0 && netloc == host;
     }
 
