@@ -185,6 +185,16 @@ Practise the restore drill (ops.md, Backups) every quarter on a VM of the real s
 
 `scripts/load-test.sh` drives the stack through Caddy the way people use it: sign-in, home, My Work, boards, lists, issues with comments and history, search, notifications, creating and editing issues, moving cards, comments, time logs, and the background polling of the web app. One person in five works in the help desk (agents, requesters, managers) when a service desk project exists.
 
+Each step sends the requests the web app sends for that page, with the same parameters. The managers' three steps are the tabs of the Support page:
+
+| Step | Requests |
+|---|---|
+| `support_overview` | `GET /support/overview`, for every ticket or with `from` and `to`; now and then one client's open tickets, `GET /support/desks` and `GET /support/client-tickets?client_id=` |
+| `sla_report` | `GET /support/desks` and `GET /clients` for the filters, then `GET /support/sla-report` with `limit=100` and, as the page opens, `from` 30 days back; now and then a level, client, desk or other dates, and "Show more" (`limit=200`, up to 500) |
+| `time_report` | `GET /clients` (and `GET /admin/users` for an admin) for the filters, then `GET /support/time-report?from=&to=&include_rows=false` for the current week, an earlier week, or a month or quarter |
+
+Until this was corrected, `time_report` asked for `GET /reports/time` (the Reports area's time by person, another report) and `sla_report` sent no `limit`, which asks for 500 rows instead of the page's 100. Numbers for these two steps from runs before the correction do not compare with later ones.
+
 Run it on a test VM of the planned size, never on the live one: it needs `PLANWISE_ENV=development` and `PLANWISE_DOMAIN=planwise.test`, creates test accounts and writes test data. An empty database gives flattering numbers, so restore a recent backup first. The test people then work in their own test project, but lists, search and reports run against tables of the real size.
 
 ```

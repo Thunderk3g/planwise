@@ -9,7 +9,8 @@ the open board every 20 s, My Work and the queue every 60 s, the activity ping e
 
 A share of the people work in the help desk instead: agents (queue, open a ticket, reply,
 internal note, change status), requesters (portal list, raise a ticket, reply) and managers
-(support overview, SLA report, time report).
+(the three tabs of the Support page: overview, SLA report, time report). Every step sends the
+requests the web app sends for that page, with the same parameters.
 
 Run with scripts/load-test.sh, or directly against any stack:
 
@@ -251,10 +252,12 @@ class Person:
         self.http = Client(args.base_url, stats, ip)
         self.role = persona(number, args.support_share)
         self.user_id = ""
+        self.is_admin = False
         self.today = datetime.datetime.now(datetime.timezone.utc).date()
         self.my_projects: list[dict] = []
         self.desks: list[dict] = []          # desk projects this person is a member of
         self.context_at: dict[str, float] = {}
+        self.pickers: dict[str, tuple[float, list[dict]]] = {}
         self.statuses: dict[str, list[dict]] = {}
         self.members: dict[str, list[dict]] = {}
         self.boards: dict[str, dict] = {}    # project key -> {"etag", "columns", "issues"}
@@ -335,6 +338,7 @@ class Person:
             if status == 200 and isinstance(me, dict):
                 self.http.csrf = me.get("csrf_token", "")
                 self.user_id = (me.get("user") or {}).get("id", "")
+                self.is_admin = bool((me.get("user") or {}).get("is_admin"))
                 with self.stats.lock:
                     self.stats.signed_in.append(time.time() - self.stats.started)
                 return True
@@ -769,29 +773,79 @@ class Person:
                   {"satisfaction": self.rng.choice([3, 4, 4, 5, 5]), "comment": self.text(0, 8)})
 
     # --- help desk: managers ----------------------------------------------------------------------
-    def date_range(self) -> str:
-        days = self.rng.choice([7, 30, 30, 90])
-        return f"from={(self.today - datetime.timedelta(days=days)).isoformat()}&to={self.today.isoformat()}"
+    # The Support page, one step per tab. The requests and their parameters are the web app's
+    # (web/src/components/support): keep the two in step.
+    def day(self, days_ago: int) -> str:
+        return (self.today - datetime.timedelta(days=days_ago)).isoformat()
+
+    def picker(self, path: str) -> list[dict]:
+        """The list behind a filter's picker. The web app keeps an answer for 15 seconds."""
+        kept = self.pickers.get(path)
+        if kept is None or time.time() - kept[0] >= 15:
+            data = self.get(path, path)
+            if isinstance(data, dict):  # GET /admin/users answers {"users": [...]}
+                data = data.get("users")
+            kept = self.pickers[path] = (time.time(), data if isinstance(data, list) else [])
+        return kept[1]
 
     def support_overview(self) -> None:
+        """Overview tab: every ticket, or the tickets raised between two dates."""
         self.web("/support", "/support")
-        self.get("/clients", "/clients")
-        self.get("/support/overview", "/support/overview" + ("?" + self.date_range() if self.rng.random() < 0.5 else ""))
+        dates = {}
+        if self.rng.random() < 0.5:
+            dates = {"from": self.day(self.rng.choice([7, 30, 30, 90])), "to": self.day(0)}
+        data = self.get("/support/overview", "/support/overview" + ("?" + urllib.parse.urlencode(dates) if dates else ""))
         self.show("support")
+        rows = [r for r in data.get("by_client") or [] if isinstance(r, dict)] if isinstance(data, dict) else []
+        if rows and self.rng.random() < 0.25:  # open one client's row: its open tickets, desk by desk
+            client = self.rng.choice(rows).get("client") or {}
+            self.picker("/support/desks")
+            self.get("/support/client-tickets", "/support/client-tickets?" + urllib.parse.urlencode({"client_id": client.get("id") or "none"}))
 
     def sla_report(self) -> None:
+        """SLA report tab. As opened it shows the targets due in the last 30 days, and it asks for
+        100 rows at a time ("Show more" asks for 100 more, up to 500)."""
         self.web("/support", "/support?tab=sla")
-        filters = [self.date_range()] if self.rng.random() < 0.6 else []
+        desks = self.picker("/support/desks")
+        clients = self.picker("/clients")
+        filters: dict[str, str] = {}  # in the order the web app writes them
         if self.rng.random() < 0.3:
-            filters.append("level=" + self.rng.choice(["L1", "L2", "L3"]))
-        if self.desks and self.rng.random() < 0.3:
-            filters.append("project_key=" + self.rng.choice(self.desks)["key"])
-        self.get("/support/sla-report", "/support/sla-report" + ("?" + "&".join(filters) if filters else ""))
+            filters["level"] = self.rng.choice(["L1", "L2", "L3"])
+        if clients and self.rng.random() < 0.15:
+            filters["client_id"] = self.rng.choice(clients)["id"]
+        if desks and self.rng.random() < 0.3:
+            filters["project_key"] = self.rng.choice(desks)["key"]
+        due_from = self.rng.choice([30] * 7 + [7, 90, None])  # None: "Due from" emptied, all dates
+        if due_from is not None:
+            filters["from"] = self.day(due_from)
+        if self.rng.random() < 0.1:
+            filters["to"] = self.day(0)
+        limit = 100
+        while True:
+            data = self.get("/support/sla-report", "/support/sla-report?" + urllib.parse.urlencode({**filters, "limit": limit}))
+            shown = len(data.get("items") or []) if isinstance(data, dict) else 0
+            more = isinstance(data, dict) and int(data.get("total") or 0) > shown
+            if not more or limit >= 500 or self.rng.random() >= 0.2:
+                break
+            limit += 100
         self.show("support")
 
     def time_report(self) -> None:
+        """Time report tab: this week as opened, another week with the arrows, at most 92 days.
+        The page shows totals only, so it asks for the answer without the detail rows."""
         self.web("/support", "/support?tab=time")
-        self.get("/reports/time", "/reports/time?" + self.date_range())
+        clients = self.picker("/clients")
+        people = self.picker("/admin/users") if self.is_admin else []  # the Person filter is the admins'
+        monday = self.today - datetime.timedelta(days=self.today.weekday() + 7 * self.rng.choice([0, 0, 0, 0, 1, 1, 2]))
+        query = {"from": monday.isoformat(), "to": (monday + datetime.timedelta(days=6)).isoformat()}
+        if self.rng.random() < 0.15:  # typed dates: a month or a quarter
+            query = {"from": self.day(self.rng.choice([30, 90])), "to": self.day(0)}
+        if people and self.rng.random() < 0.3:
+            query["user_id"] = self.rng.choice(people)["id"]
+        if clients and self.rng.random() < 0.2:
+            query["client_id"] = self.rng.choice(clients)["id"]
+        query["include_rows"] = "false"
+        self.get("/support/time-report", "/support/time-report?" + urllib.parse.urlencode(query))
         self.show("support")
 
 
