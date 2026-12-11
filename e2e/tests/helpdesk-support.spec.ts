@@ -73,14 +73,15 @@ test("a link to a week of the time report opens that week", async ({ page }) => 
 test("a client's open tickets on every desk come with one request", async ({ page }) => {
   await signIn(page, "admin", "/support");
   const clients = page.getByRole("table", { name: "Tickets by client, most open first" });
-  // Most open tickets first, and seed-e2e leaves one ticket open: the first client has some.
+  // Most open tickets first, and seed-e2e leaves one ticket open: the first client has some,
+  // on whichever desk (with demo data that is not the E2E desk).
   const first = clients.getByRole("button").first();
   await expect(first).toBeVisible();
 
   const asked: string[] = [];
   page.on("request", (request) => asked.push(apiPath(request.url())));
   await first.click();
-  const desk = page.getByRole("region", { name: "E2E Help desk tickets" });
+  const desk = page.getByRole("region", { name: / tickets$/ }).first();
   await expect(desk.getByRole("listitem").first()).toBeVisible();
   await expect(desk.getByRole("link", { name: /in the queue$/ })).toBeVisible();
 
