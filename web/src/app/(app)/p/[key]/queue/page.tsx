@@ -13,7 +13,7 @@ import { useServiceDesk } from "@/components/tickets/desk-data";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { NO_CLIENT, QUEUE_VIEWS, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
@@ -80,7 +80,7 @@ export default function QueuePage() {
   return (
     <div className="flex flex-col gap-4">
       {!project.service_desk_enabled ? (
-        <Alert tone="info">
+        <Alert variant="info">
           The help portal is off for this project, so no new tickets arrive.
           {isAdmin ? (
             <>
@@ -126,7 +126,7 @@ export default function QueuePage() {
         <div className="flex flex-wrap items-end gap-3">
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             Request type
-            <Select className="h-9 w-48 text-foreground" value={requestType} onChange={(e) => setParam({ request_type_id: e.target.value })}>
+            <NativeSelect className="h-9 w-48 text-foreground" value={requestType} onChange={(e) => setParam({ request_type_id: e.target.value })}>
               <option value="">All types</option>
               {types.map((type) => (
                 <option key={type.id} value={type.id}>
@@ -134,11 +134,11 @@ export default function QueuePage() {
                   {type.is_active ? "" : " (inactive)"}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             Client
-            <Select className="h-9 w-44 text-foreground" value={clientId} onChange={(e) => setParam({ client_id: e.target.value })}>
+            <NativeSelect className="h-9 w-44 text-foreground" value={clientId} onChange={(e) => setParam({ client_id: e.target.value })}>
               <option value="">All clients</option>
               <option value={NO_CLIENT}>No client</option>
               {clientChoices.map((client) => (
@@ -146,18 +146,18 @@ export default function QueuePage() {
                   {client.name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             Level
-            <Select className="h-9 w-32 text-foreground" value={level} onChange={(e) => setParam({ level: e.target.value })}>
+            <NativeSelect className="h-9 w-32 text-foreground" value={level} onChange={(e) => setParam({ level: e.target.value })}>
               <option value="">All levels</option>
               {SUPPORT_LEVELS.map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </label>
           {filtered ? (
             <Button variant="ghost" size="sm" onClick={() => setParam({ request_type_id: "", client_id: "", level: "" })}>

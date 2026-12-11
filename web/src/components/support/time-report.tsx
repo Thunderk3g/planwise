@@ -11,7 +11,7 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Select } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet } from "@/lib/api";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
 import { NO_CLIENT, clientName, daysBetween, weekOf } from "@/lib/tickets";
@@ -90,7 +90,7 @@ export function TimeReportTab() {
         </div>
         {isAdmin ? (
           <FilterField label="Person">
-            <Select className="h-9 w-48 text-foreground" value={userId} onChange={(e) => setUserId(e.target.value)}>
+            <NativeSelect className="h-9 w-48 text-foreground" value={userId} onChange={(e) => setUserId(e.target.value)}>
               <option value="">Everyone</option>
               {staff.map((user) => (
                 <option key={user.id} value={user.id}>
@@ -98,13 +98,13 @@ export function TimeReportTab() {
                   {user.is_active ? "" : " (deactivated)"}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </FilterField>
         ) : null}
         <ClientFilter value={clientId} onChange={setClientId} known={report.data?.by_client.map((row) => row.client)} />
       </div>
       {problem ? (
-        <Alert tone="warn">{problem}</Alert>
+        <Alert variant="warning">{problem}</Alert>
       ) : report.isPending ? (
         <Loading />
       ) : report.error ? (

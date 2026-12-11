@@ -15,8 +15,8 @@ import { useDeskUploader } from "@/components/tickets/uploads";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Textarea } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Textarea } from "@/components/ui/textarea";
 import { ApiError, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
 import { formatDateTime, relativeTime } from "@/lib/format";
@@ -32,7 +32,7 @@ export function PortalTicketView({ issueKey }: { issueKey: string }) {
   if (ticket.error) {
     if (ticket.error instanceof ApiError && ticket.error.status === 404) {
       return (
-        <Alert tone="danger">
+        <Alert variant="destructive">
           We can&apos;t find the request {issueKey}. Only the person who raised a request can see it here.{" "}
           <Link href="/portal/tickets" className="font-medium underline">
             Go to My tickets
@@ -159,7 +159,7 @@ function Conversation({ ticket, onReplied }: { ticket: PortalTicket; onReplied: 
               <div className="flex min-w-0 flex-1 flex-col gap-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
                   <strong>{comment.author.id === me.user.id ? "You" : comment.author.display_name}</strong>
-                  {comment.is_agent ? <Badge tone="in_progress">Support team</Badge> : null}
+                  {comment.is_agent ? <Badge variant="in_progress">Support team</Badge> : null}
                   <time dateTime={comment.created_at} title={formatDateTime(comment.created_at)} className="text-xs text-muted-foreground">
                     {relativeTime(comment.created_at)}
                   </time>
@@ -178,9 +178,9 @@ function Conversation({ ticket, onReplied }: { ticket: PortalTicket; onReplied: 
         }}
       >
         {ticket.resolved ? (
-          <Alert tone="info">This request is resolved. Sending a reply opens it again.</Alert>
+          <Alert variant="info">This request is resolved. Sending a reply opens it again.</Alert>
         ) : ticket.waiting_on === "requester" ? (
-          <Alert tone="warn">The team is waiting for your reply.</Alert>
+          <Alert variant="warning">The team is waiting for your reply.</Alert>
         ) : null}
         <MarkdownEditor
           label="Reply"
@@ -190,7 +190,7 @@ function Conversation({ ticket, onReplied }: { ticket: PortalTicket; onReplied: 
           rows={4}
           placeholder="Write a reply. You can attach files."
         />
-        {send.error ? <Alert tone="danger">{errors.body ?? errorText(send.error)}</Alert> : null}
+        {send.error ? <Alert variant="destructive">{errors.body ?? errorText(send.error)}</Alert> : null}
         <div>
           <Button type="submit" disabled={send.isPending || !draft.value.trim()}>
             {send.isPending ? "Sending…" : ticket.resolved ? "Reply and reopen" : "Send reply"}
@@ -216,13 +216,13 @@ function ResolveButton({ ticket, onResolved }: { ticket: PortalTicket; onResolve
       <Button variant="outline" onClick={() => setConfirming(true)}>
         Mark as resolved
       </Button>
-      <Dialog
+      <Modal
         open={confirming}
         onClose={() => setConfirming(false)}
         title={`Mark ${ticket.key} as resolved?`}
         description="The team stops working on it. If you need more help later, reply to open it again."
       >
-        {resolve.error ? <Alert tone="danger">{errorText(resolve.error)}</Alert> : null}
+        {resolve.error ? <Alert variant="destructive">{errorText(resolve.error)}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirming(false)}>
             Cancel
@@ -231,7 +231,7 @@ function ResolveButton({ ticket, onResolved }: { ticket: PortalTicket; onResolve
             {resolve.isPending ? "Resolving…" : "Mark as resolved"}
           </Button>
         </div>
-      </Dialog>
+      </Modal>
     </div>
   );
 }
@@ -306,7 +306,7 @@ function Rating({ ticket, onSaved }: { ticket: PortalTicket; onSaved: (t: Portal
         <span className="font-medium">Anything to add? (optional)</span>
         <Textarea value={comment} maxLength={1000} rows={3} onChange={(e) => setComment(e.target.value)} />
       </label>
-      {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+      {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={value === null || save.isPending}>
           {save.isPending ? "Saving…" : "Send rating"}

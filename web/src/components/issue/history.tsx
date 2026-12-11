@@ -2,7 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { ErrorState, Loading } from "@/components/page";
+import { ErrorState, ListSkeleton } from "@/components/page";
+import { UserAvatar } from "@/components/user-avatar";
 import { apiGet } from "@/lib/api";
 import { formatDueDate, relativeTime, formatDateTime } from "@/lib/format";
 import { PRIORITY_LABEL, TYPE_LABEL } from "@/lib/issues";
@@ -91,20 +92,24 @@ export function History({ issueKey, version }: { issueKey: string; version?: str
     queryKey: ["history", issueKey, version],
     queryFn: () => apiGet<HistoryEvent[]>(`/issues/${issueKey}/history`),
   });
-  if (history.isPending) return <Loading />;
-  if (history.error) return <ErrorState error={history.error} />;
+  if (history.isPending) return <ListSkeleton rows={3} />;
+  if (history.error) return <ErrorState error={history.error} onRetry={() => void history.refetch()} />;
   return (
     <ol className="flex flex-col gap-3">
-      {[...history.data].reverse().map((event) => (
-        <li key={event.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
-          <span>
-            <strong>{event.actor?.display_name ?? "Planwise"}</strong> {describe(event)}
-          </span>
-          <time dateTime={event.created_at} title={formatDateTime(event.created_at)} className="text-xs text-muted-foreground">
-            {relativeTime(event.created_at)}
-          </time>
-        </li>
-      ))}
+      {[...history.data].reverse().map((event) => {
+        const name = event.actor?.display_name ?? "Planwise";
+        return (
+          <li key={event.id} className="flex gap-2.5 text-sm">
+            <UserAvatar name={name} className="mt-px" />
+            <span className="min-w-0 break-words">
+              <strong className="font-semibold">{name}</strong> {describe(event)}{" "}
+              <time dateTime={event.created_at} title={formatDateTime(event.created_at)} className="text-xs whitespace-nowrap text-muted-foreground">
+                {relativeTime(event.created_at)}
+              </time>
+            </span>
+          </li>
+        );
+      })}
     </ol>
   );
 }

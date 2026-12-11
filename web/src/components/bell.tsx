@@ -1,14 +1,20 @@
 "use client";
 
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BellIcon, BellOffIcon, CheckCheckIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 
+import { SwitchField } from "@/components/form";
+import { EmptyState, ErrorState, ListSkeleton } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet, apiPost } from "@/lib/api";
-import { relativeTime } from "@/lib/format";
+import { formatDateTime, relativeTime } from "@/lib/format";
+import { notify } from "@/lib/notify";
 import { TICKET_NOTIFICATION_TAG } from "@/lib/tickets";
 import type { NotificationItem, NotificationPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -21,41 +27,41 @@ export function useMarkRead() {
   });
 }
 
-/** `allHref`: where "See all notifications" goes (the help portal has its own page). */
-export function Bell({ allHref = "/notifications" }: { allHref?: string }) {
-  const router = useRouter();
+function useReadAll() {
   const queryClient = useQueryClient();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  const count = useQuery({
+  return useMutation({
+    mutationFn: () => apiPost("/notifications/read-all"),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+      notify.success("All notifications marked as read.");
+    },
+    onError: (error) => notify.error(error),
+  });
+}
+
+function useUnreadCount() {
+  return useQuery({
     queryKey: ["notifications", "count"],
     queryFn: () => apiGet<{ unread: number }>("/notifications/unread-count"),
     refetchInterval: (query) => (query.state.error ? false : 60_000),
   });
+}
+
+/**
+ * The bell in the top bar: the unread count, and the latest notifications in a pop-up.
+ * `allHref`: where "See all notifications" goes (the help portal has its own page).
+ */
+export function Bell({ allHref = "/notifications" }: { allHref?: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const count = useUnreadCount();
   const list = useQuery({
     queryKey: ["notifications", "latest"],
     queryFn: () => apiGet<NotificationPage>("/notifications?limit=15"),
     enabled: open,
   });
   const markRead = useMarkRead();
-  const readAll = useMutation({
-    mutationFn: () => apiPost("/notifications/read-all"),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["notifications"] }),
-  });
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
+  const readAll = useReadAll();
 
   const unread = count.data?.unread ?? 0;
   const go = (item: NotificationItem) => {
@@ -63,82 +69,103 @@ export function Bell({ allHref = "/notifications" }: { allHref?: string }) {
     if (!item.read_at) markRead.mutate(item.id);
     router.push(item.link);
   };
+  const items = list.data?.items ?? [];
 
   return (
-    <div className="relative" ref={ref}>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"}
-        aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
-        className="relative"
-      >
-        <span aria-hidden className="text-lg">
-          🔔
-        </span>
-        {unread ? (
-          <span aria-hidden className="absolute -right-0.5 -top-0.5 min-w-5 rounded-full bg-danger px-1 text-center text-[11px] font-bold leading-5 text-white">
-            {unread > 99 ? "99+" : unread}
-          </span>
-        ) : null}
-      </Button>
-      {open ? (
-        <div className="absolute right-0 z-40 mt-2 w-[min(24rem,calc(100vw-1.5rem))] rounded-md border bg-card shadow-lg" role="dialog" aria-label="Notifications">
-          <div className="flex items-center justify-between border-b px-3 py-2">
-            <span className="font-semibold">Notifications</span>
-            {unread ? (
-              <Button variant="link" size="sm" className="text-xs" onClick={() => readAll.mutate()}>
-                Mark all as read
-              </Button>
-            ) : null}
-          </div>
-          <ul className="max-h-96 overflow-y-auto">
-            {list.isPending ? (
-              <li className="px-3 py-4 text-sm text-muted-foreground">Loading…</li>
-            ) : (list.data?.items ?? []).length === 0 ? (
-              <li className="px-3 py-6 text-center text-sm text-muted-foreground">You&apos;re all caught up.</li>
-            ) : (
-              list.data!.items.map((item) => <BellItem key={item.id} item={item} onOpen={go} />)
-            )}
-          </ul>
-          <Link href={allHref} className="block border-t px-3 py-2 text-center text-sm hover:bg-accent" onClick={() => setOpen(false)}>
-            See all notifications
-          </Link>
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="ghost" size="icon" aria-label={unread ? `Notifications, ${unread} unread` : "Notifications"} className="relative">
+          <BellIcon aria-hidden className="size-[18px]" />
+          {unread ? (
+            <span aria-hidden className="absolute -top-0.5 -right-0.5 min-w-5 rounded-full bg-destructive px-1 text-center text-[11px] leading-5 font-bold text-white dark:bg-[#b3362c]">
+              {unread > 99 ? "99+" : unread}
+            </span>
+          ) : null}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" aria-label="Notifications" className="flex w-[min(24rem,calc(100vw-1.5rem))] flex-col gap-0 p-0">
+        <div className="flex min-h-11 items-center justify-between gap-2 border-b px-3 py-1.5">
+          <h2 className="font-semibold">Notifications</h2>
+          {unread ? (
+            <Button variant="ghost" size="sm" disabled={readAll.isPending} onClick={() => readAll.mutate()}>
+              <CheckCheckIcon aria-hidden />
+              Mark all as read
+            </Button>
+          ) : null}
         </div>
-      ) : null}
-    </div>
+        {list.isPending ? (
+          <div role="status" className="flex flex-col gap-3 px-3 py-3">
+            <span className="sr-only">Loading notifications</span>
+            <Skeleton className="h-4 w-4/5" />
+            <Skeleton className="h-4 w-3/5" />
+            <Skeleton className="h-4 w-2/3" />
+          </div>
+        ) : list.error ? (
+          <ErrorState error={list.error} onRetry={() => void list.refetch()} className="m-3" />
+        ) : items.length === 0 ? (
+          <p className="px-3 py-8 text-center text-sm text-muted-foreground">You&apos;re all caught up.</p>
+        ) : (
+          <ul className="max-h-[min(24rem,60dvh)] divide-y overflow-y-auto">
+            {items.map((item) => (
+              <BellItem key={item.id} item={item} onOpen={go} />
+            ))}
+          </ul>
+        )}
+        <Link
+          href={allHref}
+          className="rounded-b-md border-t px-3 py-2.5 text-center text-sm font-medium text-primary outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset"
+          onClick={() => setOpen(false)}
+        >
+          See all notifications
+        </Link>
+      </PopoverContent>
+    </Popover>
   );
 }
 
+/** One notification: a button that opens what it is about. Unread ones have a dot and bolder text. */
 export function BellItem({ item, onOpen }: { item: NotificationItem; onOpen: (item: NotificationItem) => void }) {
+  const unread = !item.read_at;
+  // Help-desk kinds (a new ticket, a reply, an SLA breach) carry a short tag before the text.
   const tag = TICKET_NOTIFICATION_TAG[item.kind];
   return (
     <li>
       <button
         type="button"
         onClick={() => onOpen(item)}
-        className={cn("flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm hover:bg-accent", !item.read_at && "bg-accent/40")}
+        className={cn(
+          "flex w-full items-start gap-2.5 px-3 py-2.5 text-left text-sm outline-none hover:bg-accent focus-visible:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:ring-inset",
+          unread && "bg-selected/50",
+        )}
       >
-        <span className={cn(!item.read_at && "font-medium")}>
-          {!item.read_at ? <span className="mr-1 inline-block h-2 w-2 rounded-full bg-primary" aria-label="Unread" /> : null}
-          {tag ? (
-            <Badge tone={tag.tone} className="mr-1.5 align-middle">
-              {tag.label}
-            </Badge>
-          ) : null}
-          {item.text}
+        <span className="flex h-5 w-2 shrink-0 items-center">
+          {unread ? <span role="img" aria-label="Unread" className="size-2 rounded-full bg-primary" /> : null}
         </span>
-        <span className="text-xs text-muted-foreground">{relativeTime(item.created_at)}</span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <span className={cn("break-words", unread && "font-medium")}>
+            {tag ? (
+              <Badge variant={tag.tone} className="mr-1.5 align-middle">
+                {tag.label}
+              </Badge>
+            ) : null}
+            {item.text}
+          </span>
+          <time dateTime={item.created_at} title={formatDateTime(item.created_at)} className="text-xs text-muted-foreground">
+            {relativeTime(item.created_at)}
+          </time>
+        </span>
       </button>
     </li>
   );
 }
 
+/** The Notifications page: everything, newest first, with "Only unread" and "Mark all as read". */
 export function NotificationList() {
   const router = useRouter();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const markRead = useMarkRead();
+  const readAll = useReadAll();
+  const count = useUnreadCount();
   const query = useInfiniteQuery({
     queryKey: ["notifications", "all", unreadOnly],
     queryFn: ({ pageParam }) =>
@@ -147,17 +174,30 @@ export function NotificationList() {
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   });
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
+  const unread = count.data?.unread ?? 0;
   return (
-    <div className="flex flex-col gap-3">
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} /> Only unread
-      </label>
+    <div className="flex max-w-3xl flex-col gap-3">
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <SwitchField label="Only unread" checked={unreadOnly} onCheckedChange={setUnreadOnly} />
+        {unread ? (
+          <Button variant="outline" size="sm" disabled={readAll.isPending} onClick={() => readAll.mutate()}>
+            <CheckCheckIcon aria-hidden />
+            Mark all as read
+          </Button>
+        ) : null}
+      </div>
       {query.isPending ? (
-        <p role="status">Loading…</p>
+        <ListSkeleton rows={6} />
+      ) : query.error ? (
+        <ErrorState error={query.error} onRetry={() => void query.refetch()} />
       ) : items.length === 0 ? (
-        <p className="text-muted-foreground">Nothing here.</p>
+        <EmptyState icon={<BellOffIcon />} title={unreadOnly ? "Nothing unread" : "No notifications yet"}>
+          {unreadOnly
+            ? "You have read everything. Turn off “Only unread” to see earlier notifications."
+            : "You'll be told here when someone assigns you a task, mentions you, or changes something you follow."}
+        </EmptyState>
       ) : (
-        <ul className="divide-y rounded-lg border bg-card">
+        <ul className="divide-y overflow-hidden rounded-lg border bg-card">
           {items.map((item) => (
             <BellItem
               key={item.id}
@@ -171,8 +211,8 @@ export function NotificationList() {
         </ul>
       )}
       {query.hasNextPage ? (
-        <Button variant="outline" className="self-center" onClick={() => void query.fetchNextPage()}>
-          Load more
+        <Button variant="outline" className="self-center" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
+          {query.isFetchingNextPage ? "Loading…" : "Load more"}
         </Button>
       ) : null}
     </div>

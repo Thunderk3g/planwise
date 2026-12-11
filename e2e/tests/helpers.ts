@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 export const PASSWORD = "e2e password 123";
 export const PEOPLE = {
@@ -58,4 +58,26 @@ export async function raiseTicket(page: Page, title: string, description = ""): 
   });
   expect(response.status()).toBe(201);
   return (await response.json()).key as string;
+}
+
+/**
+ * Choose from a shadcn (Radix) Select. It is not a <select>: the field is a button with the
+ * role "combobox", and its options are in a listbox that opens over the page, outside any
+ * dialog the field is in. So `selectOption` does not work; this does.
+ *
+ *   await choose(page, dialog.getByLabel("Priority"), "High");
+ *
+ * A plain <select> (NativeSelect: Assignee, Epic, the board's "Move to…") still takes
+ * `selectOption`.
+ */
+export async function choose(page: Page, field: Locator, option: string) {
+  await expect(field).toHaveRole("combobox");
+  await field.click();
+  await page.getByRole("listbox").getByRole("option", { name: option, exact: true }).click();
+  await expect(field).toContainText(option);
+}
+
+/** The "Create" button in the top bar of every page (the dialog has a Create button too). */
+export function createButton(page: Page) {
+  return page.getByRole("banner").getByRole("button", { name: "Create", exact: true });
 }

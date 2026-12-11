@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { raiseTicket, signIn, unique } from "./helpers";
+import { choose, raiseTicket, signIn, unique } from "./helpers";
 
 // seed-e2e sets up the help desk: project DESK ("E2E Help desk") with the request type
 // "IT problem", the agent Arjun Agent, the requester Rita Requester, and one old ticket.
@@ -83,7 +83,7 @@ test("an agent answers from the queue; the requester sees the reply, not the int
   expect(notices).not.toContain(note);
 
   // The agent resolves it; the requester sees that and rates the help.
-  await agent.getByLabel("Status").selectOption({ label: "Done" });
+  await choose(agent, agent.getByLabel("Status"), "Done");
   await expect(panel).toContainText("Time to resolve");
   await requester.reload();
   await expect(requester.getByText("This request is resolved. Sending a reply opens it again.")).toBeVisible();
@@ -129,7 +129,7 @@ test("an admin adds a client and assigns it to a ticket", async ({ browser, page
 
   // Close the ticket, so that repeated runs don't fill the open queue.
   await page.goto(`/i/${key}`);
-  await page.getByLabel("Status").selectOption({ label: "Done" });
+  await choose(page, page.getByLabel("Status"), "Done");
   await expect(page.getByRole("region", { name: "Help desk ticket" })).toContainText("Time to resolve");
 });
 

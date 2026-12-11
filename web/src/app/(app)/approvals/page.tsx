@@ -66,7 +66,7 @@ export default function ApprovalsPage() {
           </span>
         ) : null}
       </div>
-      {error ? <Alert tone="danger" className="mb-3">{errorText(error)}</Alert> : null}
+      {error ? <Alert variant="destructive" className="mb-3">{errorText(error)}</Alert> : null}
       {logs.isPending ? (
         <Loading />
       ) : logs.error ? (

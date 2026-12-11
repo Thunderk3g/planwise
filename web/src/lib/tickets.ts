@@ -1,15 +1,16 @@
 /** Service desk helpers shared by the help portal and the agent screens (docs/ticketing.md). */
 import type { ClientRef, PortalTicketState, QueueView, SlaState, SlaTarget, SupportLevel, WaitingOn } from "@/lib/types";
 
-export type BadgeTone = "neutral" | "todo" | "in_progress" | "done" | "warn" | "danger";
+/** The Badge variants the help desk uses (components/ui/badge.tsx). */
+export type BadgeTone = "neutral" | "todo" | "in_progress" | "done" | "warning" | "destructive";
 
 export const SLA_TONE: Record<SlaState, BadgeTone> = {
   none: "neutral",
   on_track: "in_progress",
-  at_risk: "warn",
-  breached: "danger",
+  at_risk: "warning",
+  breached: "destructive",
   met: "done",
-  missed: "warn",
+  missed: "warning",
 };
 
 export const SLA_STATE_LABEL: Record<SlaState, string> = {
@@ -92,7 +93,7 @@ export const TICKET_NOTIFICATION_TAG: Record<string, { label: string; tone: Badg
   ticket_created: { label: "New ticket", tone: "in_progress" },
   ticket_reply: { label: "Reply", tone: "done" },
   ticket_status: { label: "Ticket update", tone: "neutral" },
-  sla_breached: { label: "SLA breached", tone: "danger" },
+  sla_breached: { label: "SLA breached", tone: "destructive" },
 };
 
 // --- Support operations (docs/support-operations.md) --------------------------------------

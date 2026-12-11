@@ -14,7 +14,10 @@ import { ServiceDeskSettings } from "@/components/tickets/service-desk-settings"
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
 import type { DirectoryUser, Member, Project, Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -37,7 +40,7 @@ export default function ProjectSettingsPage() {
   const current = tabs.find((t) => t.id === params.get("tab")) ?? tabs[0];
 
   if (!isAdmin) {
-    return <Alert tone="info">Only project admins can change this project&apos;s settings.</Alert>;
+    return <Alert variant="info">Only project admins can change this project&apos;s settings.</Alert>;
   }
   return (
     <div className="flex flex-col gap-4 md:flex-row">
@@ -102,8 +105,8 @@ function GeneralSettings() {
               save.mutate({ name, description, done_window_days: Number(doneWindow) });
             }}
           >
-            {save.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
-            {saved ? <Alert tone="success">Saved.</Alert> : null}
+            {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+            {saved ? <Alert variant="success">Saved.</Alert> : null}
             <Field label="Name" error={errors.name}>
               {(props) => (
                 <Input {...props} value={name} onChange={(e) => setName(e.target.value)} disabled={project.is_archived} />
@@ -189,7 +192,7 @@ function GeneralSettings() {
               ? "Unarchiving lets members change items again."
               : "Archiving keeps everything readable but stops all changes. You can unarchive it later."}
           </p>
-          {archive.error ? <Alert tone="danger">{errorText(archive.error)}</Alert> : null}
+          {archive.error ? <Alert variant="destructive">{errorText(archive.error)}</Alert> : null}
           <Button
             variant={project.is_archived ? "default" : "outline"}
             disabled={archive.isPending}
@@ -228,7 +231,7 @@ function ClientSettings() {
       <CardContent className="flex max-w-xl flex-col gap-3">
         <Field label="Client" error={errors.client_id}>
           {(props) => (
-            <Select
+            <NativeSelect
               {...props}
               value={project.client?.id ?? ""}
               disabled={project.is_archived || save.isPending || clients.isPending}
@@ -240,12 +243,12 @@ function ClientSettings() {
                   {c.name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           )}
         </Field>
-        {clients.error ? <Alert tone="danger">{errorText(clients.error)}</Alert> : null}
-        {save.error && !errors.client_id ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
-        {save.isSuccess ? <Alert tone="success">Saved.</Alert> : null}
+        {clients.error ? <Alert variant="destructive">{errorText(clients.error)}</Alert> : null}
+        {save.error && !errors.client_id ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+        {save.isSuccess ? <Alert variant="success">Saved.</Alert> : null}
       </CardContent>
     </Card>
   );
@@ -342,13 +345,13 @@ function MembersSettings() {
             </Field>
             <Field label="Role">
               {(props) => (
-                <Select {...props} value={newRole} onChange={(e) => setNewRole(e.target.value as Role)}>
+                <NativeSelect {...props} value={newRole} onChange={(e) => setNewRole(e.target.value as Role)}>
                   {ROLE_OPTIONS.map((o) => (
                     <option key={o.value} value={o.value}>
                       {o.label}
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
           </div>
@@ -370,7 +373,7 @@ function MembersSettings() {
               <p className="text-sm text-muted-foreground">No one else matches.</p>
             )
           ) : null}
-          {setRole.error ? <Alert tone="danger">{errorText(setRole.error)}</Alert> : null}
+          {setRole.error ? <Alert variant="destructive">{errorText(setRole.error)}</Alert> : null}
         </CardContent>
       </Card>
       <AddTeamCard roles={ROLE_OPTIONS} />
@@ -398,19 +401,19 @@ function MembersSettings() {
                     <span className="text-sm text-muted-foreground">{m.user.email}</span>
                   </span>
                   <span className="flex items-center gap-2">
-                    <Select
+                    <NativeSelect
                       aria-label={`Role for ${m.user.display_name}`}
                       value={m.role}
                       disabled={busy}
                       onChange={(e) => setRole.mutate({ userId: m.user.id, role: e.target.value as Role })}
-                      className="w-40"
+                      wrapperClassName="w-40"
                     >
                       {ROLE_OPTIONS.map((o) => (
                         <option key={o.value} value={o.value}>
                           {o.label}
                         </option>
                       ))}
-                    </Select>
+                    </NativeSelect>
                     <Button variant="ghost" size="sm" disabled={busy} onClick={() => remove.mutate(m.user.id)}>
                       Remove
                     </Button>
@@ -419,7 +422,7 @@ function MembersSettings() {
               ))}
             </ul>
           )}
-          {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+          {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
         </CardContent>
       </Card>
     </div>

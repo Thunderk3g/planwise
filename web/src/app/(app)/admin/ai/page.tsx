@@ -13,7 +13,9 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiDelete, apiGet, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { AiLimits, Integrations, OutsideService } from "@/lib/types";
@@ -39,7 +41,7 @@ export default function MeetingsAndAiPage() {
   const data = query.data;
   return (
     <div className="flex max-w-4xl flex-col gap-4">
-      <Alert tone={data.meetings_ready ? "success" : "info"}>
+      <Alert variant={data.meetings_ready ? "success" : "info"}>
         <p className="font-medium">
           {data.meetings_ready
             ? "Meetings and AI is on."
@@ -170,7 +172,7 @@ function ServiceCard({
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2">
           {title}
-          {service.key_set ? <Badge tone="done">Key saved</Badge> : <Badge>Not set up</Badge>}
+          {service.key_set ? <Badge variant="done">Key saved</Badge> : <Badge>Not set up</Badge>}
         </CardTitle>
         <p className="text-sm text-muted-foreground">{about}</p>
       </CardHeader>
@@ -183,7 +185,7 @@ function ServiceCard({
           }}
         >
           {service.key_unreadable ? (
-            <Alert tone="warn">
+            <Alert variant="warning">
               The saved key can&apos;t be read any more. This happens when the server&apos;s secret key changes or the
               database is restored on another server. Enter the key again.
             </Alert>
@@ -191,7 +193,7 @@ function ServiceCard({
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Service" error={errors.provider}>
               {(p) => (
-                <Select
+                <NativeSelect
                   {...p}
                   value={provider}
                   onChange={(e) => {
@@ -204,7 +206,7 @@ function ServiceCard({
                       {item.label}
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
             <Field
@@ -251,19 +253,19 @@ function ServiceCard({
           {modes && provider === "sarvam" ? (
             <Field label="How speech is written down" error={errors.mode}>
               {(p) => (
-                <Select {...p} value={mode} onChange={(e) => setMode(e.target.value)}>
+                <NativeSelect {...p} value={mode} onChange={(e) => setMode(e.target.value)}>
                   {modes.map((item) => (
                     <option key={item} value={item}>
                       {MODE_LABEL[item] ?? item}
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
           ) : null}
-          {failure && !Object.keys(errors).length ? <Alert tone="danger">{errorText(failure)}</Alert> : null}
+          {failure && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(failure)}</Alert> : null}
           {result ? (
-            <Alert tone={result.ok ? "success" : "danger"}>
+            <Alert variant={result.ok ? "success" : "destructive"}>
               {result.ok ? "The service answered. This key and model work." : result.message}
             </Alert>
           ) : null}
@@ -349,7 +351,7 @@ function LimitsCard({ limits }: { limits: AiLimits }) {
             {field("monthly_audio_hours", "Audio per month (hours)", "New recordings are refused once this is reached. 0 means no limit.", 2000)}
             {field("daily_drafts", "AI drafts per person per day", "Descriptions and sub-task suggestions. 0 means no limit.", 500)}
           </div>
-          {save.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+          {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
           <div className="flex items-center gap-3">
             <Button type="submit" disabled={save.isPending}>
               {save.isPending ? "Saving…" : "Save limits"}

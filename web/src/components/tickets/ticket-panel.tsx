@@ -9,7 +9,8 @@ import { SlaBadge, Stars, WaitingOnBadge } from "@/components/tickets/bits";
 import { clientOptions, useClients } from "@/components/tickets/client-data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiPatch, apiPost, errorText } from "@/lib/api";
 import { formatDateTime, todayIso } from "@/lib/format";
 import { SUPPORT_LEVELS, clientName } from "@/lib/tickets";
@@ -67,7 +68,7 @@ export function TicketPanel({
       {canWrite ? (
         <>
           <ControlRow label="Client">
-            <Select
+            <NativeSelect
               className="h-9 py-1"
               value={ticket.client?.id ?? ""}
               disabled={update.isPending || clients.isPending}
@@ -79,10 +80,10 @@ export function TicketPanel({
                   {c.name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </ControlRow>
           <ControlRow label="Level">
-            <Select
+            <NativeSelect
               className="h-9 py-1"
               value={ticket.level}
               disabled={update.isPending}
@@ -93,9 +94,9 @@ export function TicketPanel({
                   {level}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </ControlRow>
-          {update.error ? <Alert tone="danger">{errorText(update.error)}</Alert> : null}
+          {update.error ? <Alert variant="destructive">{errorText(update.error)}</Alert> : null}
         </>
       ) : (
         <>
@@ -233,7 +234,7 @@ function QuickTimeLog({ issueKey, onLogged }: { issueKey: string; onLogged: () =
         <Input className="h-9 px-2" value={form.note} maxLength={500} onChange={(e) => setForm({ ...form, note: e.target.value })} />
       </label>
       {badSpan ? <p className="text-xs text-danger">The end time must be after the start time.</p> : null}
-      {add.error ? <Alert tone="danger">{errorText(add.error)}</Alert> : null}
+      {add.error ? <Alert variant="destructive">{errorText(add.error)}</Alert> : null}
       {logged ? (
         <p role="status" className="text-xs text-muted-foreground">
           {logged}

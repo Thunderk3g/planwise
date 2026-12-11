@@ -12,10 +12,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 
-import { Alert } from "@/components/ui/alert";
+import { Field, FormActions, PasswordInput } from "@/components/form";
+import { Modal } from "@/components/modal";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, PasswordInput } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
 import {
   ApiError,
   apiGet,
@@ -95,14 +96,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">
         {loadError && !(loadError instanceof ApiError && loadError.status === 401) ? (
-          <Alert tone="danger" className="max-w-md">
+          <Alert variant="destructive" className="max-w-md">
             <p>{errorText(loadError)}</p>
-            <Button className="mt-3" variant="outline" onClick={() => meQuery.refetch()}>
-              Try again
-            </Button>
+            <AlertActions>
+              <Button size="sm" variant="outline" onClick={() => meQuery.refetch()}>
+                Try again
+              </Button>
+            </AlertActions>
           </Alert>
         ) : (
-          <p className="text-muted-foreground" role="status">
+          <p className="flex items-center gap-2 text-muted-foreground" role="status">
+            <Spinner aria-hidden="true" role={undefined} aria-label={undefined} />
             Loading Planwise…
           </p>
         )}
@@ -113,7 +117,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   return (
     <SessionContext.Provider value={{ me, signOut }}>
       {updated ? (
-        <div className="flex flex-wrap items-center justify-center gap-3 bg-primary px-4 py-2 text-sm text-primary-foreground">
+        <div role="status" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 bg-primary px-4 py-2 text-center text-sm text-primary-foreground print:hidden">
           Planwise was updated. Reload to get the new version; your unsaved text is kept.
           <Button size="sm" variant="secondary" onClick={() => window.location.reload()}>
             Reload
@@ -210,13 +214,13 @@ function SessionWatch({ me }: { me: Me }) {
 
   return (
     <>
-      <Dialog
+      <Modal
         open={idleWarning && !signIn}
         onClose={() => setIdleWarning(false)}
         title="Are you still there?"
         description={`To keep your work safe, Planwise will sign you out at ${formatTime(new Date(idleDeadline).toISOString())} unless you continue.`}
       >
-        <div className="flex justify-end">
+        <FormActions>
           <Button
             onClick={async () => {
               setIdleWarning(false);
@@ -225,18 +229,18 @@ function SessionWatch({ me }: { me: Me }) {
           >
             Stay signed in
           </Button>
-        </div>
-      </Dialog>
-      <Dialog
+        </FormActions>
+      </Modal>
+      <Modal
         open={absoluteWarning && !signIn && !idleWarning}
         onClose={() => setAbsoluteWarning(false)}
         title="You'll be signed out soon"
         description={`For security, sessions end after 8 hours. You'll be signed out at ${formatTime(new Date(absoluteDeadline).toISOString())}. Save what you're working on; you can sign in again straight away.`}
       >
-        <div className="flex justify-end">
+        <FormActions>
           <Button onClick={() => setAbsoluteWarning(false)}>OK</Button>
-        </div>
-      </Dialog>
+        </FormActions>
+      </Modal>
       <SignInDialog
         open={signIn !== null}
         message={signIn?.message ?? ""}
@@ -289,7 +293,7 @@ function SignInDialog({
   }
 
   return (
-    <Dialog
+    <Modal
       open={open}
       dismissible={false}
       onClose={() => undefined}
@@ -312,21 +316,24 @@ function SignInDialog({
             />
           )}
         </Field>
-        <div className="flex flex-wrap justify-between gap-2">
-          <Button
-            variant="ghost"
-            onClick={() => {
-              signInCancelled();
-              router.replace("/login");
-            }}
-          >
-            Sign in as someone else
-          </Button>
+        <FormActions
+          start={
+            <Button
+              variant="ghost"
+              onClick={() => {
+                signInCancelled();
+                router.replace("/login");
+              }}
+            >
+              Sign in as someone else
+            </Button>
+          }
+        >
           <Button type="submit" disabled={busy || !password}>
             {busy ? "Signing in…" : "Sign in"}
           </Button>
-        </div>
+        </FormActions>
       </form>
-    </Dialog>
+    </Modal>
   );
 }

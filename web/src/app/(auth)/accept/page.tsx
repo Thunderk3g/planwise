@@ -4,13 +4,16 @@ import { useQuery } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { Field, PasswordInput } from "@/components/form";
+import { CardSkeleton } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input, PasswordInput } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useFragmentToken } from "@/lib/fragment";
+
+import { AuthCard } from "../auth-card";
 
 export default function AcceptInvitePage() {
   const router = useRouter();
@@ -58,44 +61,36 @@ export default function AcceptInvitePage() {
   }
 
   if (!token) {
-    return <Alert tone="danger">This page needs the full invite link. Open the link from your invite again.</Alert>;
+    return <Alert variant="destructive">This page needs the full invite link. Open the link from your invite again.</Alert>;
   }
-  if (invite.isPending) return <p role="status">Checking your invite…</p>;
-  if (invite.error) return <Alert tone="danger">{errorText(invite.error)}</Alert>;
+  if (invite.isPending) return <CardSkeleton lines={5} />;
+  if (invite.error) return <Alert variant="destructive">{errorText(invite.error)}</Alert>;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle as="h1">Welcome to Planwise</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          {invite.data.invited_by ? `${invite.data.invited_by} invited you. ` : ""}Choose your name
-          and a password for <strong>{invite.data.email}</strong>. This invite works until{" "}
-          {formatDateTime(invite.data.expires_at)}.
-        </p>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={submit} className="flex flex-col gap-4">
-          {error && !Object.keys(errors).length ? <Alert tone="danger">{error}</Alert> : null}
-          <Field label="Your name" hint="As your colleagues know you." error={errors.display_name}>
-            {(props) => (
-              <Input {...props} value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" autoFocus />
-            )}
-          </Field>
-          <Field label="Password" hint="At least 10 characters. A short sentence works well." error={errors.password}>
-            {(props) => (
-              <PasswordInput {...props} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-            )}
-          </Field>
-          <Field label="Type the password again" error={errors.confirm}>
-            {(props) => (
-              <PasswordInput {...props} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />
-            )}
-          </Field>
-          <Button type="submit" size="lg" disabled={busy}>
-            {busy ? "Creating your account…" : "Create my account"}
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
+    <AuthCard
+      title="Welcome to Planwise"
+      description={
+        <>
+          {invite.data.invited_by ? `${invite.data.invited_by} invited you. ` : ""}Choose your name and a password for{" "}
+          <strong className="font-medium text-foreground">{invite.data.email}</strong>. This invite works until {formatDateTime(invite.data.expires_at)}.
+        </>
+      }
+    >
+      <form onSubmit={submit} className="flex flex-col gap-4">
+        {error && !Object.keys(errors).length ? <Alert variant="destructive">{error}</Alert> : null}
+        <Field label="Your name" hint="As your colleagues know you." error={errors.display_name}>
+          {(props) => <Input {...props} value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" autoFocus />}
+        </Field>
+        <Field label="Password" hint="At least 10 characters. A short sentence works well." error={errors.password}>
+          {(props) => <PasswordInput {...props} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required />}
+        </Field>
+        <Field label="Type the password again" error={errors.confirm}>
+          {(props) => <PasswordInput {...props} autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} required />}
+        </Field>
+        <Button type="submit" size="lg" disabled={busy}>
+          {busy ? "Creating your account…" : "Create my account"}
+        </Button>
+      </form>
+    </AuthCard>
   );
 }

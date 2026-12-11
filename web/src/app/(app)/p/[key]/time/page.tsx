@@ -35,7 +35,7 @@ export default function ProjectTimePage() {
       <div className="grid grid-cols-3 gap-2 sm:gap-3 md:col-span-2">
         {tiles.map((tile) => (
           <Card key={tile.label}>
-            <CardContent className="px-3 pt-3 pb-3 sm:px-5 sm:pt-4 sm:pb-4">
+            <CardContent className="px-3 pb-3 sm:px-5 sm:pb-4">
               <div className="whitespace-nowrap text-xl font-bold tabular-nums sm:text-3xl">{tile.value}</div>
               <div className="text-sm text-muted-foreground">{tile.label}</div>
             </CardContent>

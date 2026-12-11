@@ -14,8 +14,11 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { apiDelete, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { PRIORITY_LABEL } from "@/lib/issues";
 import { SUPPORT_LEVELS } from "@/lib/tickets";
@@ -94,7 +97,7 @@ function DeskCard({ desk }: { desk: ServiceDesk }) {
           </span>
         </label>
         {desk.enabled && activeTypes === 0 ? (
-          <Alert tone="warn">The desk only shows in the portal once it has at least one active request type. Add one below.</Alert>
+          <Alert variant="warning">The desk only shows in the portal once it has at least one active request type. Add one below.</Alert>
         ) : null}
         {desk.enabled ? (
           <p className="text-sm">
@@ -123,8 +126,8 @@ function DeskCard({ desk }: { desk: ServiceDesk }) {
           />
           <span className="text-sm text-muted-foreground">Introduction shown in the portal (up to 5000 characters).</span>
           {errors.portal_intro ? <p className="text-sm text-danger">{errors.portal_intro}</p> : null}
-          {save.error && !errors.portal_intro ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
-          {saved ? <Alert tone="success">Saved.</Alert> : null}
+          {save.error && !errors.portal_intro ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+          {saved ? <Alert variant="success">Saved.</Alert> : null}
           <div>
             <Button type="submit" disabled={project.is_archived || save.isPending || intro === desk.portal_intro}>
               Save introduction
@@ -249,8 +252,8 @@ function LevelsCard({ desk }: { desk: ServiceDesk }) {
           <p className="text-sm text-muted-foreground">
             Changing these hours applies to tickets raised from now on, and to tickets whose level an agent changes.
           </p>
-          {fieldProblem ? <Alert tone="danger">{fieldProblem}</Alert> : save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
-          {saved ? <Alert tone="success">Saved.</Alert> : null}
+          {fieldProblem ? <Alert variant="destructive">{fieldProblem}</Alert> : save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+          {saved ? <Alert variant="success">Saved.</Alert> : null}
           <div>
             <Button type="submit" disabled={project.is_archived || save.isPending || !changed}>
               Save levels
@@ -334,11 +337,11 @@ function EscalationCard({ desk }: { desk: ServiceDesk }) {
             </fieldset>
           )}
           {errors.escalation_user_ids ? (
-            <Alert tone="danger">{errors.escalation_user_ids}</Alert>
+            <Alert variant="destructive">{errors.escalation_user_ids}</Alert>
           ) : save.error ? (
-            <Alert tone="danger">{errorText(save.error)}</Alert>
+            <Alert variant="destructive">{errorText(save.error)}</Alert>
           ) : null}
-          {saved ? <Alert tone="success">Saved.</Alert> : null}
+          {saved ? <Alert variant="success">Saved.</Alert> : null}
           <div>
             <Button type="submit" disabled={project.is_archived || save.isPending || !changed}>
               Save contacts
@@ -390,7 +393,7 @@ function RequestTypesCard({ desk }: { desk: ServiceDesk }) {
         </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {deactivate.error || reactivate.error ? <Alert tone="danger">{errorText(deactivate.error ?? reactivate.error)}</Alert> : null}
+        {deactivate.error || reactivate.error ? <Alert variant="destructive">{errorText(deactivate.error ?? reactivate.error)}</Alert> : null}
         {types.length === 0 ? (
           <p className="text-sm text-muted-foreground">No request types yet. Add one, for example “Laptop problem” or “Access request”.</p>
         ) : (
@@ -526,7 +529,7 @@ function RequestTypeDialog({
   const currentMissing = existing?.default_assignee && !agents.some((m) => m.user.id === existing.default_assignee!.id);
 
   return (
-    <Dialog
+    <Modal
       open={type !== null}
       onClose={onClose}
       title={existing ? `Edit ${existing.name}` : "Add a request type"}
@@ -582,18 +585,18 @@ function RequestTypeDialog({
         </Field>
         <Field label="Level" hint="New tickets of this type start at this level." error={errors.default_level}>
           {(props) => (
-            <Select {...props} value={form.default_level} onChange={(e) => setForm({ ...form, default_level: e.target.value as SupportLevel })}>
+            <NativeSelect {...props} value={form.default_level} onChange={(e) => setForm({ ...form, default_level: e.target.value as SupportLevel })}>
               {SUPPORT_LEVELS.map((level) => (
                 <option key={level} value={level}>
                   {level}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           )}
         </Field>
         <Field label="Assign new tickets to" error={errors.default_assignee_id}>
           {(props) => (
-            <Select {...props} value={form.default_assignee_id} onChange={(e) => setForm({ ...form, default_assignee_id: e.target.value })}>
+            <NativeSelect {...props} value={form.default_assignee_id} onChange={(e) => setForm({ ...form, default_assignee_id: e.target.value })}>
               <option value="">Nobody (the queue)</option>
               {currentMissing && existing?.default_assignee ? (
                 <option value={existing.default_assignee.id}>{existing.default_assignee.display_name} (can no longer take tickets)</option>
@@ -603,10 +606,10 @@ function RequestTypeDialog({
                   {m.user.display_name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           )}
         </Field>
-        {otherError ? <Alert tone="danger" className="sm:col-span-2">{errorText(save.error)}</Alert> : null}
+        {otherError ? <Alert variant="destructive" className="sm:col-span-2">{errorText(save.error)}</Alert> : null}
         <div className="flex justify-end gap-2 sm:col-span-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -616,6 +619,6 @@ function RequestTypeDialog({
           </Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }

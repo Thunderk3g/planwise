@@ -10,8 +10,11 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { apiDelete, apiGet, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
 import type { Sprint } from "@/lib/types";
@@ -34,7 +37,7 @@ export default function SprintsPage() {
   const canManage = isAdmin && !project.is_archived;
 
   if (!project.sprints_enabled) {
-    return <Alert tone="info">Sprints are turned off for this project.{isAdmin ? " Turn them on in Settings." : ""}</Alert>;
+    return <Alert variant="info">Sprints are turned off for this project.{isAdmin ? " Turn them on in Settings." : ""}</Alert>;
   }
   if (sprints.isPending) return <Loading />;
   if (sprints.error) return <ErrorState error={sprints.error} />;
@@ -47,16 +50,16 @@ export default function SprintsPage() {
         <p className="text-sm text-muted-foreground">Add items to a sprint from the item&apos;s Sprint field. The board shows the active sprint.</p>
         {canManage ? <Button onClick={() => setCreating(true)}>New sprint</Button> : null}
       </div>
-      {error ? <Alert tone="danger">{errorText(error)}</Alert> : null}
+      {error ? <Alert variant="destructive">{errorText(error)}</Alert> : null}
       {sprints.data.length === 0 ? (
         <EmptyState title="No sprints yet">A sprint is a time-box, usually one or two weeks, for a set of items.</EmptyState>
       ) : (
         sprints.data.map((sprint) => (
           <Card key={sprint.id}>
-            <CardContent className="flex flex-col gap-2 pt-4 sm:pt-5">
+            <CardContent className="flex flex-col gap-2">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-semibold">{sprint.name}</h2>
-                <Badge tone={STATE[sprint.state].tone}>{STATE[sprint.state].label}</Badge>
+                <Badge variant={STATE[sprint.state].tone}>{STATE[sprint.state].label}</Badge>
                 <span className="text-sm text-muted-foreground">
                   {sprint.start_date ? formatDueDate(sprint.start_date) : "No start date"} – {sprint.end_date ? formatDueDate(sprint.end_date) : "no end date"}
                 </span>
@@ -104,7 +107,7 @@ function CreateSprint({ onClose, onDone }: { onClose: () => void; onDone: () => 
   });
   const errors = fieldErrors(create.error);
   return (
-    <Dialog open onClose={onClose} title="New sprint">
+    <Modal open onClose={onClose} title="New sprint">
       <form className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
         <Field label="Name" error={errors.name}>{(p) => <Input {...p} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required autoFocus />}</Field>
         <Field label="Goal (optional)">{(p) => <Textarea {...p} value={form.goal} onChange={(e) => setForm({ ...form, goal: e.target.value })} />}</Field>
@@ -112,13 +115,13 @@ function CreateSprint({ onClose, onDone }: { onClose: () => void; onDone: () => 
           <Field label="Start">{(p) => <Input {...p} type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} />}</Field>
           <Field label="End" error={errors.end_date}>{(p) => <Input {...p} type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} />}</Field>
         </div>
-        {create.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(create.error)}</Alert> : null}
+        {create.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(create.error)}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button type="submit" disabled={create.isPending}>Create sprint</Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }
 
@@ -134,20 +137,20 @@ function CompleteSprint({ sprint, planned, onClose, onDone }: { sprint: Sprint; 
   });
   const unfinished = sprint.issue_count - sprint.done_count;
   return (
-    <Dialog open onClose={onClose} title={`Complete ${sprint.name}?`} description={`${unfinished} unfinished item${unfinished === 1 ? "" : "s"} will move on. Finished items stay with this sprint.`}>
+    <Modal open onClose={onClose} title={`Complete ${sprint.name}?`} description={`${unfinished} unfinished item${unfinished === 1 ? "" : "s"} will move on. Finished items stay with this sprint.`}>
       <Field label="Move unfinished items to">
         {(p) => (
-          <Select {...p} value={target} onChange={(e) => setTarget(e.target.value)}>
+          <NativeSelect {...p} value={target} onChange={(e) => setTarget(e.target.value)}>
             <option value="">The backlog (no sprint)</option>
             {planned.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-          </Select>
+          </NativeSelect>
         )}
       </Field>
-      {complete.error ? <Alert tone="danger">{errorText(complete.error)}</Alert> : null}
+      {complete.error ? <Alert variant="destructive">{errorText(complete.error)}</Alert> : null}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>Cancel</Button>
         <Button disabled={complete.isPending} onClick={() => complete.mutate()}>Complete sprint</Button>
       </div>
-    </Dialog>
+    </Modal>
   );
 }

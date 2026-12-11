@@ -31,7 +31,7 @@ export default function BugsPage() {
       <div className="grid grid-cols-3 gap-3">
         {tiles.map((tile) => (
           <Card key={tile.label}>
-            <CardContent className="pt-6">
+            <CardContent>
               <div className="text-3xl font-bold tabular-nums">{tile.value ?? "…"}</div>
               <div className="text-sm text-muted-foreground">{tile.label}</div>
             </CardContent>

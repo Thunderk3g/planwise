@@ -13,7 +13,8 @@ import { useDeskUploader } from "@/components/tickets/uploads";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Field, Input } from "@/components/ui/input";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
 import { apiPost, errorText, fieldErrors } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
 import { ticketPath } from "@/lib/tickets";
@@ -30,7 +31,7 @@ export default function NewRequestPage() {
   const desk = desks.data.find((d) => d.key === deskKey);
   if (!desk) {
     return (
-      <Alert tone="danger">
+      <Alert variant="destructive">
         We can&apos;t find that help desk. It may have stopped taking requests.{" "}
         <Link href="/portal" className="font-medium underline">
           Choose a desk
@@ -111,8 +112,8 @@ function RequestForm({ desk, type }: { desk: PortalDesk; type: PortalRequestType
               submit.mutate();
             }}
           >
-            {draft.restored ? <Alert tone="info">We kept what you wrote last time.</Alert> : null}
-            {errors.request_type_id ? <Alert tone="danger">{errors.request_type_id}</Alert> : null}
+            {draft.restored ? <Alert variant="info">We kept what you wrote last time.</Alert> : null}
+            {errors.request_type_id ? <Alert variant="destructive">{errors.request_type_id}</Alert> : null}
             <Field label="Summary" hint="A few words, for example “Laptop won't charge”." error={errors.title}>
               {(props) => (
                 <Input
@@ -145,7 +146,7 @@ function RequestForm({ desk, type }: { desk: PortalDesk; type: PortalRequestType
               />
               {errors.description ? <p className="text-sm text-danger">{errors.description}</p> : null}
             </div>
-            {otherError ? <Alert tone="danger">{errorText(submit.error)}</Alert> : null}
+            {otherError ? <Alert variant="destructive">{errorText(submit.error)}</Alert> : null}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" disabled={submit.isPending || !draft.value.title.trim()}>
                 {submit.isPending ? "Sending…" : "Send request"}

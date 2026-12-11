@@ -60,7 +60,7 @@ export default function TimesheetPage() {
         </Button>
         {sheet.data ? <span className="ml-auto text-sm">Week total: <strong className="tabular-nums">{sheet.data.total} h</strong></span> : null}
       </div>
-      {error ? <Alert tone="danger" className="mb-3">{error}</Alert> : null}
+      {error ? <Alert variant="destructive" className="mb-3">{error}</Alert> : null}
       {sheet.isPending ? (
         <Loading />
       ) : sheet.error ? (

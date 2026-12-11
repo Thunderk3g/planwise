@@ -38,9 +38,17 @@ test("My work and the calendar show an assigned item with a due date", async ({ 
       new Date(`${due}T00:00:00Z`),
     );
     const cell = page.getByRole("gridcell", { name: label });
+    // A full day shows its first few entries and "+N more", which opens the whole day in a
+    // dialog. Wait until the day has loaded before deciding where to look.
+    const entry = cell.getByText(title);
     const more = cell.getByRole("button", { name: /more/ });
-    if (await more.count()) await more.click();
-    await expect(cell.getByText(title)).toBeVisible();
+    await expect(entry.or(more).first()).toBeVisible();
+    if (await entry.count()) {
+      await expect(entry).toBeVisible();
+    } else {
+      await more.click();
+      await expect(page.getByRole("dialog").getByText(title)).toBeVisible();
+    }
   } else {
     await expect(page.getByText(title)).toBeVisible();
   }

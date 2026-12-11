@@ -5,25 +5,30 @@
  * Everything typed is kept as a draft in the browser until it is saved.
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDownIcon, PlusIcon } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { Field, FormActions } from "@/components/form";
 import { DueDateInput, EpicSelect, LabelPicker, PersonSelect, PrioritySelect, TaskListSelect, TypeSelect } from "@/components/issue/fields";
+import { useUploader } from "@/components/issue/uploads";
 import { MarkdownEditor } from "@/components/markdown-editor";
+import { Modal } from "@/components/modal";
 import { activePeople, useLabels, useMembers, useTemplates } from "@/components/project/data";
 import { useOutline } from "@/components/project/planning";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet, apiPost, errorText, fieldErrors } from "@/lib/api";
-import { refreshProgress } from "@/lib/progress";
 import { useDraft } from "@/lib/drafts";
 import { projectKeyOf } from "@/lib/issues";
+import { notify } from "@/lib/notify";
+import { refreshProgress } from "@/lib/progress";
 import type { IssueDetail, IssueType, Project, Template } from "@/lib/types";
-import { cn } from "@/lib/utils";
-import { useUploader } from "@/components/issue/uploads";
 
 type Draft = {
   template: string | null;
@@ -65,12 +70,18 @@ export function useRouteProjectKey(): string | null {
   return null;
 }
 
+const BUSY_PLACES = '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"]';
+
+/** The one "Create" button, in the top bar of every page. The C key opens it too. */
 export function CreateButton() {
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (event.key === "c" && !event.metaKey && !event.ctrlKey && !event.altKey && !/input|textarea|select/i.test(target.tagName) && !target.isContentEditable) {
+      // Not while typing, and not inside a menu, a list of options or a dialog, where a
+      // letter jumps to the option that starts with it.
+      const busy = /input|textarea|select/i.test(target.tagName) || target.isContentEditable || !!target.closest(BUSY_PLACES);
+      if (event.key === "c" && !event.metaKey && !event.ctrlKey && !event.altKey && !busy) {
         event.preventDefault();
         setOpen(true);
       }
@@ -80,8 +91,9 @@ export function CreateButton() {
   }, []);
   return (
     <>
-      <Button onClick={() => setOpen(true)} className="font-semibold" aria-keyshortcuts="c">
-        + Create
+      <Button onClick={() => setOpen(true)} aria-keyshortcuts="c" title="Create a task, bug, story or epic (press C)">
+        <PlusIcon aria-hidden />
+        Create
       </Button>
       {open ? <CreateDialog onClose={() => setOpen(false)} /> : null}
     </>
@@ -97,11 +109,18 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
   const project = writable.find((p) => p.key === projectKey) ?? null;
 
   return (
-    <Dialog open onClose={onClose} title="Create" className="w-[min(44rem,calc(100vw-2rem))]">
+    <Modal open onClose={onClose} title="Create" size="lg">
       {projects.isPending ? (
-        <p role="status">Loading…</p>
+        <div role="status" aria-busy="true" className="flex flex-col gap-3">
+          <span className="sr-only">Loading</span>
+          <Skeleton className="h-4 w-3/5" />
+          <div className="grid gap-2 sm:grid-cols-2">
+            <Skeleton className="h-20" />
+            <Skeleton className="h-20" />
+          </div>
+        </div>
       ) : !project ? (
-        <Alert tone="info">
+        <Alert variant="info">
           You can&apos;t create items yet: you need to be a member of a project. Ask your team lead or a Planwise admin.
         </Alert>
       ) : (
@@ -109,20 +128,20 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
           {writable.length > 1 ? (
             <Field label="Project">
               {(props) => (
-                <Select {...props} value={project.key} onChange={(e) => setChosen(e.target.value)}>
+                <NativeSelect {...props} value={project.key} onChange={(e) => setChosen(e.target.value)}>
                   {writable.map((p) => (
                     <option key={p.id} value={p.key}>
                       {p.name} ({p.key})
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
           ) : null}
           <CreateForm key={project.key} project={project} onClose={onClose} />
         </>
       )}
-    </Dialog>
+    </Modal>
   );
 }
 
@@ -164,6 +183,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
       refreshProgress(queryClient, project.key);
       void queryClient.invalidateQueries({ queryKey: ["board", project.key] });
       onClose();
+      notify.success(`${issue.key} created.`);
       router.push(`/i/${issue.key}`);
     },
   });
@@ -180,7 +200,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
   if (!value.template) {
     return (
       <div className="flex flex-col gap-3">
-        {draft.restored ? <Alert tone="info">We kept what you started earlier.</Alert> : null}
+        {draft.restored ? <Alert variant="info">We kept what you started earlier.</Alert> : null}
         <p className="text-sm text-muted-foreground">What would you like to create in {project.name}?</p>
         <div className="grid gap-2 sm:grid-cols-2">
           {(templates.data ?? []).map((template) => (
@@ -188,18 +208,18 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
               key={template.key}
               type="button"
               onClick={() => chooseTemplate(template)}
-              className="flex flex-col items-start gap-1 rounded-lg border p-4 text-left hover:border-ring hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex flex-col items-start gap-1 rounded-lg border p-4 text-left outline-none hover:border-ring hover:bg-accent focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
             >
               <span className="font-semibold">{template.name}</span>
               <span className="text-sm text-muted-foreground">{template.summary}</span>
             </button>
           ))}
         </div>
-        <div className="flex justify-end">
+        <FormActions>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-        </div>
+        </FormActions>
       </div>
     );
   }
@@ -213,16 +233,16 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
         create.mutate();
       }}
     >
-      {draft.restored ? <Alert tone="info">We kept what you started earlier.</Alert> : null}
-      <div className="flex items-center justify-between gap-2 text-sm">
+      {draft.restored ? <Alert variant="info">We kept what you started earlier.</Alert> : null}
+      <div className="flex items-center justify-between gap-2 rounded-md bg-muted px-3 py-1.5 text-sm">
         <span>
-          Template: <strong>{templateName}</strong>
+          Template: <strong className="font-semibold">{templateName}</strong>
         </span>
-        <Button variant="link" onClick={() => set({ template: null })}>
+        <Button variant="link" size="sm" className="h-auto p-0" onClick={() => set({ template: null })}>
           Change
         </Button>
       </div>
-      {create.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(create.error)}</Alert> : null}
+      {create.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(create.error)}</Alert> : null}
       <Field label="Title" hint="A short summary people will recognise." error={errors.title}>
         {(props) => <Input {...props} value={value.title} onChange={(e) => set({ title: e.target.value })} autoFocus required maxLength={255} />}
       </Field>
@@ -236,19 +256,18 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
           onUpload={uploader}
           rows={9}
         />
-        {errors.description_md ? <p className="text-sm text-danger">{errors.description_md}</p> : null}
+        {errors.description_md ? (
+          <p role="alert" className="text-sm text-destructive">
+            {errors.description_md}
+          </p>
+        ) : null}
       </div>
-      <div className="rounded-md border">
-        <button
-          type="button"
-          className="flex w-full items-center justify-between px-3 py-2 text-sm font-medium"
-          aria-expanded={moreOpen}
-          onClick={() => setMoreOpen((o) => !o)}
-        >
+      <Collapsible open={moreOpen} onOpenChange={setMoreOpen} className="rounded-lg border">
+        <CollapsibleTrigger className="group flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-sm font-medium outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50">
           More details (optional)
-          <span aria-hidden>{moreOpen ? "▴" : "▾"}</span>
-        </button>
-        <div className={cn("grid gap-3 border-t p-3 sm:grid-cols-2", !moreOpen && "hidden")}>
+          <ChevronDownIcon aria-hidden className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="grid gap-4 border-t p-3 sm:grid-cols-2">
           <Field
             label="Type"
             hint="Task: a piece of work. Bug: something broken. Story: a feature from the user's side. Epic: a big goal that groups other items."
@@ -295,32 +314,33 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
               )}
             </Field>
           ) : null}
-          <div className="flex flex-col gap-1.5 sm:col-span-2">
-            <span className="text-sm font-medium">Labels</span>
-            <LabelPicker labels={labels.data ?? []} value={value.labels} onChange={(ids) => set({ labels: ids })} />
-          </div>
-        </div>
-      </div>
-      <div className="flex flex-wrap justify-between gap-2">
-        <Button
-          variant="ghost"
-          onClick={() => {
-            draft.clear();
-            draft.reset(EMPTY);
-            onClose();
-          }}
-        >
-          Discard
+          <Field label="Labels" className="sm:col-span-2">
+            {(props) => <LabelPicker {...props} labels={labels.data ?? []} value={value.labels} onChange={(ids) => set({ labels: ids })} />}
+          </Field>
+        </CollapsibleContent>
+      </Collapsible>
+      <FormActions
+        start={
+          <Button
+            variant="ghost"
+            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            onClick={() => {
+              draft.clear();
+              draft.reset(EMPTY);
+              onClose();
+            }}
+          >
+            Discard
+          </Button>
+        }
+      >
+        <Button variant="outline" onClick={onClose}>
+          Close (keep draft)
         </Button>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={onClose}>
-            Close (keep draft)
-          </Button>
-          <Button type="submit" disabled={create.isPending || !value.title.trim()}>
-            {create.isPending ? "Creating…" : "Create"}
-          </Button>
-        </div>
-      </div>
+        <Button type="submit" disabled={create.isPending || !value.title.trim()}>
+          {create.isPending ? "Creating…" : "Create"}
+        </Button>
+      </FormActions>
     </form>
   );
 }

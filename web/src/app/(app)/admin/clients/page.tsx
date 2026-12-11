@@ -9,8 +9,9 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
 import { apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import type { AdminClient } from "@/lib/types";
 
@@ -73,8 +74,8 @@ function AddClientCard() {
             Add client
           </Button>
         </form>
-        {add.error && !errors.name ? <Alert tone="danger">{errorText(add.error)}</Alert> : null}
-        {added ? <Alert tone="success">Added {added}.</Alert> : null}
+        {add.error && !errors.name ? <Alert variant="destructive">{errorText(add.error)}</Alert> : null}
+        {added ? <Alert variant="success">Added {added}.</Alert> : null}
       </CardContent>
     </Card>
   );
@@ -95,7 +96,7 @@ function ClientsTable({ clients }: { clients: AdminClient[] }) {
         <CardTitle>Clients ({active} active)</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {toggle.error ? <Alert tone="danger">{errorText(toggle.error)}</Alert> : null}
+        {toggle.error ? <Alert variant="destructive">{errorText(toggle.error)}</Alert> : null}
         {clients.length === 0 ? (
           <EmptyState title="No clients yet">Add the companies you support, then choose a client for their people and projects.</EmptyState>
         ) : (
@@ -118,7 +119,7 @@ function ClientsTable({ clients }: { clients: AdminClient[] }) {
                   <tr key={client.id} className="border-b align-top last:border-0">
                     <td className="py-2 pr-3">
                       <span className="font-medium">{client.name}</span>{" "}
-                      {client.is_active ? null : <Badge tone="warn">Deactivated</Badge>}
+                      {client.is_active ? null : <Badge variant="warning">Deactivated</Badge>}
                     </td>
                     <td className="py-2 pr-3 text-right tabular-nums">{client.user_count}</td>
                     <td className="py-2 pr-3 text-right tabular-nums">{client.project_count}</td>
@@ -171,7 +172,7 @@ function RenameDialog({ client, onClose, onDone }: { client: AdminClient; onClos
   });
   const errors = fieldErrors(save.error);
   return (
-    <Dialog open onClose={onClose} title={`Rename ${client.name}`}>
+    <Modal open onClose={onClose} title={`Rename ${client.name}`}>
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -182,7 +183,7 @@ function RenameDialog({ client, onClose, onDone }: { client: AdminClient; onClos
         <Field label="Client name" error={errors.name}>
           {(props) => <Input {...props} value={name} maxLength={120} required autoFocus onChange={(e) => setName(e.target.value)} />}
         </Field>
-        {save.error && !errors.name ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+        {save.error && !errors.name ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -192,6 +193,6 @@ function RenameDialog({ client, onClose, onDone }: { client: AdminClient; onClos
           </Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }

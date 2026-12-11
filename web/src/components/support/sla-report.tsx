@@ -11,15 +11,15 @@ import { ClientFilter, DateFilter, FilterField, useDesks } from "@/components/su
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { SLA_TARGET_LABEL, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
 import type { SlaReport, SlaReportItem } from "@/lib/types";
 
 const STATE = {
-  missed: { label: "Met late", tone: "warn" },
-  breached: { label: "Breached", tone: "danger" },
+  missed: { label: "Met late", tone: "warning" },
+  breached: { label: "Breached", tone: "destructive" },
 } as const;
 
 export function SlaReportTab() {
@@ -45,25 +45,25 @@ export function SlaReportTab() {
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <FilterField label="Level">
-          <Select className="h-9 w-32 text-foreground" value={filters.level} onChange={(e) => set({ level: e.target.value })}>
+          <NativeSelect className="h-9 w-32 text-foreground" value={filters.level} onChange={(e) => set({ level: e.target.value })}>
             <option value="">All levels</option>
             {SUPPORT_LEVELS.map((level) => (
               <option key={level} value={level}>
                 {level}
               </option>
             ))}
-          </Select>
+          </NativeSelect>
         </FilterField>
         <ClientFilter value={filters.client_id} onChange={(client_id) => set({ client_id })} allowNone={false} />
         <FilterField label="Desk">
-          <Select className="h-9 w-48 text-foreground" value={filters.project_key} onChange={(e) => set({ project_key: e.target.value })}>
+          <NativeSelect className="h-9 w-48 text-foreground" value={filters.project_key} onChange={(e) => set({ project_key: e.target.value })}>
             <option value="">All desks</option>
             {desks.map((desk) => (
               <option key={desk.key} value={desk.key}>
                 {desk.name}
               </option>
             ))}
-          </Select>
+          </NativeSelect>
         </FilterField>
         <DateFilter label="Due from" value={filters.from} max={filters.to} onChange={(from) => set({ from })} />
         <DateFilter label="Due to" value={filters.to} min={filters.from} onChange={(to) => set({ to })} />
@@ -74,7 +74,7 @@ export function SlaReportTab() {
         ) : null}
       </div>
       {badRange ? (
-        <Alert tone="warn">The start date is after the end date.</Alert>
+        <Alert variant="warning">The start date is after the end date.</Alert>
       ) : report.isPending ? (
         <Loading />
       ) : report.error ? (
@@ -136,7 +136,7 @@ function SlaTable({ items }: { items: SlaReportItem[] }) {
               <td className="px-3 py-2">{item.level}</td>
               <td className="whitespace-nowrap px-3 py-2">{SLA_TARGET_LABEL[item.target]}</td>
               <td className="px-3 py-2">
-                <Badge tone={STATE[item.state].tone}>{STATE[item.state].label}</Badge>
+                <Badge variant={STATE[item.state].tone}>{STATE[item.state].label}</Badge>
               </td>
               <td className="whitespace-nowrap px-3 py-2">{formatDateTime(item.due_at)}</td>
               <td className="whitespace-nowrap px-3 py-2">

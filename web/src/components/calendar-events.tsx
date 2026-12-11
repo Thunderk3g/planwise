@@ -6,8 +6,9 @@ import { useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Input, Textarea } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { apiDelete, apiPatch, apiPost } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -115,7 +116,7 @@ export function EntryDialog({
 
   if (entry && !editable) {
     return (
-      <Dialog open onClose={onClose} title={title}>
+      <Modal open onClose={onClose} title={title}>
         <div className="flex flex-col gap-2 text-sm">
           <p>
             {entry.kind === "reminder" ? "⏰ Reminder" : "📅 Event"} · {formatDueDate(entry.on_date)}
@@ -129,12 +130,12 @@ export function EntryDialog({
             </Button>
           </div>
         </div>
-      </Dialog>
+      </Modal>
     );
   }
 
   return (
-    <Dialog open onClose={onClose} title={title} description="Only the project's members see it on the calendar.">
+    <Modal open onClose={onClose} title={title} description="Only the project's members see it on the calendar.">
       <form
         className="flex flex-col gap-3"
         onSubmit={(event) => {
@@ -186,7 +187,7 @@ export function EntryDialog({
             {entry?.reminded ? " (this one has already gone out; change the date or time to send it again)" : ""}.
           </p>
         ) : null}
-        {error ? <Alert tone="danger">{error.message}</Alert> : null}
+        {error ? <Alert variant="destructive">{error.message}</Alert> : null}
         <div className="flex flex-wrap justify-between gap-2">
           {entry ? (
             <Button
@@ -211,6 +212,6 @@ export function EntryDialog({
           </div>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }

@@ -8,8 +8,9 @@ import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import type { DirectoryUser, Team } from "@/lib/types";
 
@@ -30,14 +31,14 @@ export default function TeamsPage() {
         </p>
         <Button onClick={() => setEditing("new")}>New team</Button>
       </div>
-      {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+      {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
       {teams.data.length === 0 ? (
         <EmptyState title="No teams yet">Create a team for each department or working group.</EmptyState>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {teams.data.map((team) => (
             <Card key={team.id}>
-              <CardContent className="flex flex-col gap-2 pt-4 sm:pt-5">
+              <CardContent className="flex flex-col gap-2">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h2 className="text-lg font-semibold">{team.name}</h2>
@@ -82,7 +83,7 @@ function TeamDialog({ team, onClose, onDone }: { team?: Team; onClose: () => voi
   });
   const errors = fieldErrors(save.error);
   return (
-    <Dialog open onClose={onClose} title={team ? "Edit team" : "New team"}>
+    <Modal open onClose={onClose} title={team ? "Edit team" : "New team"}>
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -117,7 +118,7 @@ function TeamDialog({ team, onClose, onDone }: { team?: Team; onClose: () => voi
           </div>
           {errors.user_ids ? <p className="text-sm text-danger">{errors.user_ids}</p> : null}
         </fieldset>
-        {save.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+        {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -127,6 +128,6 @@ function TeamDialog({ team, onClose, onDone }: { team?: Team; onClose: () => voi
           </Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }

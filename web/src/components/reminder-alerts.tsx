@@ -9,6 +9,7 @@
  * Planwise was closed at the time.
  */
 import { useQuery } from "@tanstack/react-query";
+import { AlarmClockIcon, CalendarDaysIcon, Volume2Icon, VolumeXIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -167,20 +168,19 @@ export function ReminderAlerts() {
     <section
       aria-label="Reminders and events now"
       aria-live="assertive"
-      className="fixed right-3 top-16 z-50 flex w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 print:hidden"
+      className="fixed top-16 right-3 z-50 flex w-[min(20rem,calc(100vw-1.5rem))] flex-col gap-2 print:hidden"
     >
       {shown.map((entry) => {
         const reminder = entry.kind === "reminder";
+        const Icon = reminder ? AlarmClockIcon : CalendarDaysIcon;
         return (
           <article
             key={alertKey(entry)}
-            className={cn("flex gap-3 rounded-lg border border-l-4 bg-card px-3 py-2.5 shadow-lg", reminder ? "border-l-amber-500" : "border-l-primary")}
+            className={cn("flex gap-3 rounded-lg border border-l-4 bg-popover px-3 py-2.5 text-popover-foreground shadow-lg", reminder ? "border-l-warning" : "border-l-primary")}
           >
-            <span aria-hidden className="pt-0.5 text-lg leading-none">
-              {reminder ? "⏰" : "📅"}
-            </span>
+            <Icon aria-hidden className={cn("mt-0.5 size-4 shrink-0", reminder ? "text-warning" : "text-primary")} />
             <div className="min-w-0 flex-1">
-              <p className={cn("text-[11px] font-semibold uppercase tracking-wide", reminder ? "text-amber-700 dark:text-amber-300" : "text-primary")}>
+              <p className={cn("text-[11px] font-semibold tracking-wide uppercase", reminder ? "text-warning" : "text-primary")}>
                 {reminder ? "Reminder" : "Event"} · {timeRange(entry)}
               </p>
               <h3 className="truncate text-sm font-semibold" title={entry.title}>
@@ -190,39 +190,33 @@ export function ReminderAlerts() {
                 {entry.project.name}
                 {entry.note ? ` · ${entry.note}` : ""}
               </p>
-              <div className="mt-1.5 flex gap-1">
-                <Link
-                  href={`/p/${entry.project.key}/calendar`}
-                  className="rounded-md px-2 py-0.5 text-xs font-medium text-primary hover:bg-accent"
-                  onClick={() => dismiss([alertKey(entry)])}
-                >
-                  Open calendar
-                </Link>
-                <button type="button" className="rounded-md px-2 py-0.5 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => dismiss([alertKey(entry)])}>
+              <div className="mt-1.5 -ml-2 flex gap-1">
+                <Button asChild variant="ghost" size="xs" className="text-primary hover:text-primary">
+                  <Link href={`/p/${entry.project.key}/calendar`} onClick={() => dismiss([alertKey(entry)])}>
+                    Open calendar
+                  </Link>
+                </Button>
+                <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={() => dismiss([alertKey(entry)])}>
                   Dismiss
-                </button>
+                </Button>
               </div>
             </div>
           </article>
         );
       })}
-      <div className="flex flex-wrap items-center justify-end gap-1 rounded-lg border bg-card/95 px-2 py-1 text-xs shadow-sm backdrop-blur">
+      <div className="flex flex-wrap items-center justify-end gap-1 rounded-lg border bg-popover/95 px-2 py-1 text-xs shadow-sm backdrop-blur">
         {due.length > shown.length ? <span className="mr-auto text-muted-foreground">{due.length - shown.length} more</span> : null}
         {canAskDesktop ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-7 text-xs"
-            onClick={() => void Notification.requestPermission().then(() => setCanAskDesktop(false))}
-          >
+          <Button variant="ghost" size="xs" onClick={() => void Notification.requestPermission().then(() => setCanAskDesktop(false))}>
             Alert me outside Planwise
           </Button>
         ) : null}
-        <Button variant="ghost" size="sm" className="h-7 text-xs" aria-pressed={sound} onClick={toggleSound}>
-          {sound ? "🔊 Sound on" : "🔇 Sound off"}
+        <Button variant="ghost" size="xs" aria-pressed={sound} onClick={toggleSound}>
+          {sound ? <Volume2Icon aria-hidden /> : <VolumeXIcon aria-hidden />}
+          {sound ? "Sound on" : "Sound off"}
         </Button>
         {due.length > 1 ? (
-          <Button variant="ghost" size="sm" className="h-7 text-xs" onClick={() => dismiss(due.map(alertKey))}>
+          <Button variant="ghost" size="xs" onClick={() => dismiss(due.map(alertKey))}>
             Dismiss all
           </Button>
         ) : null}

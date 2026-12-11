@@ -37,7 +37,7 @@ import { useProject } from "@/components/project/context";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { ApiError, apiPost, errorText, request, toApiError } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
 import type { Issue, IssueDetail, StatusRef } from "@/lib/types";
@@ -256,7 +256,7 @@ export function Board() {
       <div className="flex flex-wrap items-center gap-3 text-sm">
         {data.sprint ? (
           <span>
-            <Badge tone="in_progress">Sprint</Badge> <strong>{data.sprint.name}</strong>
+            <Badge variant="in_progress">Sprint</Badge> <strong>{data.sprint.name}</strong>
             {data.sprint.end_date ? ` · ends ${formatDueDate(data.sprint.end_date)}` : ""}
           </span>
         ) : null}
@@ -269,9 +269,9 @@ export function Board() {
         <span className="text-muted-foreground">Done items stay for {data.done_window_days} days.</span>
         {move.isPending ? <span role="status">Saving…</span> : null}
       </div>
-      {error ? <Alert tone="danger">{error}</Alert> : null}
+      {error ? <Alert variant="destructive">{error}</Alert> : null}
       {notice ? (
-        <Alert tone="info" className="flex items-start justify-between gap-3">
+        <Alert variant="info" className="flex items-start justify-between gap-3">
           <span>{notice}</span>
           <button type="button" className="text-muted-foreground hover:text-foreground" aria-label="Dismiss" onClick={() => setNotice(null)}>
             ×
@@ -281,13 +281,13 @@ export function Board() {
       {!wide ? (
         <label className="flex flex-col gap-1 text-sm font-medium">
           Column
-          <Select value={selectedColumn ?? columns[0]?.id} onChange={(e) => setSelectedColumn(e.target.value)}>
+          <NativeSelect value={selectedColumn ?? columns[0]?.id} onChange={(e) => setSelectedColumn(e.target.value)}>
             {columns.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({c.total})
               </option>
             ))}
-          </Select>
+          </NativeSelect>
         </label>
       ) : null}
       {totalCards === 0 ? (
@@ -422,10 +422,12 @@ function SortableCard({
         }}
         moveMenu={
           canWrite ? (
-            <Select
+            <NativeSelect
               aria-label={`Move ${issue.key} to…`}
               value=""
-              className="h-7 w-auto border-0 bg-transparent px-1 py-0 text-xs text-muted-foreground shadow-none"
+              size="sm"
+              wrapperClassName="w-auto"
+              className="h-7 border-0 bg-transparent py-0 pr-7 pl-1 text-xs text-muted-foreground shadow-none md:text-xs dark:bg-transparent"
               onPointerDown={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
               onChange={(e) => e.target.value && onMoveTo(issue, e.target.value)}
@@ -438,7 +440,7 @@ function SortableCard({
                     {c.name}
                   </option>
                 ))}
-            </Select>
+            </NativeSelect>
           ) : null
         }
       />

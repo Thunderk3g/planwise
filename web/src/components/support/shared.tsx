@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import { useClients } from "@/components/tickets/client-data";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet } from "@/lib/api";
 import { NO_CLIENT } from "@/lib/tickets";
 import type { ClientRef, Project, SupportOverview } from "@/lib/types";
@@ -110,7 +111,7 @@ export function ClientFilter({
   }
   return (
     <FilterField label="Client">
-      <Select className="h-9 w-48 text-foreground" value={value} onChange={(e) => onChange(e.target.value)}>
+      <NativeSelect className="h-9 w-48 text-foreground" value={value} onChange={(e) => onChange(e.target.value)}>
         <option value="">All clients</option>
         {allowNone ? <option value={NO_CLIENT}>No client</option> : null}
         {clients.map((c) => (
@@ -118,7 +119,7 @@ export function ClientFilter({
             {c.name}
           </option>
         ))}
-      </Select>
+      </NativeSelect>
     </FilterField>
   );
 }

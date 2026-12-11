@@ -19,7 +19,7 @@ export function SlaBadge({ name, target, compact = false }: { name: SlaTargetNam
   const due = target.due_at ? `due ${formatDateTime(target.due_at)}` : "no target";
   const text = slaText(target);
   return (
-    <Badge tone={SLA_TONE[target.state]} title={`${label}: ${SLA_STATE_LABEL[target.state]}, ${due}`}>
+    <Badge variant={SLA_TONE[target.state]} title={`${label}: ${SLA_STATE_LABEL[target.state]}, ${due}`}>
       <span className="sr-only">{label}: </span>
       {compact ? null : <span aria-hidden>{label}: </span>}
       {text}
@@ -31,7 +31,7 @@ export function SlaBadge({ name, target, compact = false }: { name: SlaTargetNam
 export function WaitingOnBadge({ waitingOn, audience }: { waitingOn: WaitingOn; audience: "agent" | "portal" }) {
   const labels = audience === "agent" ? WAITING_ON_AGENT_LABEL : WAITING_ON_PORTAL_LABEL;
   const needsAction = audience === "agent" ? waitingOn === "agent" : waitingOn === "requester";
-  return <Badge tone={needsAction ? "warn" : "neutral"}>{labels[waitingOn]}</Badge>;
+  return <Badge variant={needsAction ? "warning" : "neutral"}>{labels[waitingOn]}</Badge>;
 }
 
 /** Read-only stars for a 1-5 satisfaction rating. */

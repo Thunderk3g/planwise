@@ -12,11 +12,17 @@ export default function NotificationsPage() {
         title="Notifications"
         description={
           <>
-            Choose whether you also get email in <Link href="/settings" className="underline">your settings</Link>.
+            Everything Planwise has told you, newest first. Choose whether you also get email in{" "}
+            <Link href="/settings" className="font-medium text-primary underline underline-offset-2">
+              your settings
+            </Link>
+            .
           </>
         }
       />
-      <NotificationList />
+      <div className="max-w-3xl">
+        <NotificationList />
+      </div>
     </>
   );
 }

@@ -11,8 +11,10 @@ import { activePeople, useMembers } from "@/components/project/data";
 import { Progress, dateRange, hours, useOutline } from "@/components/project/planning";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiDelete, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { refreshProgress } from "@/lib/progress";
 import { formatDueDate } from "@/lib/format";
@@ -90,8 +92,8 @@ export default function TasksPage() {
           ) : null}
         </span>
       </div>
-      {error ? <Alert tone="danger">{errorText(error)}</Alert> : null}
-      {data.truncated ? <Alert tone="warn">This project is large: the first 500 tasks are shown.</Alert> : null}
+      {error ? <Alert variant="destructive">{errorText(error)}</Alert> : null}
+      {data.truncated ? <Alert variant="warning">This project is large: the first 500 tasks are shown.</Alert> : null}
       {data.phases.length === 0 && data.task_lists.length === 0 ? (
         <EmptyState title="No phases or task lists yet">
           A phase is a stage of the project, such as Design or Launch. Each phase holds task lists, and each list holds
@@ -329,7 +331,7 @@ function PhaseDialog({ phase, onClose, onDone }: { phase?: Phase; onClose: () =>
   });
   const errors = fieldErrors(save.error);
   return (
-    <Dialog open onClose={onClose} title={phase ? "Edit phase" : "New phase"} description="A phase is a stage of the project with its own dates and owner.">
+    <Modal open onClose={onClose} title={phase ? "Edit phase" : "New phase"} description="A phase is a stage of the project with its own dates and owner.">
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -342,14 +344,14 @@ function PhaseDialog({ phase, onClose, onDone }: { phase?: Phase; onClose: () =>
         </Field>
         <Field label="Owner" error={errors.owner_id}>
           {(p) => (
-            <Select {...p} value={form.owner_id} onChange={(e) => setForm({ ...form, owner_id: e.target.value })}>
+            <NativeSelect {...p} value={form.owner_id} onChange={(e) => setForm({ ...form, owner_id: e.target.value })}>
               <option value="">No owner</option>
               {activePeople(members.data).map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.display_name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           )}
         </Field>
         <div className="grid grid-cols-2 gap-3">
@@ -358,7 +360,7 @@ function PhaseDialog({ phase, onClose, onDone }: { phase?: Phase; onClose: () =>
             {(p) => <Input {...p} type="date" value={form.end_date} onChange={(e) => setForm({ ...form, end_date: e.target.value })} />}
           </Field>
         </div>
-        {save.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+        {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -368,7 +370,7 @@ function PhaseDialog({ phase, onClose, onDone }: { phase?: Phase; onClose: () =>
           </Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }
 
@@ -400,7 +402,7 @@ function ListDialog({
   });
   const errors = fieldErrors(save.error);
   return (
-    <Dialog open onClose={onClose} title={list ? "Edit task list" : "New task list"} description="A task list groups related tasks inside a phase.">
+    <Modal open onClose={onClose} title={list ? "Edit task list" : "New task list"} description="A task list groups related tasks inside a phase.">
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -413,17 +415,17 @@ function ListDialog({
         </Field>
         <Field label="Phase" error={errors.phase_id}>
           {(p) => (
-            <Select {...p} value={phase} onChange={(e) => setPhase(e.target.value)}>
+            <NativeSelect {...p} value={phase} onChange={(e) => setPhase(e.target.value)}>
               <option value="">No phase</option>
               {phases.map((item) => (
                 <option key={item.id} value={item.id}>
                   {item.name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           )}
         </Field>
-        {save.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+        {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -433,6 +435,6 @@ function ListDialog({
           </Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }

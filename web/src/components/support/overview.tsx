@@ -45,7 +45,7 @@ export function OverviewTab() {
         </p>
       </div>
       {badRange ? (
-        <Alert tone="warn">The start date is after the end date.</Alert>
+        <Alert variant="warning">The start date is after the end date.</Alert>
       ) : overview.isPending ? (
         <Loading />
       ) : overview.error ? (

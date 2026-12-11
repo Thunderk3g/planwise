@@ -31,7 +31,7 @@ export default function MeetingsPage() {
   if (query.isPending) return <Loading />;
   if (query.error) {
     if (query.error instanceof ApiError && query.error.status === 403) {
-      return <Alert tone="info">Meetings is open to the people a Planwise admin has allowed to use Meetings and AI. Ask an admin if you need it.</Alert>;
+      return <Alert variant="info">Meetings is open to the people a Planwise admin has allowed to use Meetings and AI. Ask an admin if you need it.</Alert>;
     }
     return <ErrorState error={query.error} />;
   }
@@ -56,7 +56,7 @@ export default function MeetingsPage() {
       </div>
 
       {!list.ready ? (
-        <Alert tone="info">
+        <Alert variant="info">
           Recording is not set up on this server yet.{" "}
           {me.user.is_admin ? (
             <>

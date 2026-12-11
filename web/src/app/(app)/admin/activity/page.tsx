@@ -7,7 +7,8 @@ import { useState } from "react";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet } from "@/lib/api";
 import { addDays, formatDateTime, todayIso } from "@/lib/format";
 import type { Project } from "@/lib/types";
@@ -54,7 +55,7 @@ export default function ActivityPage() {
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Person
-          <Select className="text-foreground" value={filters.user} onChange={(e) => set({ user: e.target.value })}>
+          <NativeSelect wrapperClassName="text-foreground" value={filters.user} onChange={(e) => set({ user: e.target.value })}>
             <option value="">Everyone</option>
             {people.data?.users.map((person) => (
               <option key={person.id} value={person.id}>
@@ -62,18 +63,18 @@ export default function ActivityPage() {
                 {person.is_active ? "" : " (deactivated)"}
               </option>
             ))}
-          </Select>
+          </NativeSelect>
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           Project
-          <Select className="text-foreground" value={filters.project} onChange={(e) => set({ project: e.target.value })}>
+          <NativeSelect wrapperClassName="text-foreground" value={filters.project} onChange={(e) => set({ project: e.target.value })}>
             <option value="">All projects</option>
             {projects.data?.map((project) => (
               <option key={project.id} value={project.key}>
                 {project.name} ({project.key})
               </option>
             ))}
-          </Select>
+          </NativeSelect>
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           From
@@ -103,7 +104,7 @@ export default function ActivityPage() {
         <EmptyState title="No activity for these filters" />
       ) : (
         <Card>
-          <CardContent className="overflow-x-auto pt-6">
+          <CardContent className="overflow-x-auto">
             <p className="mb-3 text-sm text-muted-foreground">
               Task changes, status moves, comments, files, time entries and admin actions, newest first.
               {log.data.more

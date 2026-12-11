@@ -11,8 +11,10 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import type { AccountType, AdminUser, Invite, Project, Role } from "@/lib/types";
@@ -97,47 +99,47 @@ function InviteCard() {
           </Field>
           <Field label="Account type" error={errors.account_type}>
             {(props) => (
-              <Select {...props} value={accountType} onChange={(e) => setAccountType(e.target.value as AccountType)}>
+              <NativeSelect {...props} value={accountType} onChange={(e) => setAccountType(e.target.value as AccountType)}>
                 <option value="staff">Staff</option>
                 <option value="requester">Portal only (requester)</option>
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           {requester ? null : (
             <>
               <Field label="Add to project (optional)" error={errors.project_key}>
                 {(props) => (
-                  <Select {...props} value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
+                  <NativeSelect {...props} value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
                     <option value="">No project yet</option>
                     {projects.data?.map((p) => (
                       <option key={p.id} value={p.key}>
                         {p.name} ({p.key})
                       </option>
                     ))}
-                  </Select>
+                  </NativeSelect>
                 )}
               </Field>
               <Field label="Role">
                 {(props) => (
-                  <Select {...props} value={role} disabled={!projectKey} onChange={(e) => setRole(e.target.value as Role)}>
+                  <NativeSelect {...props} value={role} disabled={!projectKey} onChange={(e) => setRole(e.target.value as Role)}>
                     <option value="viewer">View only</option>
                     <option value="member">Member</option>
                     <option value="admin">Project admin</option>
-                  </Select>
+                  </NativeSelect>
                 )}
               </Field>
             </>
           )}
           <Field label="Client (optional)" error={errors.client_id}>
             {(props) => (
-              <Select {...props} value={clientId} onChange={(e) => setClientId(e.target.value)}>
+              <NativeSelect {...props} value={clientId} onChange={(e) => setClientId(e.target.value)}>
                 <option value="">No client</option>
                 {clients.data?.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           <Button type="submit" disabled={invite.isPending}>
@@ -154,7 +156,7 @@ function InviteCard() {
             </label>
           )}
         </form>
-        {invite.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(invite.error)}</Alert> : null}
+        {invite.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(invite.error)}</Alert> : null}
         {invite.data ? (
           <CopyLink
             link={invite.data.link}
@@ -193,7 +195,7 @@ function PendingInvites({ invites }: { invites: Invite[] }) {
               </span>
               <span className="flex items-center gap-2">
                 {invite.state === "expired" ? (
-                  <Badge tone="warn">Expired</Badge>
+                  <Badge variant="warning">Expired</Badge>
                 ) : (
                   <span className="text-muted-foreground">Expires {formatDateTime(invite.expires_at)}</span>
                 )}
@@ -237,7 +239,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
         <CardTitle>People ({users.filter((u) => u.is_active).length} active)</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {error ? <Alert tone="danger">{errorText(error)}</Alert> : null}
+        {error ? <Alert variant="destructive">{errorText(error)}</Alert> : null}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-muted-foreground">
@@ -256,17 +258,17 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                     <div className="font-medium">
                       {user.display_name}{" "}
                       {user.is_admin ? <Badge>Admin</Badge> : null}{" "}
-                      {user.account_type === "requester" ? <Badge tone="in_progress">Portal only</Badge> : null}{" "}
-                      {user.ai_access && !user.is_admin ? <Badge tone="in_progress">Meetings and AI</Badge> : null}{" "}
-                      {!user.is_active ? <Badge tone="warn">Deactivated</Badge> : null}{" "}
-                      {user.sign_in_locked ? <Badge tone="danger">Sign-in locked</Badge> : null}
+                      {user.account_type === "requester" ? <Badge variant="in_progress">Portal only</Badge> : null}{" "}
+                      {user.ai_access && !user.is_admin ? <Badge variant="in_progress">Meetings and AI</Badge> : null}{" "}
+                      {!user.is_active ? <Badge variant="warning">Deactivated</Badge> : null}{" "}
+                      {user.sign_in_locked ? <Badge variant="destructive">Sign-in locked</Badge> : null}
                     </div>
                     <div className="text-muted-foreground">{user.email}</div>
                   </td>
                   <td className="py-2 pr-3 whitespace-nowrap">{user.last_login_at ? formatDate(user.last_login_at) : "Never"}</td>
                   <td className="py-2 pr-3">{user.projects}</td>
                   <td className="py-2 pr-3">
-                    <Select
+                    <NativeSelect
                       aria-label={`Client for ${user.display_name}`}
                       className="h-9 w-44 py-1"
                       value={user.client?.id ?? ""}
@@ -279,7 +281,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                           {c.name}
                         </option>
                       ))}
-                    </Select>
+                    </NativeSelect>
                   </td>
                   <td className="py-2">
                     <div className="flex flex-wrap gap-1">
@@ -331,7 +333,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
           </table>
         </div>
       </CardContent>
-      <Dialog open={resetLink !== null} onClose={() => setResetLink(null)} title="Password reset link">
+      <Modal open={resetLink !== null} onClose={() => setResetLink(null)} title="Password reset link">
         {resetLink ? (
           <>
             <CopyLink
@@ -343,7 +345,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
             </div>
           </>
         ) : null}
-      </Dialog>
+      </Modal>
     </Card>
   );
 }
