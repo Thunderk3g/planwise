@@ -4,6 +4,7 @@ Planwise is a self-hosted work tracker for small teams (20–30 people), built t
 
 **Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, printable reports (project status, time by person, all projects), CSV export, admin screens, and verified encrypted backups. Added since: optional meeting recording with AI-written minutes and proposed tasks, AI drafts for task descriptions and sub-tasks, and a help desk (a ticketing portal, service desks with SLA targets, clients, support levels and support reports). The operations guide is [`docs/ops.md`](docs/ops.md).
 
+* Everything it does, feature by feature and edition by edition: [`docs/features.md`](docs/features.md)
 * What the owner asked for: [`docs/requirements.md`](docs/requirements.md)
 * How it is built and why: [`docs/architecture.md`](docs/architecture.md)
 * Design review findings: [`concepts_brief.md`](concepts_brief.md)
