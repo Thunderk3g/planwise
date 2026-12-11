@@ -6,6 +6,7 @@ import { useState } from "react";
 import { CopyLink } from "@/components/copy-link";
 import { ErrorState, Loading } from "@/components/page";
 import { useMe } from "@/components/session";
+import { clientOptions, useClients } from "@/components/tickets/client-data";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -46,6 +47,8 @@ function InviteCard() {
   const [role, setRole] = useState<Role>("member");
   const [makeAdmin, setMakeAdmin] = useState(false);
   const [accountType, setAccountType] = useState<AccountType>("staff");
+  const [clientId, setClientId] = useState("");
+  const clients = useClients();
   const requester = accountType === "requester";
   const invite = useMutation({
     mutationFn: () =>
@@ -56,6 +59,7 @@ function InviteCard() {
         make_admin: requester ? false : makeAdmin,
         project_key: requester ? null : projectKey || null,
         project_role: !requester && projectKey ? role : null,
+        client_id: clientId || null,
       }),
     onSuccess: () => {
       setEmail("");
@@ -76,7 +80,11 @@ function InviteCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <form
-          className={requester ? "grid gap-3 md:grid-cols-[2fr_1.5fr_auto] md:items-end" : "grid gap-3 md:grid-cols-[2fr_1.5fr_1.5fr_1fr_auto] md:items-end"}
+          className={
+            requester
+              ? "grid gap-3 md:grid-cols-[2fr_1.5fr_1.5fr_auto] md:items-end"
+              : "grid gap-3 md:grid-cols-[2fr_1.5fr_1.5fr_1fr_1.5fr_auto] md:items-end"
+          }
           onSubmit={(e) => {
             e.preventDefault();
             invite.mutate();
@@ -120,15 +128,27 @@ function InviteCard() {
               </Field>
             </>
           )}
+          <Field label="Client (optional)" error={errors.client_id}>
+            {(props) => (
+              <Select {...props} value={clientId} onChange={(e) => setClientId(e.target.value)}>
+                <option value="">No client</option>
+                {clients.data?.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
           <Button type="submit" disabled={invite.isPending}>
             Create invite
           </Button>
           {requester ? (
-            <p className="text-sm text-muted-foreground md:col-span-3">
+            <p className="text-sm text-muted-foreground md:col-span-4">
               They can only raise and follow requests in the help portal. They can&apos;t see projects or join one.
             </p>
           ) : (
-            <label className="flex items-center gap-2 text-sm md:col-span-5">
+            <label className="flex items-center gap-2 text-sm md:col-span-6">
               <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
               Make them a TaskHub admin (they can see every project and manage people)
             </label>
@@ -168,6 +188,7 @@ function PendingInvites({ invites }: { invites: Invite[] }) {
               <span>
                 {invite.email}
                 {invite.project ? <span className="text-muted-foreground"> to {invite.project.name}</span> : null}
+                {invite.client ? <span className="text-muted-foreground"> ({invite.client.name})</span> : null}
                 {invite.account_type === "requester" ? <Badge className="ml-2">Portal only</Badge> : null}
               </span>
               <span className="flex items-center gap-2">
@@ -193,8 +214,10 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
   const queryClient = useQueryClient();
   const [resetLink, setResetLink] = useState<{ name: string; link: string } | null>(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+  const clients = useClients();
   const update = useMutation({
-    mutationFn: ({ id, changes }: { id: string; changes: Partial<AdminUser> }) => apiPatch(`/admin/users/${id}`, changes),
+    mutationFn: ({ id, changes }: { id: string; changes: Partial<AdminUser> & { client_id?: string | null } }) =>
+      apiPatch(`/admin/users/${id}`, changes),
     onSuccess: refresh,
   });
   const reset = useMutation({
@@ -222,6 +245,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                 <th className="py-2 pr-3 font-medium">Name</th>
                 <th className="py-2 pr-3 font-medium">Last sign-in</th>
                 <th className="py-2 pr-3 font-medium">Projects</th>
+                <th className="py-2 pr-3 font-medium">Client</th>
                 <th className="py-2 font-medium">Actions</th>
               </tr>
             </thead>
@@ -240,6 +264,22 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                   </td>
                   <td className="py-2 pr-3 whitespace-nowrap">{user.last_login_at ? formatDate(user.last_login_at) : "Never"}</td>
                   <td className="py-2 pr-3">{user.projects}</td>
+                  <td className="py-2 pr-3">
+                    <Select
+                      aria-label={`Client for ${user.display_name}`}
+                      className="h-9 min-w-40 py-1"
+                      value={user.client?.id ?? ""}
+                      disabled={update.isPending}
+                      onChange={(e) => update.mutate({ id: user.id, changes: { client_id: e.target.value || null } })}
+                    >
+                      <option value="">No client</option>
+                      {clientOptions(clients.data, user.client).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </td>
                   <td className="py-2">
                     <div className="flex flex-wrap gap-1">
                       {user.sign_in_locked ? (

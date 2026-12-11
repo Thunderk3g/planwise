@@ -1,5 +1,5 @@
 /** Service desk helpers shared by the help portal and the agent screens (docs/ticketing.md). */
-import type { PortalTicketState, QueueView, SlaState, SlaTarget, WaitingOn } from "@/lib/types";
+import type { ClientRef, PortalTicketState, QueueView, SlaState, SlaTarget, SupportLevel, WaitingOn } from "@/lib/types";
 
 export type BadgeTone = "neutral" | "todo" | "in_progress" | "done" | "warn" | "danger";
 
@@ -94,3 +94,29 @@ export const TICKET_NOTIFICATION_TAG: Record<string, { label: string; tone: Badg
   ticket_status: { label: "Ticket update", tone: "neutral" },
   sla_breached: { label: "SLA breached", tone: "danger" },
 };
+
+// --- Support operations (docs/support-operations.md) --------------------------------------
+
+export const SUPPORT_LEVELS: SupportLevel[] = ["L1", "L2", "L3"];
+
+/** The value the queue and the time report take for "tickets with no client". */
+export const NO_CLIENT = "none";
+
+export function clientName(client: ClientRef | null | undefined): string {
+  return client?.name ?? "No client";
+}
+
+/** Monday to Sunday of the week that holds `day` (YYYY-MM-DD). */
+export function weekOf(day: string): { from: string; to: string } {
+  const [y, m, d] = day.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const sinceMonday = (date.getUTCDay() + 6) % 7;
+  const monday = new Date(Date.UTC(y, m - 1, d - sinceMonday));
+  const sunday = new Date(Date.UTC(y, m - 1, d - sinceMonday + 6));
+  return { from: monday.toISOString().slice(0, 10), to: sunday.toISOString().slice(0, 10) };
+}
+
+/** Whole days from one YYYY-MM-DD date to another. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}

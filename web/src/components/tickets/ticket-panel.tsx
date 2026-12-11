@@ -1,11 +1,53 @@
-import type { ReactNode } from "react";
+"use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+
+import { hours } from "@/components/project/planning";
 import { SlaBadge, Stars, WaitingOnBadge } from "@/components/tickets/bits";
-import { formatDateTime } from "@/lib/format";
-import type { Category, Ticket } from "@/lib/types";
+import { clientOptions, useClients } from "@/components/tickets/client-data";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Input, Select } from "@/components/ui/input";
+import { apiPatch, apiPost, errorText } from "@/lib/api";
+import { formatDateTime, todayIso } from "@/lib/format";
+import { SUPPORT_LEVELS, clientName } from "@/lib/tickets";
+import type { Category, SupportLevel, Ticket } from "@/lib/types";
 
-/** On a ticket's issue page: who raised it, SLA targets and how it was rated. */
-export function TicketPanel({ ticket, category }: { ticket: Ticket; category: Category }) {
+/**
+ * On a ticket's issue page: who raised it, its client and level, SLA targets, time spent and how
+ * it was rated. Agents who can edit the issue change the client and level here and log time.
+ */
+export function TicketPanel({
+  issueKey,
+  projectKey,
+  ticket,
+  category,
+  canWrite,
+  onChanged,
+  onTimeLogged,
+}: {
+  issueKey: string;
+  projectKey: string;
+  ticket: Ticket;
+  category: Category;
+  canWrite: boolean;
+  onChanged: (ticket: Ticket) => void;
+  onTimeLogged: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const clients = useClients(canWrite);
+  const update = useMutation({
+    mutationFn: (changes: { client_id?: string | null; level?: SupportLevel }) =>
+      apiPatch<Ticket>(`/issues/${encodeURIComponent(issueKey)}/ticket`, changes),
+    onSuccess: (next) => {
+      onChanged(next);
+      void queryClient.invalidateQueries({ queryKey: ["queue", projectKey] });
+      void queryClient.invalidateQueries({ queryKey: ["support"] });
+      void queryClient.invalidateQueries({ queryKey: ["history", issueKey] });
+    },
+  });
+
   return (
     <section aria-labelledby="ticket-heading" className="flex flex-col gap-3 rounded-lg border border-blue-300 bg-blue-50/50 p-4 text-sm dark:border-blue-800 dark:bg-blue-950/30">
       <div className="flex items-center justify-between gap-2">
@@ -21,6 +63,47 @@ export function TicketPanel({ ticket, category }: { ticket: Ticket; category: Ca
         </a>
       </Row>
       <Row label="Request type">{ticket.request_type?.name ?? <span className="text-muted-foreground">None</span>}</Row>
+      {canWrite ? (
+        <>
+          <ControlRow label="Client">
+            <Select
+              className="h-9 py-1"
+              value={ticket.client?.id ?? ""}
+              disabled={update.isPending || clients.isPending}
+              onChange={(e) => update.mutate({ client_id: e.target.value || null })}
+            >
+              <option value="">No client</option>
+              {clientOptions(clients.data, ticket.client).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          </ControlRow>
+          <ControlRow label="Level">
+            <Select
+              className="h-9 py-1"
+              value={ticket.level}
+              disabled={update.isPending}
+              onChange={(e) => update.mutate({ level: e.target.value as SupportLevel })}
+            >
+              {SUPPORT_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {level}
+                </option>
+              ))}
+            </Select>
+          </ControlRow>
+          {update.error ? <Alert tone="danger">{errorText(update.error)}</Alert> : null}
+        </>
+      ) : (
+        <>
+          <Row label="Client">
+            {ticket.client ? ticket.client.name : <span className="text-muted-foreground">{clientName(null)}</span>}
+          </Row>
+          <Row label="Level">{ticket.level}</Row>
+        </>
+      )}
       <Row label="First response">
         <div className="flex flex-col items-start gap-1">
           <SlaBadge name="first_response" target={ticket.first_response} compact />
@@ -37,6 +120,15 @@ export function TicketPanel({ ticket, category }: { ticket: Ticket; category: Ca
           {ticket.resolution.due_at ? <span className="text-muted-foreground">Due {formatDateTime(ticket.resolution.due_at)}</span> : null}
         </div>
       </Row>
+      <div className="grid grid-cols-2 gap-3">
+        <Row label={category === "done" ? "Time to resolve" : "Open for"}>
+          <span className="tabular-nums">{hours(ticket.elapsed_hours)}</span>
+        </Row>
+        <Row label="Time logged">
+          <span className="tabular-nums">{hours(ticket.logged_hours)}</span>
+        </Row>
+      </div>
+      {canWrite ? <QuickTimeLog issueKey={issueKey} onLogged={onTimeLogged} /> : null}
       {ticket.satisfaction !== null ? (
         <Row label="Satisfaction">
           <Stars value={ticket.satisfaction} />
@@ -44,9 +136,87 @@ export function TicketPanel({ ticket, category }: { ticket: Ticket; category: Ca
         </Row>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        Replies reach the requester by notification. Internal notes stay inside the team.
+        Replies reach the requester by notification. Internal notes and logged time stay inside the team.
       </p>
     </section>
+  );
+}
+
+/** A small form for the existing time-log route; the Time tab below lists and edits every entry. */
+function QuickTimeLog({ issueKey, onLogged }: { issueKey: string; onLogged: () => void }) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState({ hours: "", log_date: todayIso(), note: "" });
+  const [logged, setLogged] = useState<string | null>(null);
+  const add = useMutation({
+    mutationFn: () =>
+      apiPost(`/issues/${encodeURIComponent(issueKey)}/time-logs`, {
+        hours: Number(form.hours),
+        log_date: form.log_date,
+        note: form.note,
+        is_billable: true,
+      }),
+    onSuccess: () => {
+      setLogged(`${hours(Number(form.hours))} logged.`);
+      setForm({ ...form, hours: "", note: "" });
+      void queryClient.invalidateQueries({ queryKey: ["time-logs", issueKey] });
+      void queryClient.invalidateQueries({ queryKey: ["timesheet"] });
+      void queryClient.invalidateQueries({ queryKey: ["home"] });
+      void queryClient.invalidateQueries({ queryKey: ["support"] });
+      onLogged();
+    },
+  });
+
+  return (
+    <form
+      aria-label="Log time on this ticket"
+      className="flex flex-col gap-2 rounded-md border bg-background p-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        setLogged(null);
+        add.mutate();
+      }}
+    >
+      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Log time</span>
+      <div className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2">
+        <label className="flex flex-col gap-1 text-xs font-medium">
+          Hours
+          <Input
+            type="number"
+            min={0.25}
+            max={24}
+            step={0.25}
+            required
+            className="h-9 px-2"
+            value={form.hours}
+            onChange={(e) => setForm({ ...form, hours: e.target.value })}
+          />
+        </label>
+        <label className="flex flex-col gap-1 text-xs font-medium">
+          Day
+          <Input
+            type="date"
+            max={todayIso()}
+            required
+            className="h-9 px-2"
+            value={form.log_date}
+            onChange={(e) => setForm({ ...form, log_date: e.target.value })}
+          />
+        </label>
+      </div>
+      <label className="flex flex-col gap-1 text-xs font-medium">
+        Note (optional)
+        <Input className="h-9 px-2" value={form.note} maxLength={500} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+      </label>
+      {add.error ? <Alert tone="danger">{errorText(add.error)}</Alert> : null}
+      {logged ? (
+        <p role="status" className="text-xs text-muted-foreground">
+          {logged}
+        </p>
+      ) : null}
+      <Button type="submit" size="sm" variant="outline" disabled={add.isPending || !form.hours}>
+        {add.isPending ? "Logging…" : "Log time"}
+      </Button>
+    </form>
   );
 }
 
@@ -56,5 +226,15 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
       <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
       <div>{children}</div>
     </div>
+  );
+}
+
+/** A row whose content is a single form control, labelled by the caption. */
+function ControlRow({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-0.5">
+      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
+      {children}
+    </label>
   );
 }

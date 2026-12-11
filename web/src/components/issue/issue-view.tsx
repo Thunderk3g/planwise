@@ -149,7 +149,19 @@ export function IssueView({ issueKey }: { issueKey: string }) {
           <ActivityTabs tabs={tabs} />
         </div>
         <div className="flex flex-col gap-4 lg:self-start">
-          {issue.ticket ? <TicketPanel ticket={issue.ticket} category={issue.status.category} /> : null}
+          {issue.ticket ? (
+            <TicketPanel
+              issueKey={issue.key}
+              projectKey={issue.project.key}
+              ticket={issue.ticket}
+              category={issue.status.category}
+              canWrite={canWrite}
+              onChanged={(ticket) =>
+                queryClient.setQueryData<IssueDetail>(issueQueryKey(issueKey), (old) => (old ? { ...old, ticket } : old))
+              }
+              onTimeLogged={reload}
+            />
+          ) : null}
           <aside className="flex flex-col gap-4 rounded-lg border p-4" aria-label="Details">
             <Detail label="Status">
               {canWrite && statuses.data ? (

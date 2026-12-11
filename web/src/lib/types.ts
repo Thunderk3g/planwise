@@ -5,7 +5,14 @@ export type Role = "viewer" | "member" | "admin";
 export type AccountType = "staff" | "requester";
 
 export type Me = {
-  user: { id: string; email: string; display_name: string; is_admin: boolean; account_type?: AccountType };
+  user: {
+    id: string;
+    email: string;
+    display_name: string;
+    is_admin: boolean;
+    account_type?: AccountType;
+    client?: ClientRef | null;
+  };
   csrf_token: string;
   build: string;
   time_zone: string;
@@ -37,6 +44,7 @@ export type Project = {
   template_key: string | null;
   service_desk_enabled?: boolean;
   portal_intro?: string;
+  client?: ClientRef | null;
   owner?: UserBrief | null;
   group?: { id: string; name: string } | null;
   task_count?: number;
@@ -73,6 +81,7 @@ export type AdminUser = {
   projects: number;
   sign_in_locked: boolean;
   account_type?: AccountType;
+  client?: ClientRef | null;
 };
 
 export type Invite = {
@@ -82,6 +91,7 @@ export type Invite = {
   account_type?: AccountType;
   project: { id: string; key: string; name: string } | null;
   project_role: Role | null;
+  client?: ClientRef | null;
   expires_at: string;
   created_at: string;
   state: "pending" | "accepted" | "revoked" | "expired";
@@ -387,6 +397,12 @@ export type Ticket = {
   satisfaction_comment: string;
   rated_at: string | null;
   created_at: string;
+  client: ClientRef | null;
+  level: SupportLevel;
+  /** Hours from created_at to resolved_at, or to now while open (one decimal). */
+  elapsed_hours: number;
+  /** Sum of the issue's time logs (two decimals). */
+  logged_hours: number;
 };
 
 export type RequestType = {
@@ -401,9 +417,17 @@ export type RequestType = {
   position: number;
   is_active: boolean;
   open_tickets: number;
+  default_level: SupportLevel;
 };
 
-export type ServiceDesk = { enabled: boolean; portal_intro: string; request_types: RequestType[] };
+export type ServiceDesk = {
+  enabled: boolean;
+  portal_intro: string;
+  request_types: RequestType[];
+  /** Always L1, L2 and L3, with nulls where no target is set. */
+  levels: LevelSla[];
+  escalation_contacts: UserBrief[];
+};
 
 export type QueueView = "open" | "unassigned" | "mine" | "breached" | "waiting_on_requester" | "resolved";
 
@@ -472,4 +496,63 @@ export type PortalTicket = {
   /** The normal attachment shape; `url` points at /api/v1/portal/attachments/{id}/content. */
   attachments: Attachment[];
   comments: PortalComment[];
+};
+
+// --- Support operations (docs/support-operations.md) --------------------------------------
+
+/** A company the team supports. */
+export type ClientRef = { id: string; name: string };
+
+export type AdminClient = ClientRef & {
+  is_active: boolean;
+  user_count: number;
+  project_count: number;
+  open_tickets: number;
+};
+
+export type SupportLevel = "L1" | "L2" | "L3";
+
+export type LevelSla = {
+  level: SupportLevel;
+  first_response_hours: number | null;
+  resolution_hours: number | null;
+};
+
+export type TicketCounts = { open: number; closed: number; breached: number };
+
+export type SupportOverview = {
+  totals: TicketCounts;
+  by_client: (TicketCounts & { client: ClientRef | null; by_level: Record<SupportLevel, TicketCounts> })[];
+  by_status: { category: Category; name: string; count: number }[];
+  by_desk: (TicketCounts & { project: { key: string; name: string } })[];
+};
+
+export type SlaReportItem = {
+  issue: { key: string; title: string; status: { name: string; category: Category } };
+  project: { key: string; name: string };
+  client: ClientRef | null;
+  level: SupportLevel;
+  target: "first_response" | "resolution";
+  state: "missed" | "breached";
+  due_at: string;
+  met_at: string | null;
+  overdue_hours: number;
+};
+
+export type SlaReport = { items: SlaReportItem[]; summary: Record<SupportLevel, number> };
+
+export type WorkKind = "support" | "implementation";
+
+export type KindHours = { support_hours: number; implementation_hours: number };
+
+export type TimeReport = {
+  rows: { date: string; user: UserBrief; client: ClientRef | null; kind: WorkKind; hours: number }[];
+  by_user_day: (KindHours & {
+    date: string;
+    user: UserBrief;
+    total_hours: number;
+    clients: (KindHours & { client: ClientRef | null })[];
+  })[];
+  by_client: (KindHours & { client: ClientRef | null; total_hours: number })[];
+  totals: KindHours & { total_hours: number };
 };
