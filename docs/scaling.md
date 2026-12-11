@@ -103,11 +103,16 @@ Checking a password is slow on purpose (about 0.1–0.5 s of one CPU core), and 
 
 Planwise has no limit on ordinary requests per network address, so 200 people behind one office router work normally. Limits that count per person (120 changes a minute, 5 wrong passwords per account in 15 minutes, 3 password reset emails an hour, 1 GB of uploads a day) are not affected by a shared address.
 
-One limit counts per address: **30 wrong passwords from one address within 15 minutes block every sign-in from that address** (answer 429, "try again later") until the 15 minutes are over. People who are already signed in keep working. With 200 people on one address this can happen on a morning after a password policy change, or when one misconfigured script keeps trying. If nobody at the office can sign in:
+One limit counts per address, and the two builds differ here.
 
-1. Check that it is this limit: `docker compose exec valkey valkey-cli --scan --pattern 'login:ipfail:*'` lists the blocked addresses.
+* **Python build:** an address is slowed down, never blocked (architecture.md 4.3). After 30 wrong passwords from one address within 15 minutes, sign-ins from that address wait 60 seconds (answer 429 with `Retry-After`), and the count starts again; each further slow-down within the hour is twice as long, up to 15 minutes. During the wait, every account that has signed in from that address in the last 30 days still signs in. So an office is not held up by one person's typing or one misconfigured script.
+* **.NET build**, until it has the same rule: **30 wrong passwords from one address within 15 minutes block every sign-in from that address** (answer 429, "try again later") until the 15 minutes are over. With 200 people on one address this can happen on a morning after a password policy change, or when one misconfigured script keeps trying.
+
+People who are already signed in keep working on both. If people at the office cannot sign in:
+
+1. Check that it is this limit: `docker compose exec valkey valkey-cli --scan --pattern 'login:ip*'` lists the addresses. `login:ipwait:<address>` is a slow-down in force (Python build); `login:ipfail:<address>` is the count of wrong passwords (on the .NET build, the blocked address once it reaches 30).
 2. Find the cause before clearing it: `docker compose logs --since 30m api | grep "sign-in failed"` shows how many attempts failed and when.
-3. Clear it: `docker compose exec valkey valkey-cli del 'login:ipfail:<address>'`.
+3. Clear it: `docker compose exec valkey valkey-cli del 'login:ipfail:<address>' 'login:ipwait:<address>' 'login:ipstrikes:<address>'`.
 
 ## Disk
 

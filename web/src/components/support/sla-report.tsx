@@ -23,7 +23,7 @@ const STATE = {
   breached: { label: "Breached", tone: "danger" },
 } as const;
 
-/** Rows asked for at a time, and the most the API gives in one answer. */
+/** Rows asked for at a time, and the most this page asks for (the API gives up to 1000). */
 const PAGE = 100;
 const MOST = 500;
 /** Without a date the report covers targets due in the last 30 days, not all time. */

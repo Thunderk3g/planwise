@@ -136,9 +136,12 @@ the ticket twice. The id is remembered in Valkey (`once:ticket:{user_id}:{reques
 in the database; if Valkey cannot be reached the request is handled as if it had no id.
 
 `GET /portal/tickets?state=open|closed|all&limit=&offset=` (`portal.tickets.list`, default
-`open`). Lists the signed-in person's tickets, newest activity first. `limit` is 1 to 500
-(default 500) and `offset` skips that many; the `X-Total-Count` header has the number of
-tickets in that state, so a client can say "50 of 63" and ask for the next page.
+`open`). Lists the signed-in person's tickets: the one with the newest public activity
+first, then the newest ticket (and the item id last, so pages never overlap). Internal notes
+and agents' edits do not move a ticket. `limit` is 1 to 500 (default 500) and `offset`
+(0 to 1000000, default 0) skips that many; a value outside these ranges is a 422. The
+`X-Total-Count` header has the number of tickets in that state, so a client can say
+"50 of 63" and ask for the next page. `updated_at` is the time of the last public activity.
 
 ```json
 [{ "key": "IT-12", "title": "…", "desk": { "key": "IT", "name": "IT help" },

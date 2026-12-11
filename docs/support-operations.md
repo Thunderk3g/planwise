@@ -166,7 +166,7 @@ to the Reports area's "time by person" report (`reports.time`, with `start_date`
 * **Queue:** client and level filters, with client and level shown on each row.
 * **Support** (`/support`, in the main navigation for staff), with three tabs:
   * the overview by client, with a drill-down into that client's open tickets on every desk (`/support/client-tickets`);
-  * the SLA report, filtered by level, client and desk. It starts with targets due in the last 30 days and shows 100 rows at a time;
+  * the SLA report, filtered by level, client and desk. It starts with targets due in the last 30 days and shows 100 rows at a time, up to 500 (`limit=100`, `200`, ... with no `offset`; `total` says how many there are);
   * the time report, by person and day, split into support and implementation, with a drill-down by client.
 
   The filters of all three tabs are in the address (`/support?tab=sla&level=L1&from=2026-11-01`), so a filtered report can be sent as a link. The SLA report without `from` means the last 30 days and `from=all` means no start date; the time report without dates means the current week.
