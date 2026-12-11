@@ -9,6 +9,7 @@ import { ErrorState, Loading } from "@/components/page";
 import { projectQueryKey, useProject } from "@/components/project/context";
 import { AddTeamCard, FieldsSettings, ModulesSettings, PlanSettings, RulesSettings } from "@/components/project/planning-settings";
 import { LabelsSettings, StatusesSettings } from "@/components/project/workflow-settings";
+import { clientOptions, useClients } from "@/components/tickets/client-data";
 import { ServiceDeskSettings } from "@/components/tickets/service-desk-settings";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -144,6 +145,7 @@ function GeneralSettings() {
           </form>
         </CardContent>
       </Card>
+      <ClientSettings />
       <PlanSettings />
       <Card>
         <CardHeader>
@@ -198,6 +200,54 @@ function GeneralSettings() {
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+/** The company this project is for (docs/support-operations.md 1). */
+function ClientSettings() {
+  const { project } = useProject();
+  const queryClient = useQueryClient();
+  const clients = useClients();
+  const save = useMutation({
+    mutationFn: (clientId: string | null) => apiPatch<Project>(`/projects/${project.key}`, { client_id: clientId }),
+    onSuccess: (updated) => {
+      queryClient.setQueryData(projectQueryKey(project.key), updated);
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+    },
+  });
+  const errors = fieldErrors(save.error);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Client</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          The company this project&apos;s work is for. Time logged here counts against it in the time report, and on a
+          service desk it is the client for tickets from people who have no client of their own.
+        </p>
+      </CardHeader>
+      <CardContent className="flex max-w-xl flex-col gap-3">
+        <Field label="Client" error={errors.client_id}>
+          {(props) => (
+            <Select
+              {...props}
+              value={project.client?.id ?? ""}
+              disabled={project.is_archived || save.isPending || clients.isPending}
+              onChange={(e) => save.mutate(e.target.value || null)}
+            >
+              <option value="">No client</option>
+              {clientOptions(clients.data, project.client).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        {clients.error ? <Alert tone="danger">{errorText(clients.error)}</Alert> : null}
+        {save.error && !errors.client_id ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+        {save.isSuccess ? <Alert tone="success">Saved.</Alert> : null}
+      </CardContent>
+    </Card>
   );
 }
 

@@ -8,14 +8,16 @@ import { IssueLink, Person, PriorityIcon, StatusBadge } from "@/components/issue
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { SlaBadge, WaitingOnBadge } from "@/components/tickets/bits";
+import { useClients } from "@/components/tickets/client-data";
 import { useServiceDesk } from "@/components/tickets/desk-data";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
-import { QUEUE_VIEWS } from "@/lib/tickets";
-import type { QueueItem, QueuePage, QueueView } from "@/lib/types";
+import { NO_CLIENT, QUEUE_VIEWS, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
+import type { ClientRef, QueueItem, QueuePage, QueueView, SupportLevel } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const EMPTY: Record<QueueView, string> = {
@@ -34,7 +36,12 @@ export default function QueuePage() {
   const params = useSearchParams();
   const view = (QUEUE_VIEWS.find((v) => v.value === params.get("view"))?.value ?? "open") as QueueView;
   const requestType = params.get("request_type_id") ?? "";
+  const clientId = params.get("client_id") ?? "";
+  const levelParam = params.get("level") ?? "";
+  const level = SUPPORT_LEVELS.includes(levelParam as SupportLevel) ? levelParam : "";
+  const filtered = !!(requestType || clientId || level);
   const desk = useServiceDesk(project.key);
+  const clients = useClients();
 
   const setParam = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params);
@@ -47,10 +54,12 @@ export default function QueuePage() {
   };
 
   const query = useInfiniteQuery({
-    queryKey: ["queue", project.key, view, requestType],
+    queryKey: ["queue", project.key, view, requestType, clientId, level],
     queryFn: ({ pageParam }) => {
       const search = new URLSearchParams({ view });
       if (requestType) search.set("request_type_id", requestType);
+      if (clientId) search.set("client_id", clientId);
+      if (level) search.set("level", level);
       if (pageParam) search.set("cursor", pageParam);
       return apiGet<QueuePage>(`/projects/${encodeURIComponent(project.key)}/queue?${search.toString()}`);
     },
@@ -61,6 +70,12 @@ export default function QueuePage() {
   const counts = query.data?.pages[0]?.counts;
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
   const types = desk.data?.request_types ?? [];
+  // A client in the link (for example from the support overview) that is not in the active list.
+  const clientChoices: ClientRef[] = [...(clients.data ?? [])];
+  const linkedClient = items.find((item) => item.ticket.client?.id === clientId)?.ticket.client;
+  if (clientId && clientId !== NO_CLIENT && !clientChoices.some((c) => c.id === clientId)) {
+    clientChoices.push({ id: clientId, name: linkedClient?.name ?? "Chosen client" });
+  }
 
   return (
     <div className="flex flex-col gap-4">
@@ -108,25 +123,55 @@ export default function QueuePage() {
             );
           })}
         </nav>
-        <label className="flex items-center gap-2 text-sm">
-          <span className="text-muted-foreground">Request type</span>
-          <Select className="h-9 w-52" value={requestType} onChange={(e) => setParam({ request_type_id: e.target.value })}>
-            <option value="">All types</option>
-            {types.map((type) => (
-              <option key={type.id} value={type.id}>
-                {type.name}
-                {type.is_active ? "" : " (inactive)"}
-              </option>
-            ))}
-          </Select>
-        </label>
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Request type
+            <Select className="h-9 w-48 text-foreground" value={requestType} onChange={(e) => setParam({ request_type_id: e.target.value })}>
+              <option value="">All types</option>
+              {types.map((type) => (
+                <option key={type.id} value={type.id}>
+                  {type.name}
+                  {type.is_active ? "" : " (inactive)"}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Client
+            <Select className="h-9 w-44 text-foreground" value={clientId} onChange={(e) => setParam({ client_id: e.target.value })}>
+              <option value="">All clients</option>
+              <option value={NO_CLIENT}>No client</option>
+              {clientChoices.map((client) => (
+                <option key={client.id} value={client.id}>
+                  {client.name}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Level
+            <Select className="h-9 w-28 text-foreground" value={level} onChange={(e) => setParam({ level: e.target.value })}>
+              <option value="">All levels</option>
+              {SUPPORT_LEVELS.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </Select>
+          </label>
+          {filtered ? (
+            <Button variant="ghost" size="sm" onClick={() => setParam({ request_type_id: "", client_id: "", level: "" })}>
+              Clear filters
+            </Button>
+          ) : null}
+        </div>
       </div>
       {query.isPending ? (
         <Loading />
       ) : query.error ? (
         <ErrorState error={query.error} />
       ) : items.length === 0 ? (
-        <EmptyState title={requestType ? "Nothing matches this filter" : "Nothing here"}>{EMPTY[view]}</EmptyState>
+        <EmptyState title={filtered ? "Nothing matches these filters" : "Nothing here"}>{EMPTY[view]}</EmptyState>
       ) : (
         <>
           <QueueTable items={items} />
@@ -151,7 +196,8 @@ function QueueTable({ items }: { items: QueueItem[] }) {
             <tr>
               <th scope="col" className="w-24 px-3 py-2 font-medium">Key</th>
               <th scope="col" className="px-3 py-2 font-medium">Request</th>
-              <th scope="col" className="w-40 px-3 py-2 font-medium">Requester</th>
+              <th scope="col" className="w-40 px-3 py-2 font-medium">Requester and client</th>
+              <th scope="col" className="w-16 px-3 py-2 font-medium">Level</th>
               <th scope="col" className="w-40 px-3 py-2 font-medium">Assignee</th>
               <th scope="col" className="w-36 px-3 py-2 font-medium">Status</th>
               <th scope="col" className="w-48 px-3 py-2 font-medium">SLA</th>
@@ -173,7 +219,13 @@ function QueueTable({ items }: { items: QueueItem[] }) {
                     <span>raised {relativeTime(ticket.created_at)}</span>
                   </div>
                 </td>
-                <td className="px-3 py-2">{ticket.requester.display_name}</td>
+                <td className="px-3 py-2">
+                  {ticket.requester.display_name}
+                  <div className="text-xs text-muted-foreground">{clientName(ticket.client)}</div>
+                </td>
+                <td className="px-3 py-2">
+                  <LevelBadge level={ticket.level} />
+                </td>
                 <td className="px-3 py-2">
                   <Person person={issue.assignee} />
                 </td>
@@ -201,13 +253,16 @@ function QueueTable({ items }: { items: QueueItem[] }) {
               <span className="font-mono text-muted-foreground">
                 <PriorityIcon priority={issue.priority} /> {issue.key}
               </span>
-              <StatusBadge status={issue.status} />
+              <span className="flex items-center gap-1.5">
+                <LevelBadge level={ticket.level} />
+                <StatusBadge status={issue.status} />
+              </span>
             </div>
             <IssueLink issueKey={issue.key} className="font-medium">
               {issue.title}
             </IssueLink>
             <div className="text-sm text-muted-foreground">
-              {ticket.requester.display_name}
+              {ticket.requester.display_name} · {clientName(ticket.client)}
               {ticket.request_type ? ` · ${ticket.request_type.name}` : ""}
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -222,5 +277,14 @@ function QueueTable({ items }: { items: QueueItem[] }) {
         ))}
       </ul>
     </>
+  );
+}
+
+function LevelBadge({ level }: { level: SupportLevel }) {
+  return (
+    <Badge title={`Support level ${level}`}>
+      <span className="sr-only">Level </span>
+      {level}
+    </Badge>
   );
 }

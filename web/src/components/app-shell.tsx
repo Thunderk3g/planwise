@@ -12,7 +12,8 @@ import { apiGet } from "@/lib/api";
 import type { StatusCheck } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export type NavItem = { href: string; label: string; adminOnly?: boolean };
+/** `staffOnly` items are never shown to portal-only (requester) accounts. */
+export type NavItem = { href: string; label: string; adminOnly?: boolean; staffOnly?: boolean };
 
 export const NAV: NavItem[] = [
   { href: "/", label: "Home" },
@@ -20,6 +21,7 @@ export const NAV: NavItem[] = [
   { href: "/projects", label: "Projects" },
   { href: "/timesheet", label: "Timesheet" },
   { href: "/calendar", label: "Calendar" },
+  { href: "/support", label: "Support", staffOnly: true },
   { href: "/search", label: "Search" },
   { href: "/portal", label: "Help portal" },
   { href: "/admin", label: "Admin", adminOnly: true },
@@ -42,7 +44,8 @@ export function AppShell({
   const me = useMe();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const items = nav.filter((item) => !item.adminOnly || me.user.is_admin);
+  const requester = me.user.account_type === "requester";
+  const items = nav.filter((item) => (!item.adminOnly || me.user.is_admin) && (!item.staffOnly || !requester));
 
   // Close the phone menu after navigating.
   const lastPath = useRef(pathname);
