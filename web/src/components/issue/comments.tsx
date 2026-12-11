@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
 import { useDraft, useTextDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/format";
+import { composerMode, restoredDraftNote } from "@/lib/tickets";
 import type { Comment, IssueDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -45,17 +46,22 @@ export function Comments({ issue, canWrite, people }: { issue: IssueDetail; canW
 
 function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: MentionPerson[]; onSaved: () => void }) {
   const me = useMe();
-  // Anything that decides where the text goes (a reply or an internal note, say) belongs in
-  // this draft's extra fields, so that it is restored together with the text.
-  const draft = useTextDraft(me.user.id, `issue:${issue.id}:comment`, {});
+  // Who the text is for (the requester, or the team only) is kept in the draft with the text.
+  // Kept apart, a note written for the team came back after a reload under "Reply to
+  // requester", one click away from being sent to the customer.
+  const draft = useTextDraft<{ internal: boolean | null }>(me.user.id, `issue:${issue.id}:comment`, { internal: null });
   const uploader = useUploader(issue.project.key);
   const isTicket = !!issue.ticket;
-  const [internal, setInternal] = useState(false);
+  const restoredText = draft.restored && draft.text.trim() !== "";
+  const mode = composerMode(isTicket, draft.extra.internal, restoredText);
+  const internal = mode.internal;
+  const restoredNote = isTicket && restoredText ? restoredDraftNote(mode, issue.ticket!.requester.display_name) : null;
   const save = useMutation({
     mutationFn: () =>
       apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: draft.text, is_internal: internal } : { body_md: draft.text }),
     onSuccess: () => {
-      draft.clear();
+      // The next one starts in the mode just used, as before; nothing is stored until it is typed.
+      draft.clear(isTicket ? { internal } : undefined);
       onSaved();
     },
   });
@@ -88,7 +94,7 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
                   name={`comment-visibility-${issue.id}`}
                   className="sr-only"
                   checked={internal === option.value}
-                  onChange={() => setInternal(option.value)}
+                  onChange={() => draft.setExtra({ internal: option.value })}
                 />
                 {option.label}
               </label>
@@ -104,12 +110,13 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
       <MarkdownEditor
         label={label}
         value={draft.text}
-        onChange={draft.setText}
+        onChange={(text) => (isTicket && !mode.unknown ? draft.setBoth(text, { internal }) : draft.setText(text))}
         people={people}
         onUpload={uploader}
         rows={4}
         placeholder={isTicket && !internal ? "Write a reply to the requester." : "Add a comment. Type @ to mention someone."}
       />
+      {restoredNote ? <Alert tone={internal ? "warn" : "info"}>{restoredNote}</Alert> : null}
       {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
       <div>
         <Button type="submit" disabled={save.isPending || !draft.text.trim()}>

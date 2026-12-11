@@ -95,6 +95,39 @@ export const TICKET_NOTIFICATION_TAG: Record<string, { label: string; tone: Badg
   sla_breached: { label: "SLA breached", tone: "danger" },
 };
 
+// --- The comment box on a ticket: a reply to the requester, or a note for the team ----------
+
+export type ComposerMode = {
+  /** The text goes to the team only. */
+  internal: boolean;
+  /** The text came back from a draft that does not say who it was written for. */
+  unknown: boolean;
+};
+
+/**
+ * Who the text in a ticket's comment box is for. `stored` is the choice kept with the draft
+ * (null when none was kept); `restoredText` says that text came back from a saved draft.
+ *
+ * A draft that says nothing (written before the choice was kept with the text) comes back as
+ * an internal note: a reply shown as a note is put right with one click, a note sent as a
+ * reply has already reached the customer.
+ */
+export function composerMode(isTicket: boolean, stored: boolean | null | undefined, restoredText: boolean): ComposerMode {
+  if (!isTicket) return { internal: false, unknown: false };
+  if (typeof stored === "boolean") return { internal: stored, unknown: false };
+  return { internal: restoredText, unknown: restoredText };
+}
+
+/** What the comment box says above a draft that came back, so nobody has to guess its mode. */
+export function restoredDraftNote(mode: ComposerMode, requesterName: string): string {
+  if (mode.unknown) {
+    return `This is a draft you had not sent. Planwise does not know who it was for, so it is set to Internal note and ${requesterName} will not see it. Choose "Reply to requester" if it is for them.`;
+  }
+  return mode.internal
+    ? `This is a draft you had not sent. It is an internal note: ${requesterName} will not see it.`
+    : `This is a draft you had not sent. It is a reply to ${requesterName}.`;
+}
+
 // --- Support operations (docs/support-operations.md) --------------------------------------
 
 export const SUPPORT_LEVELS: SupportLevel[] = ["L1", "L2", "L3"];

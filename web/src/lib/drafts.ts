@@ -137,6 +137,8 @@ export function useTextDraft<Extra extends Record<string, unknown>>(userId: stri
     restored: draft.restored,
     setText: (next: string) => set(next, extra),
     setExtra: (next: Partial<Extra>) => set(text, { ...extra, ...next }),
+    /** The text and some of the extra fields in one write, for a choice that is on screen but not stored yet. */
+    setBoth: (nextText: string, nextExtra: Partial<Extra>) => set(nextText, { ...extra, ...nextExtra }),
     /** After a successful save: forget the draft and empty the box, keeping the extra choice or not. */
     clear: (keep?: Partial<Extra>) => {
       draft.clear();
