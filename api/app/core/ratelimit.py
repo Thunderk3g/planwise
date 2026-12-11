@@ -18,8 +18,13 @@ logger = logging.getLogger("planwise.ratelimit")
 
 ACCOUNT_FAILURES = 5  # failed sign-ins per account ...
 ACCOUNT_WINDOW = 15 * 60  # ... within 15 minutes lock the account for 15 minutes
-IP_FAILURES = 30  # failed sign-ins from one address in 15 minutes before it must wait
+# An office shares one public address, so an address is never locked out for the whole window
+# (architecture.md 4.3): after IP_FAILURES failed sign-ins in 15 minutes everyone behind it
+# waits IP_WAIT seconds and the count starts again. Each further pause within the hour is
+# twice as long, up to 15 minutes, so guessing from one address stays slow.
+IP_FAILURES = 30
 IP_WAIT = 60
+IP_STRIKE_WINDOW = 60 * 60
 WRITES_PER_MINUTE = 120  # per person; normal use never gets close
 
 
@@ -43,8 +48,7 @@ class RateLimiter:
         email = email.strip().lower()
         try:
             lock_ttl = int(self.redis.ttl(f"login:lock:{email}"))
-            ip_count = int(self.redis.get(f"login:ipfail:{ip}") or 0) if ip else 0
-            ip_ttl = int(self.redis.ttl(f"login:ipfail:{ip}")) if ip_count >= IP_FAILURES else 0
+            ip_wait = int(self.redis.ttl(f"login:ipwait:{ip}")) if ip else 0
         except RedisError as exc:
             raise self._unavailable(exc) from exc
         if lock_ttl > 0:
@@ -53,9 +57,8 @@ class RateLimiter:
                 details={"retry_at_epoch": int(time.time()) + lock_ttl},
                 headers={"Retry-After": str(lock_ttl)},
             )
-        if ip_count >= IP_FAILURES:
-            wait = max(ip_ttl, 1) if ip_ttl > 0 else IP_WAIT
-            raise AppError("rate_limited", headers={"Retry-After": str(min(wait, IP_WAIT))})
+        if ip_wait > 0:
+            raise AppError("rate_limited", headers={"Retry-After": str(ip_wait)})
 
     def record_login_failure(self, email: str, ip: str | None) -> bool:
         """Count a failure. Returns True when this failure locked the account."""
@@ -67,7 +70,10 @@ class RateLimiter:
             if ip:
                 pipe.incr(f"login:ipfail:{ip}")
                 pipe.expire(f"login:ipfail:{ip}", ACCOUNT_WINDOW, nx=True)
-            failures = int(pipe.execute()[0])
+            counts = pipe.execute()
+            failures = int(counts[0])
+            if ip and int(counts[2]) >= IP_FAILURES:
+                self._pause_address(ip)
             if failures >= ACCOUNT_FAILURES:
                 self.redis.set(f"login:lock:{email}", "1", ex=ACCOUNT_WINDOW)
                 self.redis.delete(f"login:fail:{email}")
@@ -75,6 +81,16 @@ class RateLimiter:
         except RedisError as exc:
             raise self._unavailable(exc) from exc
         return False
+
+    def _pause_address(self, ip: str) -> None:
+        """Start this address's wait and its next count of failures."""
+        pipe = self.redis.pipeline()
+        pipe.incr(f"login:ipstrikes:{ip}")
+        pipe.expire(f"login:ipstrikes:{ip}", IP_STRIKE_WINDOW, nx=True)
+        strikes = int(pipe.execute()[0])
+        wait = min(IP_WAIT * 2 ** min(strikes - 1, 10), ACCOUNT_WINDOW)
+        self.redis.set(f"login:ipwait:{ip}", "1", ex=wait)
+        self.redis.delete(f"login:ipfail:{ip}")
 
     def record_login_success(self, email: str) -> None:
         try:
@@ -89,11 +105,19 @@ class RateLimiter:
         except RedisError as exc:
             raise self._unavailable(exc) from exc
 
-    def is_locked(self, email: str) -> bool:
+    def locked_emails(self, emails: list[str]) -> set[str]:
+        """Which of these accounts are locked, in one round trip (the admin's list of people
+        asked once per person)."""
+        keys = sorted({email.strip().lower() for email in emails})
+        if not keys:
+            return set()
         try:
-            return bool(self.redis.exists(f"login:lock:{email.strip().lower()}"))
+            pipe = self.redis.pipeline(transaction=False)
+            for key in keys:
+                pipe.exists(f"login:lock:{key}")
+            return {key for key, found in zip(keys, pipe.execute(), strict=True) if found}
         except RedisError:
-            return False
+            return set()
 
     # --- generic counters ------------------------------------------------------------
     def hit(self, key: str, limit: int, window: int, *, fail_open: bool = True) -> int:

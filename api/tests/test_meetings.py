@@ -18,7 +18,7 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -404,6 +404,24 @@ def test_parts_arrive_in_order(team: dict[str, Any], settings: Settings, outside
     assert admin.post(f"{base}/finish").status_code == 409
 
 
+def test_no_database_connection_is_held_while_a_part_arrives(
+    app: FastAPI, team: dict[str, Any], outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin: Api = team["admin"]
+    set_up(admin)
+    meeting_id = new_meeting(admin)["id"]
+    held: list[int] = []
+    add_part = service.add_part
+
+    def watched(ctx: Any, seq: int, data: bytes) -> dict[str, Any]:
+        held.append(app.state.db.engine.pool.checkedout())  # the body has just been read
+        return add_part(ctx, seq, data)
+
+    monkeypatch.setattr(service, "add_part", watched)
+    assert send(admin, meeting_id, 0, tone(1)).json() == {"next_seq": 1}
+    assert held == [0]
+
+
 def test_size_and_monthly_limits(
     app: FastAPI, team: dict[str, Any], db: Session, outside: Outside
 ) -> None:
@@ -473,6 +491,47 @@ def test_a_recording_becomes_minutes_and_proposed_tasks(
     rows = db.scalars(select(AiUsage)).all()
     assert {r.kind for r in rows} == {"speech", "ai"}
     assert sum(r.audio_seconds for r in rows) == detail["usage"]["speech_seconds"]
+
+
+def test_the_list_leaves_the_long_texts_in_the_database(
+    app: FastAPI, team: dict[str, Any], db: Session, outside: Outside
+) -> None:
+    admin: Api = team["admin"]
+    set_up(admin)
+    done = new_meeting(admin, title="Done")
+    correcting = new_meeting(admin, title="Half way")
+    db.execute(
+        update(Meeting)
+        .where(Meeting.id == uuid.UUID(done["id"]))
+        .values(status="ready", transcript="x" * 200_000, transcript_clean="y" * 200_000)
+    )
+    db.execute(
+        update(Meeting)
+        .where(Meeting.id == uuid.UUID(correcting["id"]))
+        .values(status="processing", stage="correcting", pieces_total=40, clean_parts=["a"])
+    )
+    db.commit()
+
+    statements: list[str] = []
+
+    def note(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+        statements.append(statement)
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        listed = admin.get("/projects/MKT/meetings").json()["meetings"]
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+    progress = {m["title"]: m["progress"] for m in listed}
+    assert progress == {"Done": 100, "Half way": 75}
+    lists = [s for s in statements if "FROM meetings" in s and "ORDER BY" in s]
+    assert len(lists) == 1
+    for column in ("transcript", "transcript_clean", "minutes_md", "clean_parts", "usage"):
+        assert f"meetings.{column}" not in lists[0]
+    # One meeting's page still has them.
+    detail = admin.get(f"/projects/MKT/meetings/{done['id']}").json()
+    assert len(detail["transcript"]) == 200_000
 
 
 def test_accept_edit_and_drop_proposals(
@@ -590,6 +649,47 @@ def test_unreadable_answer_and_bad_audio(
     run(database, settings)
     result = admin.get(f"/projects/MKT/meetings/{broken}").json()
     assert result["status"] == "failed" and result["error_code"] in ("bad_audio", "no_speech")
+
+
+def test_a_recording_that_is_too_long_is_not_written_out_in_full(
+    team: dict[str, Any], database: Database, settings: Settings, tmp_path: Path
+) -> None:
+    """A small file can hold days of sound. Conversion stops one piece past the limit, the
+    person is told, and the pieces do not stay on the disk."""
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (parts / "00000.part").write_bytes(tone(100))
+    job.convert(tmp_path, lambda: None, 30)
+    written = sum(job._wav_seconds(p) for p in (tmp_path / "pieces").glob("p_*.wav"))
+    assert 30 < written <= 30 + service.PIECE_SECONDS + 1
+
+    admin: Api = team["admin"]
+    set_up(admin)
+    meeting_id = upload(admin, tone(100))
+    short = settings.model_copy(update={"meeting_max_seconds": 30})
+    assert job.run_slice(database, short) is True
+    result = admin.get(f"/projects/MKT/meetings/{meeting_id}").json()
+    assert (result["status"], result["error_code"]) == ("failed", "too_long")
+    assert not service.folder(settings, uuid.UUID(meeting_id)).exists()
+
+
+def test_a_meeting_deleted_while_a_step_runs_ends_quietly(
+    team: dict[str, Any], database: Database, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin: Api = team["admin"]
+    set_up(admin)
+    meeting_id = upload(admin, tone(5))
+
+    answers: list[int] = []
+
+    def deleted_meanwhile(*_: Any) -> None:
+        answers.append(admin.delete(f"/projects/MKT/meetings/{meeting_id}").status_code)
+        raise RuntimeError("the files went away")
+
+    monkeypatch.setattr(job, "_audio", deleted_meanwhile)
+    assert job.run_slice(database, settings) is True
+    assert answers == [204]
+    assert job.run_slice(database, settings) is False
 
 
 def test_speech_failures(

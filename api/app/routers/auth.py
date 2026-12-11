@@ -111,7 +111,9 @@ def activity(ctx: Ctx = require("auth.activity")) -> dict[str, str]:
 
 @router.post("/password", status_code=204)
 def change_password(body: ChangePasswordIn, ctx: Ctx = require("auth.change_password")) -> Response:
-    service.change_password(ctx.db, ctx.actor, body.current_password, body.new_password)
+    service.change_password(
+        ctx.db, ctx.request.app.state.limiter, ctx.actor, body.current_password, body.new_password
+    )
     return Response(status_code=204)
 
 

@@ -49,6 +49,7 @@ def list_users(db: Session, limiter: RateLimiter) -> dict[str, Any]:
         .limit(200)
     ).all()
     client_rows = clients.by_id(db, [u.client_id for u in rows] + [i.client_id for i in pending])
+    locked = limiter.locked_emails([u.email for u in rows])
     users = [
         {
             "id": u.id,
@@ -63,7 +64,7 @@ def list_users(db: Session, limiter: RateLimiter) -> dict[str, Any]:
             "created_at": u.created_at,
             "deactivated_at": u.deactivated_at,
             "projects": project_counts.get(u.id, 0),
-            "sign_in_locked": limiter.is_locked(u.email),
+            "sign_in_locked": u.email.strip().lower() in locked,
         }
         for u in rows
     ]

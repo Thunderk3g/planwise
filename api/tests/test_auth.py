@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
@@ -190,6 +191,58 @@ def test_people_behind_one_address_still_sign_in_while_another_fails(
     assert Api(app).login(second.email).status_code == 200
 
 
+def test_no_database_connection_is_held_while_a_password_is_checked(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.services import auth as service
+
+    user = make_user(db, "asha@example.com")
+    held: list[int] = []
+    verify = service.verify_password
+
+    def watched(password_hash: str | None, password: str) -> bool:
+        held.append(app.state.db.engine.pool.checkedout())
+        return verify(password_hash, password)
+
+    monkeypatch.setattr(service, "verify_password", watched)
+    assert Api(app).login(user.email).status_code == 200
+    assert Api(app).login(user.email, "wrong password!").status_code == 401
+    assert held == [0, 0]
+    assert db.scalar(select(User.last_login_at)) is not None
+
+
+def test_an_address_with_many_failures_waits_a_minute_not_the_whole_window(
+    valkey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """architecture.md 4.3: an office behind one address is slowed down, never locked out."""
+    from app.core import ratelimit
+    from app.core.errors import AppError
+    from tests.conftest import VALKEY_URL
+
+    monkeypatch.setattr(ratelimit, "IP_FAILURES", 3)
+    limiter = RateLimiter(VALKEY_URL)
+    office = "203.0.113.9"
+
+    def fail_three_times() -> None:
+        for number in range(3):  # three people mistype: no account gets locked
+            limiter.record_login_failure(f"person{number}@example.com", office)
+
+    try:
+        fail_three_times()
+        with pytest.raises(AppError) as waiting:
+            limiter.check_login_allowed("asha@example.com", office)
+        assert waiting.value.code == "rate_limited"
+        assert 0 < int(waiting.value.headers["Retry-After"]) <= 60
+        limiter.check_login_allowed("asha@example.com", "203.0.113.10")  # another address
+        valkey.delete(f"login:ipwait:{office}")  # the minute passes
+        limiter.check_login_allowed("asha@example.com", office)
+        # More failures within the hour: the next wait is longer.
+        fail_three_times()
+        assert 60 < valkey.ttl(f"login:ipwait:{office}") <= 120
+    finally:
+        limiter.close()
+
+
 def test_sign_in_fails_closed_when_valkey_is_down(app: FastAPI, db: Session) -> None:
     make_user(db, "asha@example.com")
     app.state.limiter = RateLimiter("redis://127.0.0.1:1/0")
@@ -345,3 +398,40 @@ def test_requester_accounts_sign_in_but_only_reach_the_portal_side(
     response = api.get("/admin/users")
     assert response.status_code == 403
     assert error_code(response) == "forbidden"
+
+
+def test_the_people_list_asks_for_locks_in_one_round_trip(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One question per person made this page slower with every account added."""
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    user = make_user(db, "asha@example.com")
+    for n in range(5):
+        make_user(db, f"person{n}@example.com", f"Person {n}")
+    limiter: RateLimiter = app.state.limiter
+    for _ in range(5):
+        limiter.record_login_failure(user.email, "203.0.113.9")
+    assert limiter.locked_emails([]) == set()
+    assert limiter.locked_emails([f" {user.email.upper()} ", "nobody@example.com"]) == {user.email}
+
+    def one_at_a_time(*_: object) -> int:
+        raise AssertionError("asked about one account at a time")
+
+    monkeypatch.setattr(limiter.redis, "exists", one_at_a_time)
+    users = signed_in(app, admin).get("/admin/users").json()["users"]
+    assert len(users) == 7
+    assert [u["email"] for u in users if u["sign_in_locked"]] == [user.email]
+
+
+def test_the_current_password_cannot_be_guessed_through_the_change_form(
+    app: FastAPI, db: Session
+) -> None:
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    guess = {"current_password": "not the password 1", "new_password": "a brand new passphrase"}
+    answers = [api.post("/auth/password", json=guess).status_code for _ in range(12)]
+    assert answers == [422] * 10 + [429] * 2
+    # Even the right one waits now, and says for how long.
+    right = api.post("/auth/password", json={**guess, "current_password": PASSWORD})
+    assert right.status_code == 429 and int(right.headers["retry-after"]) > 0
+    assert Api(app).login(user.email).status_code == 200

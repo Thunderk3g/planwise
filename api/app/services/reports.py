@@ -209,54 +209,59 @@ def adoption(db: Session) -> dict[str, Any]:
     """Per team (project): weekly active share, items created and closed per week (M1)."""
     now = utcnow()
     week_ago_day = (now - timedelta(days=7)).date()
-    rows = []
-    for project in db.scalars(
+    # A fixed handful of questions for all teams together; asked team by team this was ten
+    # round trips for each project.
+    projects = db.scalars(
         select(Project).where(Project.is_archived.is_(False)).order_by(Project.name)
+    ).all()
+    members: dict[uuid.UUID, set[uuid.UUID]] = {project.id: set() for project in projects}
+    for project_id, user_id in db.execute(
+        select(ProjectMember.project_id, ProjectMember.user_id)
+        .join(User, User.id == ProjectMember.user_id)
+        .where(User.is_active.is_(True))
     ):
-        members = set(
-            db.scalars(
-                select(ProjectMember.user_id)
-                .join(User, User.id == ProjectMember.user_id)
-                .where(ProjectMember.project_id == project.id, User.is_active.is_(True))
-            )
+        if project_id in members:
+            members[project_id].add(user_id)
+    seen = set(
+        db.scalars(
+            select(UserActivityDay.user_id).where(UserActivityDay.day >= week_ago_day).distinct()
         )
-        active = (
-            db.scalar(
-                select(func.count(func.distinct(UserActivityDay.user_id))).where(
-                    UserActivityDay.user_id.in_(members), UserActivityDay.day >= week_ago_day
-                )
+    )
+    spans = [
+        (now - timedelta(days=7 * (back + 1)), now - timedelta(days=7 * back)) for back in range(4)
+    ]
+
+    def per_week(moment: Any) -> dict[uuid.UUID, tuple[int, ...]]:
+        counts = [func.count().filter(moment >= start, moment < end) for start, end in spans]
+        return {
+            row[0]: tuple(row[1:])
+            for row in db.execute(
+                select(Issue.project_id, *counts)
+                .where(Issue.deleted_at.is_(None), moment >= spans[-1][0], moment < now)
+                .group_by(Issue.project_id)
             )
-            if members
-            else 0
-        )
-        weeks = []
-        for back in range(4):
-            start, end = now - timedelta(days=7 * (back + 1)), now - timedelta(days=7 * back)
-            base = and_(Issue.project_id == project.id, Issue.deleted_at.is_(None))
-            weeks.append(
-                {
-                    "week_ending": end.date(),
-                    "created": db.scalar(
-                        select(func.count()).where(
-                            base, Issue.created_at >= start, Issue.created_at < end
-                        )
-                    )
-                    or 0,
-                    "closed": db.scalar(
-                        select(func.count()).where(
-                            base, Issue.resolved_at >= start, Issue.resolved_at < end
-                        )
-                    )
-                    or 0,
-                }
-            )
+        }
+
+    created, closed = per_week(Issue.created_at), per_week(Issue.resolved_at)
+    nothing = (0, 0, 0, 0)
+    rows = []
+    for project in projects:
+        people = members[project.id]
+        active = len(people & seen)
         rows.append(
             {
                 "project": {"key": project.key, "name": project.name},
-                "members": len(members),
-                "active_last_7_days": int(active or 0),
-                "active_share": round((active or 0) / len(members), 2) if members else 0.0,
-                "weeks": weeks,
+                "members": len(people),
+                "active_last_7_days": active,
+                "active_share": round(active / len(people), 2) if people else 0.0,
+                "weeks": [
+                    {
+                        "week_ending": end.date(),
+                        "created": created.get(project.id, nothing)[back],
+                        "closed": closed.get(project.id, nothing)[back],
+                    }
+                    for back, (_, end) in enumerate(spans)
+                ],
             }
         )
     feedback = None

@@ -101,8 +101,9 @@ def search(
     return {"items": issues_out(db, issues), "next_cursor": None, "jump": jump}
 
 
-def my_work(db: Session, actor: Actor) -> dict[str, Any]:
-    today = utcnow().date()
+def my_work(db: Session, actor: Actor, today: date) -> dict[str, Any]:
+    """`today` is the date in the Planwise time zone: a day that has begun here is overdue
+    here, whatever the date still is in UTC."""
     base = filtered(actor, IssueFilters(assignee="me", not_done=True))
     overdue = db.scalars(
         base.where(Issue.due_date < today).order_by(Issue.due_date, Issue.priority).limit(100)

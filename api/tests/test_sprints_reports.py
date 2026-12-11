@@ -7,7 +7,7 @@ import io
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from app.models import AuditEvent
@@ -77,6 +77,37 @@ def test_sprint_lifecycle_and_carry_over(lead: Api) -> None:
     assert lead.get(f"/issues/{unfinished['key']}").json()["sprint_id"] is None
 
 
+def test_sprint_actions_use_the_state_as_it_is_under_the_lock(
+    lead: Api, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Someone else finishes first while this request waits for the project lock."""
+    from app.services import sprints as service
+
+    first = lead.post("/projects/MKT/sprints", json={"name": "Sprint 1"}).json()
+    second = lead.post("/projects/MKT/sprints", json={"name": "Sprint 2"}).json()
+    assert lead.post(f"/projects/MKT/sprints/{first['id']}/start").status_code == 200
+    real_lock = service.lock_project
+    meanwhile: list[str] = []
+
+    def lock_after_someone_else(session: Session, project_id: object) -> object:
+        if meanwhile:
+            db.execute(text(meanwhile.pop()))
+            db.commit()
+        return real_lock(session, project_id)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(service, "lock_project", lock_after_someone_else)
+    meanwhile.append(
+        f"UPDATE sprints SET state = 'completed', completed_at = now() WHERE id = '{first['id']}'"
+    )
+    assert lead.post(f"/projects/MKT/sprints/{first['id']}/complete", json={}).status_code == 409
+    meanwhile.append(
+        f"UPDATE sprints SET state = 'active', started_at = now() WHERE id = '{second['id']}'"
+    )
+    assert lead.delete(f"/projects/MKT/sprints/{second['id']}").status_code == 409
+    meanwhile.append(f"DELETE FROM sprints WHERE id = '{second['id']}'")
+    assert lead.post(f"/projects/MKT/sprints/{second['id']}/complete", json={}).status_code == 404
+
+
 def test_sprints_need_the_switch(app: FastAPI, db: Session) -> None:
     user = make_user(db, "lead@example.com")
     make_project(db, "OPS", {user: "admin"})
@@ -124,3 +155,51 @@ def test_full_export_and_adoption_are_for_global_admins(
     mkt = next(p for p in adoption["projects"] if p["project"]["key"] == "MKT")
     assert mkt["members"] == 1 and mkt["active_last_7_days"] == 1 and mkt["active_share"] == 1.0
     assert mkt["weeks"][0]["created"] == 1
+
+
+def test_adoption_counts_each_team_and_week_with_a_fixed_number_of_questions(
+    app: FastAPI, db: Session, lead: Api
+) -> None:
+    admin = signed_in(app, make_user(db, "admin@example.com", is_admin=True))
+    quiet = make_user(db, "quiet@example.com", "Quiet")  # never signed in
+    left = make_user(db, "left@example.com", "Left")
+    make_project(db, "OPS", {quiet: "member", left: "member"})
+    make_project(db, "OLD", {quiet: "member"})
+    db.execute(text("UPDATE users SET is_active = false WHERE email = 'left@example.com'"))
+    db.execute(text("UPDATE projects SET is_archived = true WHERE key = 'OLD'"))
+    recent, older, closed, deleted = (_issue(lead, title) for title in "abcd")
+    db.execute(
+        text("UPDATE issues SET created_at = now() - interval '10 days' WHERE id = :id"),
+        {"id": older["id"]},
+    )
+    db.execute(
+        text(
+            "UPDATE issues SET created_at = now() - interval '24 days', "
+            "resolved_at = now() - interval '15 days' WHERE id = :id"
+        ),
+        {"id": closed["id"]},
+    )
+    db.execute(text("UPDATE issues SET deleted_at = now() WHERE id = :id"), {"id": deleted["id"]})
+    db.commit()
+
+    statements: list[str] = []
+
+    def note(_c: object, _cur: object, statement: str, *_: object) -> None:
+        statements.append(statement)
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        report = admin.get("/admin/adoption").json()
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+    teams = {p["project"]["key"]: p for p in report["projects"]}
+    assert set(teams) == {"MKT", "OPS"}
+    mkt, ops = teams["MKT"], teams["OPS"]
+    assert (mkt["members"], mkt["active_last_7_days"], mkt["active_share"]) == (1, 1, 1.0)
+    assert [(w["created"], w["closed"]) for w in mkt["weeks"]] == [(1, 0), (1, 0), (0, 1), (1, 0)]
+    assert (ops["members"], ops["active_last_7_days"], ops["active_share"]) == (1, 0, 0.0)
+    assert [(w["created"], w["closed"]) for w in ops["weeks"]] == [(0, 0)] * 4
+    # The same few questions however many teams there are (it was ten for each team).
+    assert len(statements) <= 12
+    assert recent["key"].startswith("MKT-")
