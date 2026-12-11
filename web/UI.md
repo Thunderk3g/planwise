@@ -525,6 +525,17 @@ those stable and the tests survive a restyle.
 - The item page, end to end: `app/(app)/i/[issueKey]/page.tsx`, `components/issue/issue-view.tsx`,
   `bits.tsx`, `detail.tsx`, `fields.tsx`, `comments.tsx`, `attachments.tsx`, `history.tsx`,
   `planning-panels.tsx`, `create-dialog.tsx`, and `components/markdown-editor.tsx`
+- Project settings: `app/(app)/p/[key]/settings/page.tsx`,
+  `components/project/planning-settings.tsx`, `components/project/workflow-settings.tsx`, and
+  the small pieces they share in `components/project/settings-bits.tsx` (`SettingsList`,
+  `RoleSelect`). The help desk part, `components/tickets/service-desk-settings.tsx`, is group D's
+- A project's Documents, Pages and About: `app/(app)/p/[key]/documents/page.tsx`,
+  `pages/page.tsx`, `about/page.tsx`
+- Calendar: `app/(app)/calendar/page.tsx`, `app/(app)/p/[key]/calendar/page.tsx`,
+  `components/calendar.tsx`, `components/calendar-events.tsx`
+- Reports: `app/(app)/reports/page.tsx`, `reports/project-select.tsx`,
+  `reports/projects/page.tsx`, `reports/status/page.tsx`, `reports/time/page.tsx`,
+  `components/report.tsx`
 
 Shared and finished; change only by agreement: everything in section 1, plus
 `components/project/planning.tsx`, `components/project/avatar.tsx`, `components/brand.tsx`.
@@ -569,21 +580,12 @@ reports; convert it first. The board's "Move to…" stays a `NativeSelect` and i
 drop must not change (tests cover both). `charts.tsx` is also used by Home and the reports:
 keep its props.
 
-**Group C: project settings, documents, calendar, reports (about 2,530 lines)**
+**Group C: project settings, documents, calendar, reports**
 
-- `app/(app)/p/[key]/settings/page.tsx`, `components/project/planning-settings.tsx`,
-  `components/project/workflow-settings.tsx`
-- `app/(app)/p/[key]/documents/page.tsx`, `app/(app)/p/[key]/pages/page.tsx`,
-  `app/(app)/p/[key]/about/page.tsx`
-- `app/(app)/calendar/page.tsx`, `app/(app)/p/[key]/calendar/page.tsx`,
-  `components/calendar.tsx`, `components/calendar-events.tsx`
-- `app/(app)/reports/page.tsx`, `reports/project-select.tsx`, `reports/projects/page.tsx`,
-  `reports/status/page.tsx`, `reports/time/page.tsx`, `components/report.tsx`
-
-Project settings is the big one: `SettingsLayout` / `SettingsSection` for each part, its
-`?tab=` links as a `NavTabs` (pass `current`), `useConfirm` for archive and delete.
-`calendar-events.tsx` still uses `window.confirm`. The reports must still print well (keep
-the `print:` classes) and still download as CSV.
+Done; the files are listed in section 17. Two things to know when you work near them: the
+report tables keep their `print:` classes (a report prints as a plain sheet, without the
+page header and the filters), and the calendar's month grid keeps its own layout; only its
+toolbar, filters and dialogs are components.
 
 **Group D: the help desk (about 3,000 lines)**
 

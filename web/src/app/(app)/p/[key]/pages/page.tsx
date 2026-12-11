@@ -2,21 +2,25 @@
 
 /** Project pages: short articles written in Markdown (plans, meeting notes, checklists). */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileTextIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState } from "react";
 
+import { useConfirm } from "@/components/confirm-dialog";
+import { Field, FormActions } from "@/components/form";
 import { Markdown } from "@/components/issue/bits";
 import { MarkdownEditor } from "@/components/markdown-editor";
-import { EmptyState, ErrorState, Loading } from "@/components/page";
+import { CardSkeleton, EmptyState, ErrorState, ListSkeleton } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { activePeople, useMembers } from "@/components/project/data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field } from "@/components/form";
 import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { notify } from "@/lib/notify";
 import type { WikiPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +29,7 @@ export default function PagesPage() {
   const router = useRouter();
   const params = useSearchParams();
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const listKey = ["project", project.key, "pages"];
   const pages = useQuery({ queryKey: listKey, queryFn: () => apiGet<WikiPage[]>(`/projects/${project.key}/pages`) });
   const [mode, setMode] = useState<"read" | "new" | "edit">("read");
@@ -43,11 +48,19 @@ export default function PagesPage() {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: listKey });
       open(null);
+      notify.success("Page deleted.");
     },
   });
 
-  if (pages.isPending) return <Loading />;
-  if (pages.error) return <ErrorState error={pages.error} />;
+  if (pages.isPending) {
+    return (
+      <div className="grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-6">
+        <ListSkeleton rows={4} />
+        <CardSkeleton lines={6} />
+      </div>
+    );
+  }
+  if (pages.error) return <ErrorState error={pages.error} onRetry={() => void pages.refetch()} />;
   if (mode === "new") {
     return (
       <PageForm
@@ -61,36 +74,62 @@ export default function PagesPage() {
   }
   if (!pages.data.length) {
     return (
-      <EmptyState title="No pages yet" action={canWrite ? <Button onClick={() => setMode("new")}>Write the first page</Button> : null}>
+      <EmptyState
+        icon={<FileTextIcon />}
+        title="No pages yet"
+        action={
+          canWrite ? (
+            <Button onClick={() => setMode("new")}>
+              <PlusIcon aria-hidden />
+              Write the first page
+            </Button>
+          ) : null
+        }
+      >
         Pages hold what the team needs to read more than once: the plan, meeting notes, a checklist.
+        {canWrite ? "" : " A member of this project can write the first one."}
       </EmptyState>
     );
   }
   return (
-    <div className="grid gap-6 md:grid-cols-[16rem_minmax(0,1fr)]">
-      <nav aria-label="Pages" className="flex flex-col gap-1">
+    <div className="grid gap-4 md:grid-cols-[16rem_minmax(0,1fr)] md:gap-6">
+      <div className="flex min-w-0 flex-col gap-3">
         {canWrite ? (
-          <Button className="mb-2" onClick={() => setMode("new")}>
+          <Button onClick={() => setMode("new")}>
+            <PlusIcon aria-hidden />
             New page
           </Button>
         ) : null}
-        {pages.data.map((item) => (
-          <Link
-            key={item.id}
-            href={`/p/${project.key}/pages?page=${item.id}`}
-            aria-current={item.id === selected ? "page" : undefined}
-            onClick={() => setMode("read")}
-            className={cn("rounded-md px-3 py-2 text-sm hover:bg-accent", item.id === selected && "bg-accent font-medium")}
-          >
-            {item.title}
-          </Link>
-        ))}
-      </nav>
+        {/* On a phone the list of pages is the phone's own picker, so the page itself stays near the top. */}
+        <NativeSelect aria-label="Page" wrapperClassName="md:hidden" value={selected ?? ""} onChange={(e) => open(e.target.value)}>
+          {pages.data.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.title}
+            </option>
+          ))}
+        </NativeSelect>
+        <nav aria-label="Pages" className="hidden flex-col gap-0.5 rounded-lg border bg-card p-1.5 shadow-xs md:flex">
+          {pages.data.map((item) => (
+            <Link
+              key={item.id}
+              href={`/p/${project.key}/pages?page=${item.id}`}
+              aria-current={item.id === selected ? "page" : undefined}
+              onClick={() => setMode("read")}
+              className={cn(
+                "rounded-md px-2.5 py-2 text-sm break-words outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
+                item.id === selected && "bg-selected font-medium text-selected-foreground hover:bg-selected",
+              )}
+            >
+              {item.title}
+            </Link>
+          ))}
+        </nav>
+      </div>
       <div className="min-w-0">
         {page.isPending ? (
-          <Loading />
+          <CardSkeleton lines={6} />
         ) : page.error ? (
-          <ErrorState error={page.error} what="this page" />
+          <ErrorState error={page.error} what="this page" onRetry={() => void page.refetch()} />
         ) : mode === "edit" ? (
           <PageForm
             page={page.data}
@@ -102,10 +141,10 @@ export default function PagesPage() {
             }}
           />
         ) : (
-          <article className="flex flex-col gap-4">
-            <header className="flex flex-wrap items-start justify-between gap-2">
-              <div>
-                <h2 className="text-2xl font-bold tracking-tight">{page.data.title}</h2>
+          <article className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 shadow-xs sm:p-6">
+            <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3 border-b pb-4">
+              <div className="flex min-w-0 flex-col gap-1">
+                <h2 className="text-xl leading-tight font-bold tracking-tight break-words sm:text-2xl">{page.data.title}</h2>
                 <p className="text-sm text-muted-foreground">
                   Last changed by {page.data.updated_by?.display_name ?? "someone"} on {formatDate(page.data.updated_at)}
                 </p>
@@ -113,12 +152,28 @@ export default function PagesPage() {
               <div className="flex gap-2">
                 {canWrite ? (
                   <Button variant="outline" size="sm" onClick={() => setMode("edit")}>
+                    <PencilIcon aria-hidden />
                     Edit
                   </Button>
                 ) : null}
                 {isAdmin && !project.is_archived ? (
-                  <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(page.data.id)}>
-                    Delete
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    disabled={remove.isPending}
+                    onClick={async () => {
+                      const ok = await confirm({
+                        title: `Delete the page “${page.data.title}”?`,
+                        description: "The page and its text are removed for everyone. This cannot be undone.",
+                        confirmLabel: "Delete",
+                        destructive: true,
+                      });
+                      if (ok) remove.mutate(page.data.id);
+                    }}
+                  >
+                    <Trash2Icon aria-hidden />
+                    {remove.isPending ? "Deleting…" : "Delete"}
                   </Button>
                 ) : null}
               </div>
@@ -142,34 +197,42 @@ function PageForm({ page, onCancel, onSaved }: { page?: WikiPage; onCancel: () =
       page
         ? apiPatch<WikiPage>(`/projects/${project.key}/pages/${page.id}`, { title, body_md: body })
         : apiPost<WikiPage>(`/projects/${project.key}/pages`, { title, body_md: body }),
-    onSuccess: onSaved,
+    onSuccess: (saved) => {
+      onSaved(saved);
+      notify.success(page ? "Page saved." : "Page created.");
+    },
   });
   const errors = fieldErrors(save.error);
   return (
     <form
-      className="flex max-w-3xl flex-col gap-4"
+      className="flex max-w-3xl flex-col gap-4 rounded-lg border bg-card p-4 shadow-xs sm:p-6"
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate();
       }}
     >
-      <h2 className="text-lg font-semibold">{page ? "Edit page" : "New page"}</h2>
-      <Field label="Title" error={errors.title}>
+      <h2 className="text-lg leading-tight font-semibold">{page ? "Edit page" : "New page"}</h2>
+      <Field label="Title" hint={page ? undefined : "For example: Launch plan, or Meeting notes 12 May"} error={errors.title}>
         {(p) => <Input {...p} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} required autoFocus />}
       </Field>
       <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium">Text</span>
+        <span className="text-sm leading-snug font-medium">Text</span>
         <MarkdownEditor label="Text" value={body} onChange={setBody} people={activePeople(members.data)} rows={16} />
+        {errors.body_md ? (
+          <p role="alert" className="text-sm text-destructive">
+            {errors.body_md}
+          </p>
+        ) : null}
       </div>
       {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
-      <div className="flex gap-2">
-        <Button type="submit" disabled={save.isPending || !title.trim()}>
-          {save.isPending ? "Saving…" : "Save page"}
-        </Button>
+      <FormActions>
         <Button variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
-      </div>
+        <Button type="submit" disabled={save.isPending || !title.trim()}>
+          {save.isPending ? "Saving…" : "Save page"}
+        </Button>
+      </FormActions>
     </form>
   );
 }

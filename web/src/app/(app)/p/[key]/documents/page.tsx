@@ -1,11 +1,15 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { FileTextIcon, ImageIcon, PaperclipIcon, SearchIcon } from "lucide-react";
 import { useState } from "react";
 
+import { DataTable } from "@/components/data-table";
+import { FilterBar } from "@/components/filter-bar";
 import { IssueLink } from "@/components/issue/bits";
-import { EmptyState, ErrorState, Loading } from "@/components/page";
+import { EmptyState, ErrorState, TableSkeleton } from "@/components/page";
 import { useProject } from "@/components/project/context";
+import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
 import { formatDate } from "@/lib/format";
@@ -25,53 +29,111 @@ export default function DocumentsPage() {
     queryKey: ["project", project.key, "documents"],
     queryFn: () => apiGet<ProjectDocument[]>(`/projects/${project.key}/documents`),
   });
-  if (documents.isPending) return <Loading />;
-  if (documents.error) return <ErrorState error={documents.error} />;
+  if (documents.isPending) return <TableSkeleton rows={6} columns={5} />;
+  if (documents.error) return <ErrorState error={documents.error} onRetry={() => void documents.refetch()} />;
   if (!documents.data.length) {
-    return <EmptyState title="No documents yet">Files attached to a task or a comment are listed here. Open a task and use Attach files.</EmptyState>;
+    return (
+      <EmptyState icon={<PaperclipIcon />} title="No documents yet">
+        Files attached to a task or a comment are listed here. Open a task and use Attach files.
+      </EmptyState>
+    );
   }
   const query = text.trim().toLowerCase();
   const shown = documents.data.filter((d) => !query || d.filename.toLowerCase().includes(query) || d.issue.title.toLowerCase().includes(query));
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-muted-foreground">
-          {documents.data.length} file{documents.data.length === 1 ? "" : "s"} attached to tasks in this project.
+    <div className="flex min-w-0 flex-col">
+      <FilterBar label="Search the documents" active={!!query} onClear={() => setText("")} className="justify-between">
+        <div className="relative w-full sm:w-72">
+          <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            type="search"
+            aria-label="Find a document"
+            placeholder="Find by file or task name"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            className="pl-8"
+          />
+        </div>
+        <p className="text-sm text-muted-foreground sm:order-last sm:ml-auto" aria-live="polite">
+          {query
+            ? `${shown.length} of ${documents.data.length} file${documents.data.length === 1 ? "" : "s"}`
+            : `${documents.data.length} file${documents.data.length === 1 ? "" : "s"} attached to tasks in this project.`}
         </p>
-        <Input aria-label="Find a document" placeholder="Find by file or task name" value={text} onChange={(e) => setText(e.target.value)} className="w-64" />
-      </div>
-      <div className="overflow-x-auto rounded-lg border bg-card">
-        <table className="w-full text-left text-sm">
-          <thead className="bg-muted/50 text-muted-foreground">
-            <tr>
-              <th scope="col" className="px-3 py-2 font-medium">File</th>
-              <th scope="col" className="px-3 py-2 font-medium">Task</th>
-              <th scope="col" className="px-3 py-2 font-medium">Added by</th>
-              <th scope="col" className="px-3 py-2 font-medium">Added</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Size</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((doc) => (
-              <tr key={doc.id} className="border-t hover:bg-accent/50">
-                <td className="px-3 py-2">
-                  <a href={doc.url} className="font-medium hover:underline" target="_blank" rel="noreferrer">
-                    {doc.is_image ? "🖼" : "📄"} {doc.filename}
+      </FilterBar>
+      <DataTable
+        caption="Files attached to tasks and comments in this project"
+        columns={[
+          {
+            key: "file",
+            header: "File",
+            rowHeader: true,
+            sortValue: (doc) => doc.filename,
+            cell: (doc) => (
+              <span className="flex min-w-0 items-start gap-2">
+                {doc.is_image ? (
+                  <ImageIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                ) : (
+                  <FileTextIcon aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+                )}
+                <span className="flex min-w-0 flex-col gap-0.5">
+                  <a href={doc.url} className="font-medium break-all hover:underline" target="_blank" rel="noreferrer">
+                    {doc.filename}
                   </a>
-                </td>
-                <td className="px-3 py-2">
-                  <IssueLink issueKey={doc.issue.key} className="font-mono text-muted-foreground" />{" "}
-                  <IssueLink issueKey={doc.issue.key}>{doc.issue.title}</IssueLink>
-                </td>
-                <td className="px-3 py-2">{doc.uploaded_by?.display_name ?? ""}</td>
-                <td className="px-3 py-2 whitespace-nowrap text-muted-foreground">{formatDate(doc.created_at)}</td>
-                <td className="px-3 py-2 text-right tabular-nums text-muted-foreground">{size(doc.size_bytes)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {shown.length === 0 ? <p className="text-sm text-muted-foreground">No file matches.</p> : null}
+                  {/* On a phone the other columns are hidden: say here which task and when. */}
+                  <span className="text-xs text-muted-foreground md:hidden">
+                    <IssueLink issueKey={doc.issue.key} className="font-mono" /> · {formatDate(doc.created_at)} · {size(doc.size_bytes)}
+                  </span>
+                </span>
+              </span>
+            ),
+          },
+          {
+            key: "task",
+            header: "Task",
+            hideBelow: "md",
+            sortValue: (doc) => doc.issue.key,
+            className: "whitespace-normal",
+            cell: (doc) => (
+              <>
+                <IssueLink issueKey={doc.issue.key} className="font-mono text-xs text-muted-foreground" />{" "}
+                <IssueLink issueKey={doc.issue.key}>{doc.issue.title}</IssueLink>
+              </>
+            ),
+          },
+          { key: "by", header: "Added by", hideBelow: "lg", sortValue: (doc) => doc.uploaded_by?.display_name ?? null, cell: (doc) => doc.uploaded_by?.display_name ?? "" },
+          {
+            key: "added",
+            header: "Added",
+            align: "right",
+            hideBelow: "md",
+            sortValue: (doc) => doc.created_at,
+            cell: (doc) => <span className="whitespace-nowrap text-muted-foreground">{formatDate(doc.created_at)}</span>,
+          },
+          {
+            key: "size",
+            header: "Size",
+            align: "right",
+            hideBelow: "md",
+            sortValue: (doc) => doc.size_bytes,
+            cell: (doc) => <span className="text-muted-foreground">{size(doc.size_bytes)}</span>,
+          },
+        ]}
+        rows={shown}
+        rowKey={(doc) => doc.id}
+        empty={
+          <EmptyState
+            compact
+            title="No file matches"
+            action={
+              <Button variant="outline" onClick={() => setText("")}>
+                Clear the search
+              </Button>
+            }
+          >
+            Nothing has “{text.trim()}” in its file name or task name.
+          </EmptyState>
+        }
+      />
     </div>
   );
 }
