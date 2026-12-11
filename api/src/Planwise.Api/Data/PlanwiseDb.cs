@@ -156,6 +156,17 @@ public sealed class PlanwiseDb(DbContextOptions<PlanwiseDb> options) : DbContext
     }
 }
 
+internal static class DatabaseDefaults
+{
+    /// <summary>
+    /// Year 1 and year 9999 are ordinary dates to the Python release. Left alone, the driver stores
+    /// the first and last day .NET knows as "-infinity" and "infinity", which SQL date arithmetic
+    /// refuses and which read differently from every other client of the database.
+    /// </summary>
+    [System.Runtime.CompilerServices.ModuleInitializer]
+    internal static void Apply() => AppContext.SetSwitch("Npgsql.DisableDateTimeInfinityConversions", true);
+}
+
 internal static class JsonConverters
 {
     public static readonly Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<JsonObject, string> Object =

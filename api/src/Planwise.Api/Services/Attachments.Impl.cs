@@ -182,7 +182,28 @@ public static partial class Attachments
         headers.ContentSecurityPolicy = "sandbox";
         headers.XContentTypeOptions = "nosniff";
         headers.CacheControl = "private, max-age=86400";
-        return Results.File(path, attachment.MimeType);
+        // Part of a file can be asked for (a video or a large download that resumes). The file
+        // is always sent when it is asked for whole: a stored copy is not checked against it.
+        foreach (var conditional in new[] { "If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since" })
+            http.Request.Headers.Remove(conditional);
+        // A range that cannot be met is answered without the file's headers (only its size).
+        http.Response.OnStarting(() =>
+        {
+            if (http.Response.StatusCode == StatusCodes.Status416RangeNotSatisfiable)
+                foreach (var name in new[] { "Content-Disposition", "Content-Security-Policy", "Cache-Control", "ETag", "Last-Modified", "Accept-Ranges" })
+                    http.Response.Headers.Remove(name);
+            return Task.CompletedTask;
+        });
+        var file = new FileInfo(path);
+        var seconds = (file.LastWriteTimeUtc - DateTime.UnixEpoch).Ticks / (double)TimeSpan.TicksPerSecond;
+        var tag = Convert.ToHexStringLower(System.Security.Cryptography.MD5.HashData(
+            System.Text.Encoding.UTF8.GetBytes($"{Json.PythonFloat(seconds)}-{file.Length}")));
+        return Results.File(
+            path,
+            attachment.MimeType,
+            lastModified: file.LastWriteTimeUtc,
+            entityTag: new Microsoft.Net.Http.Headers.EntityTagHeaderValue($"\"{tag}\""),
+            enableRangeProcessing: true);
     }
 
     private static void Record(Ctx ctx, Issue issue, IEnumerable<Attachment> attachments, string kind)
