@@ -104,6 +104,26 @@ public class BoardTests(TestEnv env) : ApiTest(env)
     }
 
     [Fact]
+    public async Task StatusChangedOnTheItemPageMovesTheCardAndTheEtag()
+    {
+        // Reported: To Do -> In Progress -> Done from the item's page, card stayed in To Do.
+        var api = await Setup();
+        var statuses = await Statuses(api);
+        var issue = await New(api, "Fix login");
+        var etag = (await api.Get("/projects/MKT/board")).Headers.ETag!.ToString();
+        foreach (var name in new[] { "In Progress", "Done" })
+        {
+            await api.Patch($"/issues/{issue["key"]}", new { status_id = statuses[name] }).Expect(HttpStatusCode.OK);
+            var response = await api.Get("/projects/MKT/board", new Dictionary<string, string> { ["If-None-Match"] = etag });
+            Assert.True(response.StatusCode == HttpStatusCode.OK, $"board still cached after moving to {name}");
+            var board = await response.Json();
+            Assert.Equal(["Fix login"], Column(board, name));
+            Assert.Empty(Column(board, "To Do"));
+            etag = response.Headers.ETag!.ToString();
+        }
+    }
+
+    [Fact]
     public async Task UnchangedBoardAnswers304()
     {
         var api = await Setup();

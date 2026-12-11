@@ -61,6 +61,82 @@ public class TimelogsTests(TestEnv env) : PlanningTestBase(env)
     }
 
     [Fact]
+    public async Task TimeOfDayOnTimeEntries()
+    {
+        // The time of day of the work, if given; with both times the hours follow from them.
+        var lead = await As(Lead);
+        var member = await As(Member);
+        var item = await Task(lead, new { title = "Print flyers" });
+        var url = $"/issues/{item["key"]}/time-logs";
+        var plain = await member.Post(url, new { hours = 2 }).Ok(HttpStatusCode.Created);
+        Assert.Null(plain["start_time"]);
+        Assert.Null(plain["end_time"]);
+        var timed = await member.Post(url, new { log_date = Iso(Today), start_time = "10:00", end_time = "11:30" }).Ok(HttpStatusCode.Created);
+        Assert.Equal(1.5, (double)timed["hours"]!);
+        Assert.Equal("10:00", (string?)timed["start_time"]);
+        Assert.Equal("11:30", (string?)timed["end_time"]);
+        var withBreak = await member.Post(url, new { hours = 1, start_time = "13:00", end_time = "15:00" }).Ok(HttpStatusCode.Created);
+        Assert.Equal(1, (double)withBreak["hours"]!);
+        var open = await member.Post(url, new { hours = 0.5, start_time = "16:00:00" }).Ok(HttpStatusCode.Created);
+        Assert.Equal("16:00", (string?)open["start_time"]);
+        Assert.Null(open["end_time"]);
+        var bad = new (object Body, string Field, string Problem)[]
+        {
+            (new { start_time = "10:00" }, "hours", "Enter the hours, or a start and an end time."), // no hours and no end
+            (new { hours = 1, end_time = "10:00" }, "start_time", "Give the start time too, or leave the end time empty."), // an end without a start
+            (new { start_time = "11:00", end_time = "10:00" }, "end_time", "The end time must be after the start time."),
+            (new { hours = 3, start_time = "10:00", end_time = "11:00" }, "hours", "That is more than the 1.00 h between the start and end time."), // more than the span
+        };
+        foreach (var (body, field, problem) in bad)
+        {
+            var refused = await member.Post(url, body).Expect(HttpStatusCode.UnprocessableEntity);
+            var first = (await refused.Json())["error"]!["details"]!["fields"]![0]!;
+            Assert.Equal(field, (string?)first["field"]);
+            Assert.Equal(problem, (string?)first["problem"]);
+        }
+        var timedId = (string)timed["id"]!;
+        var moved = await member.Patch($"/projects/MKT/time-logs/{timedId}", new { start_time = "09:00", end_time = "12:00" }).Ok();
+        Assert.Equal(3, (double)moved["hours"]!);
+        await member.Patch($"/projects/MKT/time-logs/{timedId}", new { hours = 5 }).Expect(HttpStatusCode.UnprocessableEntity);
+        // Clearing the times keeps the hours.
+        var cleared = await member.Patch($"/projects/MKT/time-logs/{timedId}", new { start_time = (string?)null, end_time = (string?)null }).Ok();
+        Assert.Null(cleared["start_time"]);
+        Assert.Equal(3, (double)cleared["hours"]!);
+        foreach (var extra in (JsonArray)(await member.Get(url).Ok())["items"]!)
+            if (extra!["start_time"] is not null)
+                await member.Delete($"/projects/MKT/time-logs/{extra["id"]}").Expect(HttpStatusCode.NoContent);
+        Assert.Equal(5, (double)(await member.Get(url).Ok())["total_hours"]!);
+    }
+
+    [Fact]
+    public async Task RejectedTimeDoesNotCountAsLogged()
+    {
+        // B-02, as in the report: 2 h rejected + 1.5 h approved on a 2 h estimate.
+        var lead = await As(Lead);
+        var member = await As(Member);
+        var item = await Task(lead, new { title = "Reverse calculation", estimate_hours = 2 });
+        var url = $"/issues/{item["key"]}/time-logs";
+        var rejected = await member.Post(url, new { hours = 2, log_date = Iso(Today), is_billable = false }).Ok(HttpStatusCode.Created);
+        var approved = await member.Post(url, new { hours = 1.5, log_date = Iso(Today) }).Ok(HttpStatusCode.Created);
+        await lead.Post($"/projects/MKT/time-logs/{rejected["id"]}/reject").Expect(HttpStatusCode.OK);
+        await lead.Post($"/projects/MKT/time-logs/{approved["id"]}/approve").Expect(HttpStatusCode.OK);
+
+        var logs = await lead.Get(url).Ok();
+        Assert.Equal(2, ((JsonArray)logs["items"]!).Count); // the rejected entry stays listed, as a record
+        Assert.Equal(1.5, (double)logs["total_hours"]!);
+        Assert.Equal(1.5, (double)logs["billable_hours"]!);
+        Assert.Equal(2, (double)logs["rejected_hours"]!);
+        Assert.Equal(1.5, (double)(await lead.Get($"/issues/{item["key"]}").Ok())["logged_hours"]!); // not over 2 h
+        var stats = await lead.Get("/projects/MKT/stats").Ok();
+        Assert.Equal(1.5, (double)stats["rollup"]!["logged_hours"]!);
+        Assert.Equal(1.5, (double)stats["hours_by_person"]![0]!["hours"]!);
+        var sheet = await member.Get($"/timesheet?week={Iso(Today)}").Ok();
+        var row = ((JsonArray)sheet["rows"]!).Single(r => (string?)r!["issue"]!["key"] == (string?)item["key"])!;
+        Assert.Equal(1.5, (double)row["total"]!);
+        Assert.Equal(1.5, (double)sheet["total"]!);
+    }
+
+    [Fact]
     public async Task ARejectedLogGoesBackToPendingWhenEdited()
     {
         var lead = await As(Lead);

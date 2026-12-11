@@ -50,7 +50,7 @@ public static class ReportsEndpoints
         }).Action("sprints.delete");
 
         api.MapGet("/projects/{key}/stats", async (Ctx ctx) =>
-            Respond.Ok(await Reports.ProjectStatsAsync(ctx.Db, ctx.P))).Action("stats.read");
+            Respond.Ok(await Reports.ProjectStatsAsync(ctx.Db, ctx.P, ctx.Settings))).Action("stats.read");
 
         api.MapGet("/projects/{key}/export.csv", (Ctx ctx) =>
             Csv(ctx, ctx.P.Id, ctx.P.Key.ToLowerInvariant())).Action("project.export");

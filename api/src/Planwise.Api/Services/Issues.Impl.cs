@@ -38,6 +38,8 @@ public static partial class Issues
         public Dictionary<Guid, Phase> Phases { get; set; } = [];
         public Dictionary<Guid, (int Total, int Done)> Subtasks { get; } = [];
         public Dictionary<Guid, decimal> Logged { get; set; } = [];
+        /// <summary>For a copy made by a repeating task: the finished item's key.</summary>
+        public Dictionary<Guid, string> RepeatOf { get; } = [];
     }
 
     public static async Task<Lookup> LoadLookupAsync(PlanwiseDb db, IReadOnlyList<Issue> issues)
@@ -89,10 +91,17 @@ public static partial class Issues
             group s by i.ParentTaskId into g
             select new { ParentId = g.Key!.Value, Total = g.Count(), Done = g.Count(x => x.Category == "done") }).ToListAsync();
         foreach (var row in subtaskRows) lookup.Subtasks[row.ParentId] = (row.Total, row.Done);
-        lookup.Logged = await db.TimeLogs.Where(t => issueIds.Contains(t.IssueId))
+        // Time that counts as logged: everything except entries an admin rejected (B-02).
+        lookup.Logged = await db.TimeLogs.Where(t => issueIds.Contains(t.IssueId) && t.Approval != "rejected")
             .GroupBy(t => t.IssueId)
             .Select(g => new { g.Key, Sum = g.Sum(t => t.Hours) })
             .ToDictionaryAsync(r => r.Key, r => r.Sum);
+        // Copies made by a repeating task (Automation.SpawnNextAsync records which one) (B-01).
+        var repeats = await db.IssueEvents.AsNoTracking().Where(e => issueIds.Contains(e.IssueId) && e.Field == "repeat")
+            .Select(e => new { e.IssueId, e.NewValue }).ToListAsync();
+        foreach (var row in repeats)
+            if (row.NewValue is JsonObject value && value.TryGetPropertyValue("repeats", out var key) && key is not null)
+                lookup.RepeatOf[row.IssueId] = key.GetValue<string>();
         return lookup;
     }
 
@@ -153,6 +162,7 @@ public static partial class Issues
             ["percent_complete"] = percent,
             ["custom_fields"] = issue.CustomFields ?? new JsonObject(),
             ["recurrence"] = issue.Recurrence,
+            ["repeat_of"] = lookup.RepeatOf.GetValueOrDefault(issue.Id),
             ["rank"] = issue.Rank,
             ["created_at"] = issue.CreatedAt,
             ["updated_at"] = issue.UpdatedAt,
@@ -190,6 +200,35 @@ public static partial class Issues
         }).ToList();
     }
 
+    /// <summary>
+    /// The copy a finished repeating task created (Automation.SpawnNextAsync records it on the
+    /// copy's history), so the item's page and the board can say where it went.
+    /// </summary>
+    private static async Task<object?> NextOccurrenceAsync(PlanwiseDb db, Issue issue)
+    {
+        var project = await db.Projects.FindAsync(issue.ProjectId);
+        if (project is null) return null;
+        var key = IssueKey(project, issue);
+        var ids = await db.Database.SqlQuery<Guid>($"""
+            SELECT e.issue_id AS "Value" FROM issue_events e
+            JOIN issues i ON i.id = e.issue_id
+            JOIN statuses s ON s.id = i.status_id
+            WHERE e.project_id = {issue.ProjectId} AND e.field = 'repeat'
+              AND e.new_value ->> 'repeats' = {key} AND i.deleted_at IS NULL
+            ORDER BY e.created_at DESC LIMIT 1
+            """).ToListAsync();
+        if (ids.Count == 0) return null;
+        var following = await db.Issues.FirstAsync(i => i.Id == ids[0]);
+        var statusName = await db.Statuses.Where(s => s.Id == following.StatusId).Select(s => s.Name).FirstAsync();
+        return new
+        {
+            key = IssueKey(project, following),
+            due_date = following.DueDate,
+            start_date = following.StartDate,
+            status = statusName,
+        };
+    }
+
     public static async partial Task<Dictionary<string, object?>> IssueDetailAsync(PlanwiseDb db, Issue issue, Actor? actor)
     {
         var lookup = await LoadLookupAsync(db, [issue]);
@@ -200,6 +239,7 @@ public static partial class Issues
         output["description_hash"] = TextHash(issue.DescriptionMd);
         output["template_key"] = issue.TemplateKey;
         output["deleted_by"] = issue.DeletedBy is { } deletedBy ? Common.UserBrief(await db.Users.FindAsync(deletedBy)) : null;
+        output["next_occurrence"] = await NextOccurrenceAsync(db, issue);
         if (issue.Type == "epic")
         {
             var children = await db.Issues.Where(i => i.ParentId == issue.Id && i.DeletedAt == null).OrderBy(i => i.Number).ToListAsync();

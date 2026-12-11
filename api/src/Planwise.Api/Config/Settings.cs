@@ -90,6 +90,22 @@ public sealed record Settings
 
     public DateTime ToLocal(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), TimeZone);
 
+    /// <summary>
+    /// A date and time of day in the configured time zone, as UTC (Python's
+    /// <c>datetime.combine(day, time, tz)</c>: an ambiguous time is the earlier one, and a time
+    /// skipped by a clock change keeps the offset from before the change).
+    /// </summary>
+    public DateTime LocalToUtc(DateOnly day, TimeOnly time = default)
+    {
+        var local = day.ToDateTime(time, DateTimeKind.Unspecified);
+        var zone = TimeZone;
+        TimeSpan offset;
+        if (zone.IsInvalidTime(local)) offset = zone.GetUtcOffset(local.AddHours(-3));
+        else if (zone.IsAmbiguousTime(local)) offset = zone.GetAmbiguousTimeOffsets(local).Max();
+        else offset = zone.GetUtcOffset(local);
+        return DateTime.SpecifyKind(local - offset, DateTimeKind.Utc);
+    }
+
     public static Settings FromEnvironment(IDictionary<string, string?>? overrides = null)
     {
         string? Get(string name)

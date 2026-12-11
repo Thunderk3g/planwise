@@ -30,14 +30,19 @@ public static class Reports
 
     private static readonly char[] FormulaStart = ['=', '+', '-', '@', '\t', '\r'];
 
+    /// <summary>So Excel reads the file as UTF-8.</summary>
+    public const string Bom = "\uFEFF";
+
     public static string SafeCell(string? value)
     {
         var text = value ?? "";
         return text.Length > 0 && FormulaStart.Contains(text[0]) ? "'" + text : text;
     }
 
-    public static async Task<Dictionary<string, object?>> ProjectStatsAsync(PlanwiseDb db, Project project)
+    public static async Task<Dictionary<string, object?>> ProjectStatsAsync(PlanwiseDb db, Project project, Config.Settings settings)
     {
+        // Today in the Planwise time zone, not the container's.
+        var today = settings.Today();
         var projectId = project.Id;
         var byStatus = await db.Statuses.Where(s => s.ProjectId == projectId)
             .OrderBy(s => s.Position)
@@ -68,7 +73,6 @@ public static class Reports
             ["count"] = r.Count,
         }).ToList();
 
-        var today = DateOnly.FromDateTime(DateTime.Now);
         var overdue = await notDone.Where(i => i.DueDate < today).OrderBy(i => i.DueDate).Take(20).ToListAsync();
         var weekAgo = DateTime.UtcNow.AddDays(-7);
         var created = await db.Issues.CountAsync(i => i.ProjectId == projectId && i.DeletedAt == null && i.CreatedAt >= weekAgo);
@@ -104,6 +108,7 @@ public static class Reports
             ["rollup"] = plan["project"]?["rollup"]?.DeepClone(),
             ["phases"] = phases,
             ["hours_by_person"] = await Timelogs.HoursByPersonAsync(db, projectId),
+            ["weekly"] = await Trends.WeeklyAsync(db, db.Projects.Where(p => p.Id == projectId).Select(p => p.Id), today, settings),
         };
     }
 
@@ -129,7 +134,7 @@ public static class Reports
     };
 
     /// <summary>One CSV row the way Python's csv.writer writes it (QUOTE_MINIMAL, \r\n).</summary>
-    private static void WriteRow(StringBuilder buffer, IEnumerable<string> cells)
+    public static void WriteRow(StringBuilder buffer, IEnumerable<string> cells)
     {
         var first = true;
         foreach (var cell in cells)
@@ -148,7 +153,7 @@ public static class Reports
     public static async Task WriteExportAsync(PlanwiseDb db, Guid? projectId, Stream output, CancellationToken cancel = default)
     {
         var encoding = new UTF8Encoding(false);
-        var buffer = new StringBuilder("﻿");
+        var buffer = new StringBuilder(Bom);
         WriteRow(buffer, CsvColumns);
 
         var labels = new Dictionary<Guid, List<string>>();
@@ -164,7 +169,7 @@ public static class Reports
         var epics = await db.Issues.Where(i => i.Type == "epic").ToDictionaryAsync(i => i.Id, i => i.Number, cancel);
         var phases = await db.Phases.ToDictionaryAsync(p => p.Id, p => p.Name, cancel);
         var taskLists = await db.TaskLists.ToDictionaryAsync(t => t.Id, cancel);
-        var logged = await db.TimeLogs.GroupBy(t => t.IssueId)
+        var logged = await db.TimeLogs.Where(t => t.Approval != "rejected").GroupBy(t => t.IssueId)
             .Select(g => new { g.Key, Hours = g.Sum(t => t.Hours) })
             .ToDictionaryAsync(r => r.Key, r => r.Hours, cancel);
         var numbers = await db.Issues

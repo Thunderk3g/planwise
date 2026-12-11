@@ -28,6 +28,20 @@ public class HomeTests(TestEnv env) : PlanningTestBase(env)
         Assert.Equal((string?)item["key"], (string?)home["recent"]![0]!["issue"]!["key"]);
         Assert.Equal("Launch", (string?)home["upcoming_phases"]![0]!["name"]);
         Assert.Equal("MKT", (string?)home["upcoming_phases"]![0]!["project"]!["key"]);
+        // Charts: eight weeks of flow and hours, and each project's work by status group.
+        var weekly = (JsonArray)home["trends"]!["weekly"]!;
+        Assert.Equal(8, weekly.Count);
+        Assert.True(string.CompareOrdinal((string)weekly[^1]!["week"]!, Iso(Today)) <= 0);
+        Assert.True((int)weekly[^1]!["created"]! >= 1);
+        Assert.Equal(3, (double)weekly[^1]!["hours"]!);
+        Assert.Equal(3, weekly.Sum(w => (double)w!["hours"]!));
+        var mkt = ((JsonArray)home["trends"]!["by_project"]!).Single(p => (string?)p!["key"] == "MKT")!;
+        Assert.Equal(1, (int)mkt["overdue"]!);
+        Assert.Equal(3, (double)mkt["hours_30_days"]!);
+        Assert.True((int)mkt["todo"]! + (int)mkt["in_progress"]! >= 1);
+        var stats = await lead.Get("/projects/MKT/stats").Ok();
+        Assert.Equal(8, ((JsonArray)stats["weekly"]!).Count);
+        Assert.Equal(3, (double)stats["weekly"]![7]!["hours"]!);
         Assert.Empty((JsonArray)(await lead.Get("/projects/MKT/documents").Ok()));
     }
 

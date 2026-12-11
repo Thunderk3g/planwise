@@ -19,8 +19,11 @@ public static class Timelogs
 
     public sealed class TimeLogIn
     {
-        [Range(0d, 24d, MinimumIsExclusive = true)] public required double Hours { get; set; }
+        /// <summary>Or worked out from the times.</summary>
+        [Range(0d, 24d, MinimumIsExclusive = true)] public double? Hours { get; set; }
         public DateOnly? LogDate { get; set; }
+        public TimeOnly? StartTime { get; set; }
+        public TimeOnly? EndTime { get; set; }
         public bool IsBillable { get; set; } = true;
         [MaxLength(500)] public string Note { get; set; } = "";
     }
@@ -29,6 +32,8 @@ public static class Timelogs
     {
         [Range(0d, 24d, MinimumIsExclusive = true)] public double? Hours { get; set; }
         public DateOnly? LogDate { get; set; }
+        public TimeOnly? StartTime { get; set; }
+        public TimeOnly? EndTime { get; set; }
         public bool? IsBillable { get; set; }
         [MaxLength(500)] public string? Note { get; set; }
     }
@@ -67,6 +72,44 @@ public static class Timelogs
         return note.Length > MaxNote ? note[..MaxNote] : note;
     }
 
+    private static decimal SpanHours(TimeOnly start, TimeOnly end)
+    {
+        var minutes = (long)(end - start).TotalSeconds / 60;
+        return Math.Round(minutes / 60m, 2, MidpointRounding.ToEven);
+    }
+
+    /// <summary>Python's "%g" for an hours figure: 1.5, 3, 0.25.</summary>
+    public static string HoursText(decimal hours) => ((double)hours).ToString("G6", CultureInfo.InvariantCulture);
+
+    /// <summary>
+    /// Set the optional start and end time of the work. With both, the hours are the time
+    /// between them unless the hours were given too (a break taken in between, say).
+    /// </summary>
+    private static void ApplyTimes(TimeLog log, bool hasStart, TimeOnly? start, bool hasEnd, TimeOnly? end, bool hoursGiven)
+    {
+        if (hasStart) log.StartTime = start;
+        if (hasEnd) log.EndTime = end;
+        if (log.EndTime is not null && log.StartTime is null)
+            throw AppError.Field("start_time", "Give the start time too, or leave the end time empty.");
+        if (log.StartTime is { } from && log.EndTime is { } to)
+        {
+            if (to <= from) throw AppError.Field("end_time", "The end time must be after the start time.");
+            var span = SpanHours(from, to);
+            if (!hoursGiven) log.Hours = span;
+            else if (log.Hours > span)
+                throw AppError.Field("hours", $"That is more than the {span.ToString("0.00", CultureInfo.InvariantCulture)} h between the start and end time.");
+        }
+    }
+
+    private static string Clock(TimeOnly time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+    /// <summary>The time of day of the work: start and end joined by a dash, "from 10:00", or "".</summary>
+    public static string WorkTime(TimeLog log)
+    {
+        if (log.StartTime is not { } start) return "";
+        return log.EndTime is { } end ? $"{Clock(start)}\u2013{Clock(end)}" : $"from {Clock(start)}";
+    }
+
     public static Dictionary<string, object?> LogOut(TimeLog log, User? user = null, object? issue = null)
     {
         var output = new Dictionary<string, object?>
@@ -75,6 +118,8 @@ public static class Timelogs
             ["issue_id"] = log.IssueId,
             ["user"] = user is not null ? Common.UserBrief(user) : new { id = log.UserId },
             ["log_date"] = log.LogDate,
+            ["start_time"] = log.StartTime is { } start ? Clock(start) : null,
+            ["end_time"] = log.EndTime is { } end ? Clock(end) : null,
             ["hours"] = (double)log.Hours,
             ["is_billable"] = log.IsBillable,
             ["note"] = log.Note,
@@ -94,8 +139,10 @@ public static class Timelogs
         return new Dictionary<string, object?>
         {
             ["items"] = logs.Select(l => LogOut(l, users.GetValueOrDefault(l.UserId))).ToList(),
-            ["total_hours"] = (double)logs.Sum(l => l.Hours),
-            ["billable_hours"] = (double)logs.Where(l => l.IsBillable).Sum(l => l.Hours),
+            // Rejected entries stay listed, as a record, but do not count as logged (B-02).
+            ["total_hours"] = (double)logs.Where(l => l.Approval != "rejected").Sum(l => l.Hours),
+            ["billable_hours"] = (double)logs.Where(l => l.Approval != "rejected" && l.IsBillable).Sum(l => l.Hours),
+            ["rejected_hours"] = (double)logs.Where(l => l.Approval == "rejected").Sum(l => l.Hours),
         };
     }
 
@@ -104,16 +151,21 @@ public static class Timelogs
         var issue = ctx.Res<Issue>();
         Issues.RequireLive(issue);
         var today = ctx.Settings.Today();
+        var hoursGiven = data.Hours is not null;
+        if (!hoursGiven && (data.StartTime is null || data.EndTime is null))
+            throw AppError.Field("hours", "Enter the hours, or a start and an end time.");
         var log = new TimeLog
         {
             ProjectId = ctx.P.Id,
             IssueId = issue.Id,
             UserId = ctx.Actor.UserId,
             LogDate = Day(data.LogDate, today),
-            Hours = CheckHours(data.Hours),
+            Hours = hoursGiven ? CheckHours(data.Hours!.Value) : 0m,
             IsBillable = data.IsBillable,
             Note = Note(data.Note),
         };
+        ApplyTimes(log, true, data.StartTime, true, data.EndTime, hoursGiven);
+        if (log.Hours <= 0) throw AppError.Field("end_time", "The end time must be after the start time.");
         ctx.Db.TimeLogs.Add(log);
         await ctx.Db.SaveChangesAsync();
         return LogOut(log, await ctx.Db.Users.FindAsync(ctx.Actor.UserId));
@@ -137,6 +189,9 @@ public static class Timelogs
         if (patch.Has("hours") && data.Hours is { } hours) log.Hours = CheckHours(hours);
         if (patch.Has("log_date") && data.LogDate is { } day) log.LogDate = Day(day, today);
         if (patch.Has("is_billable") && data.IsBillable is { } billable) log.IsBillable = billable;
+        var hoursGiven = data.Hours is not null;
+        if (patch.Has("start_time") || patch.Has("end_time") || (hoursGiven && log.StartTime is not null))
+            ApplyTimes(log, patch.Has("start_time"), data.StartTime, patch.Has("end_time"), data.EndTime, hoursGiven);
         if (patch.Has("note")) log.Note = Note(data.Note);
         if (log.Approval == "rejected")
         {
@@ -263,6 +318,7 @@ public static class Timelogs
             cell["hours"] = Math.Round((double)cell["hours"]! + (double)log.Hours, 2);
             if (log.Approval == "approved" || (string?)cell["approval"] == "approved") cell["approval"] = "approved";
             else if (log.Approval == "rejected") cell["approval"] = "rejected";
+            if (log.Approval == "rejected") continue; // shown in its cell, but not counted in the totals (B-02)
             totals[log.IssueId] = Math.Round(totals[log.IssueId] + (double)log.Hours, 2);
             row["total"] = totals[log.IssueId];
             dayTotals[key] = Math.Round(dayTotals[key] + (double)log.Hours, 2);
@@ -316,7 +372,7 @@ public static class Timelogs
     /// <summary>Logged hours per person, for the project dashboard.</summary>
     public static async Task<List<Dictionary<string, object?>>> HoursByPersonAsync(PlanwiseDb db, Guid projectId)
     {
-        var logs = await db.TimeLogs.Where(t => t.ProjectId == projectId)
+        var logs = await db.TimeLogs.Where(t => t.ProjectId == projectId && t.Approval != "rejected")
             .Select(t => new { t.UserId, t.Hours, t.IsBillable }).ToListAsync();
         var totals = new Dictionary<Guid, (double Total, double Billable)>();
         foreach (var l in logs)

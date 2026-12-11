@@ -26,7 +26,7 @@ public static class Home
         var first = days[0];
         var last = days[^1];
         var logged = (await db.TimeLogs
-                .Where(t => t.UserId == actor.UserId && t.LogDate >= first && t.LogDate <= last && visible.Contains(t.ProjectId))
+                .Where(t => t.UserId == actor.UserId && t.LogDate >= first && t.LogDate <= last && visible.Contains(t.ProjectId) && t.Approval != "rejected")
                 .GroupBy(t => t.LogDate)
                 .Select(g => new { Day = g.Key, Hours = g.Sum(t => t.Hours) })
                 .ToListAsync())
@@ -77,6 +77,11 @@ public static class Home
                 ["start"] = monday,
                 ["days"] = days.Select(d => new { date = d, hours = Math.Round(logged.GetValueOrDefault(d), 2) }).ToList(),
                 ["total"] = Math.Round(logged.Values.Sum(), 2),
+            },
+            ["trends"] = new Dictionary<string, object?>
+            {
+                ["weekly"] = await Trends.WeeklyAsync(db, visible, today, settings),
+                ["by_project"] = await Trends.ByProjectAsync(db, visible, today),
             },
             ["upcoming_phases"] = phases.Select(r => new
             {
