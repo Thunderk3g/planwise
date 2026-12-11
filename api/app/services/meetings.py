@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from app.authz import Ctx
 from app.config import Settings
@@ -144,8 +144,18 @@ def meeting_out(meeting: Meeting, creator: User | None, open_proposals: int = 0)
 def list_meetings(ctx: Ctx) -> dict[str, Any]:
     assert ctx.project is not None
     db = ctx.db
+    # The list shows none of the long texts; a few hours of speech is hundreds of kilobytes
+    # per meeting, and this list is asked for again and again while a recording is processed.
     meetings = db.scalars(
         select(Meeting)
+        .options(
+            defer(Meeting.transcript),
+            defer(Meeting.transcript_clean),
+            defer(Meeting.minutes_md),
+            defer(Meeting.decisions),
+            defer(Meeting.clean_parts),
+            defer(Meeting.usage),
+        )
         .where(Meeting.project_id == ctx.project.id)
         .order_by(Meeting.held_on.desc(), Meeting.created_at.desc())
         .limit(200)

@@ -120,10 +120,13 @@ It is sent once per person, ticket and target (dedupe key `sla:{issue_id}:{targe
 * Each item is `{issue: {key, title, status: {name, category}}, project: {key, name}, client, level, target, state, due_at, met_at, overdue_hours}`.
   * `target` is `first_response` or `resolution`.
   * `overdue_hours` is `met_at - due_at` for a missed target, or `now - due_at` for a breached one, to one decimal place.
-* Items are sorted by level, then by `overdue_hours`, most first.
-* The response is `{items, total, summary: {L1: n, L2: n, L3: n}}`.
-* `limit` (1 to 500) and `offset` cut `items` to one page. Without `limit` every item is returned. `total` and `summary` always count every item that matches the filters.
-* `from` and `to` filter by `due_at` date.
+* Items are sorted by level, then by how long they are overdue, most first (then by desk key, ticket number and target, so the order is fixed).
+* The response is `{items, summary: {L1: n, L2: n, L3: n}, total}`.
+  * `summary` and `total` count every target that matches the filters, not only the ones in `items`.
+  * `items` is one page: at most `limit` targets (1 to 1000, default 500), starting at `offset` in that order (0 to 1000000, default 0). An `offset` at or past `total` gives an empty `items`. A value outside these ranges is a 422 on that parameter.
+  * There is more to fetch while `offset` plus the number of items received is less than `total`.
+* `from` and `to` filter by `due_at` date, in the app's time zone.
+* The tickets are found, filtered, counted, sorted and cut to the page in the database; the overview is counted there too (one row per desk, client, level and status).
 
 ## 7. Time report
 

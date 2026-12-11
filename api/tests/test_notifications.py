@@ -222,6 +222,83 @@ def test_daily_digest_runs_once_per_day(
     assert {n.email_state for n in db.scalars(select(Notification))} == {"sent"}
 
 
+def test_one_tick_sends_every_batch_that_is_due(
+    mail_app: FastAPI, mail_settings, db: Session, fake_smtp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _asha, bikash, _project, asha_api, _ = _world(mail_app, db)
+    for number in range(5):
+        asha_api.post(
+            "/projects/MKT/issues", json={"title": f"Task {number}", "assignee_id": str(bikash.id)}
+        )
+    monkeypatch.setattr(jobs, "BATCH", 2)
+    database = Database(mail_settings)
+    try:
+        assert jobs.sweep_email(database, mail_settings)["sent"] == 5
+        assert jobs.sweep_email(database, mail_settings) == {"sent": 0}
+    finally:
+        database.dispose()
+    assert len(fake_smtp.sent) == 5
+
+
+def _two_daily_readers(app: FastAPI, db: Session) -> None:
+    """Asha and Bikash both get the daily summary and each has one thing in it."""
+    _asha, bikash, _project, asha_api, bikash_api = _world(app, db)
+    db.execute(update(NotificationPref).values(email_mode="daily"))
+    db.commit()
+    asha_api.post("/projects/MKT/issues", json={"title": "One", "assignee_id": str(bikash.id)})
+    bikash_api.post(
+        "/projects/MKT/issues", json={"title": "Two", "assignee_id": asha_api.user["id"]}
+    )
+
+
+def _states(db: Session) -> dict[str, str]:
+    db.expire_all()
+    return dict(
+        db.execute(
+            select(User.email, Notification.email_state).join(
+                Notification, Notification.user_id == User.id
+            )
+        ).all()  # type: ignore[arg-type]
+    )
+
+
+def test_a_refused_address_does_not_hold_up_the_daily_summary(
+    mail_app: FastAPI, mail_settings, db: Session, fake_smtp
+) -> None:
+    _two_daily_readers(mail_app, db)
+    fake_smtp.fail_for = {"bikash@example.com"}  # first in line
+    result = jobs.send_digests(db, mail_settings)
+    db.commit()
+    assert (result["sent"], result["refused"]) == (1, 1)
+    assert [m["To"] for m in fake_smtp.sent] == ["asha@example.com"]
+    assert _states(db) == {"bikash@example.com": "failed", "asha@example.com": "sent"}
+    assert jobs.send_digests(db, mail_settings)["notifications"] == 0
+
+
+def test_a_lost_connection_never_sends_a_summary_twice(
+    mail_app: FastAPI, mail_settings, db: Session, fake_smtp, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.mail import MailConnectionError
+
+    _two_daily_readers(mail_app, db)
+    send = fake_smtp.send_message
+
+    def drop_after_first(self: Any, message: Any) -> None:
+        if fake_smtp.sent:
+            raise smtplib.SMTPServerDisconnected("connection lost")
+        send(self, message)
+
+    monkeypatch.setattr(fake_smtp, "send_message", drop_after_first)
+    with pytest.raises(MailConnectionError):
+        jobs.send_digests(db, mail_settings)
+    db.rollback()  # what the job runner does when a task fails
+    assert _states(db) == {"bikash@example.com": "sent", "asha@example.com": "digest"}
+    monkeypatch.setattr(fake_smtp, "send_message", send)
+    assert jobs.send_digests(db, mail_settings)["sent"] == 1  # the retry
+    db.commit()
+    assert [m["To"] for m in fake_smtp.sent] == ["bikash@example.com", "asha@example.com"]
+
+
 def test_due_soon_reminders_once_per_due_date(app: FastAPI, settings, db: Session) -> None:
     _asha, bikash, _project, asha_api, _ = _world(app, db)
     soon = (datetime.now(UTC).astimezone(settings.tz).date() + timedelta(days=1)).isoformat()

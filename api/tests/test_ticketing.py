@@ -433,3 +433,123 @@ def test_requesters_see_ticket_notifications_in_the_portal(app: FastAPI, db: Ses
     assert bell["items"][0]["link"] == "/portal/t/IT-1"
     me = desk.requester_api.get("/auth/me").json()
     assert me["user"]["account_type"] == "requester"
+
+
+def test_resolving_locks_the_project_before_the_ticket(app: FastAPI, db: Session) -> None:
+    """The same order as a board move, so a requester and an agent never wait on each other."""
+    from sqlalchemy import event
+
+    desk = set_up(app, db)
+    raise_ticket(desk)
+    locked: list[str] = []
+
+    def watch(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        if "FOR UPDATE" in statement:
+            locked.append(statement.split("FROM ")[1].split()[0])
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", watch)
+    try:
+        response = desk.requester_api.post("/portal/tickets/IT-1/resolve")
+    finally:
+        event.remove(engine, "before_cursor_execute", watch)
+    assert response.status_code == 200, response.text
+    assert response.json()["resolved"] is True
+    assert locked[:2] == ["projects", "issues"]
+
+
+def test_sla_alerts_leave_long_missed_targets_alone(
+    app: FastAPI, db: Session, database: Database, settings: Settings
+) -> None:
+    """The hourly task must not read every stale ticket for ever: a target missed more than
+    a week ago was alerted then, one missed this week is alerted now."""
+    desk = set_up(app, db)
+    raise_ticket(desk, "Old")
+    raise_ticket(desk, "New")
+    old, new = db.scalars(select(Ticket).order_by(Ticket.created_at)).all()
+    now = datetime.now(UTC)
+    old.first_response_due_at = now - timedelta(days=30)
+    old.resolution_due_at = now - timedelta(days=29)
+    new.first_response_due_at = now - timedelta(days=30)  # long ago, already alerted
+    new.resolution_due_at = now - timedelta(hours=2)
+    db.commit()
+    with database.session() as session, session.begin():
+        assert sla_breach_alerts(session, settings) == {"tickets": 1, "notified": 1}
+    note = db.scalars(select(Notification).where(Notification.kind == "sla_breached")).one()
+    assert (note.payload["issue_title"], note.payload["target"]) == ("New", "resolution")
+
+
+def test_internal_work_does_not_show_in_the_requester_times(app: FastAPI, db: Session) -> None:
+    """An internal note or an agent's edit must not move the time the requester sees: it
+    would tell them that, and when, the desk is talking about their ticket."""
+    desk = set_up(app, db)
+    raise_ticket(desk)
+    before = desk.requester_api.get("/portal/tickets/IT-1").json()["updated_at"]
+    listed = desk.requester_api.get("/portal/tickets").json()[0]["updated_at"]
+    note = desk.agent_api.post(
+        "/issues/IT-1/comments", json={"body_md": "Looks like a scam", "is_internal": True}
+    )
+    assert note.status_code == 201, note.text
+    assert desk.agent_api.patch("/issues/IT-1", json={"priority": 1}).status_code == 200
+    assert desk.requester_api.get("/portal/tickets/IT-1").json()["updated_at"] == before
+    assert desk.requester_api.get("/portal/tickets").json()[0]["updated_at"] == listed
+    # A public reply does move it.
+    reply = desk.agent_api.post("/issues/IT-1/comments", json={"body_md": "On it."})
+    assert reply.status_code == 201, reply.text
+    assert desk.requester_api.get("/portal/tickets/IT-1").json()["updated_at"] > before
+
+
+def test_a_made_up_queue_cursor_is_refused(app: FastAPI, db: Session) -> None:
+    import base64
+    import json
+
+    desk = set_up(app, db)
+    raise_ticket(desk)
+
+    def cursor(value: object) -> str:
+        return base64.urlsafe_b64encode(json.dumps(["queue", value]).encode()).decode().rstrip("=")
+
+    for value in (10**30, -1, "5", True, None):
+        response = desk.agent_api.get("/projects/IT/queue", params={"cursor": cursor(value)})
+        assert response.status_code == 422, (value, response.text)
+    far = desk.agent_api.get("/projects/IT/queue", params={"cursor": cursor(50)})
+    assert far.status_code == 200 and far.json()["items"] == []
+
+
+def test_the_queue_counts_every_view_in_one_statement(app: FastAPI, db: Session) -> None:
+    from sqlalchemy import event
+
+    desk = set_up(app, db, first_response_hours=4, resolution_hours=48)
+    for title in ("First", "Second", "Third", "Fourth"):
+        raise_ticket(desk, title)
+    by_number = {issue.number: issue for issue in db.scalars(select(Issue))}
+    db.get_one(Ticket, by_number[2].id).resolution_due_at = datetime.now(UTC) - timedelta(hours=1)
+    by_number[3].assignee_id = desk.agent.id
+    db.get_one(Ticket, by_number[3].id).waiting_on = "requester"
+    db.commit()
+    done = statuses(db, desk.project)["Done"]
+    # A resolved ticket is in no count, whatever else is true of it.
+    by_number[4].assignee_id = desk.agent.id
+    db.commit()
+    assert desk.agent_api.patch("/issues/IT-4", json={"status_id": str(done.id)}).status_code == 200
+
+    statements: list[str] = []
+
+    def note(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+        statements.append(statement)
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        queue = desk.agent_api.get("/projects/IT/queue").json()
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+    expected = {"open": 3, "unassigned": 2, "mine": 1, "breached": 1, "waiting_on_requester": 1}
+    assert queue["counts"] == expected
+    assert len([s for s in statements if "count(*)" in s and "FROM tickets" in s]) == 1
+    # The counts are of the desk, not of the view that is open.
+    for view in ("mine", "breached", "resolved"):
+        assert desk.agent_api.get(f"/projects/IT/queue?view={view}").json()["counts"] == expected
+    other_type = uuid.uuid4()
+    filtered = desk.agent_api.get(f"/projects/IT/queue?request_type_id={other_type}").json()
+    assert filtered["counts"] == dict.fromkeys(expected, 0)

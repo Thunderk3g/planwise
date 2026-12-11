@@ -13,11 +13,11 @@ import json
 import re
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Select, and_, case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.authz import Ctx
@@ -63,6 +63,8 @@ AT_RISK_SHARE = 0.25
 MAX_INTRO = 5000
 MAX_PORTAL_TITLE = 200
 MAX_PORTAL_DESCRIPTION = 50_000
+SLA_ALERT_DAYS = 7  # how far back the hourly alert task looks for a missed target
+MAX_QUEUE_OFFSET = 1_000_000  # no real page is further in; larger numbers break the query
 QUEUE_VIEWS = ("open", "unassigned", "mine", "breached", "waiting_on_requester", "resolved")
 PORTAL_STATES = ("open", "closed", "all")
 
@@ -568,24 +570,26 @@ def deactivate_request_type(ctx: Ctx) -> None:
 
 
 # --- agent side: the queue ------------------------------------------------------------------
-def _view(query: Select[Any], view: str, actor_id: uuid.UUID, now: datetime) -> Select[Any]:
+def _view_conditions(view: str, actor_id: uuid.UUID, now: datetime) -> list[Any]:
+    """What puts a ticket in a queue view, as conditions on Ticket, Issue and Status."""
     if view == "resolved":
-        return query.where(Status.category == "done")
-    query = query.where(Status.category != "done")
+        return [Status.category == "done"]
+    not_done = Status.category != "done"
     if view == "unassigned":
-        return query.where(Issue.assignee_id.is_(None))
+        return [not_done, Issue.assignee_id.is_(None)]
     if view == "mine":
-        return query.where(Issue.assignee_id == actor_id)
+        return [not_done, Issue.assignee_id == actor_id]
     if view == "breached":
-        return query.where(
+        return [
+            not_done,
             or_(
                 and_(Ticket.first_responded_at.is_(None), Ticket.first_response_due_at < now),
                 Ticket.resolution_due_at < now,
-            )
-        )
+            ),
+        ]
     if view == "waiting_on_requester":
-        return query.where(Ticket.waiting_on == "requester")
-    return query
+        return [not_done, Ticket.waiting_on == "requester"]
+    return [not_done]
 
 
 def urgency_order() -> tuple[Any, ...]:
@@ -618,7 +622,7 @@ def _decode_offset(cursor: str) -> int:
             or value[0] != "queue"
             or not isinstance(value[1], int)
             or isinstance(value[1], bool)
-            or value[1] < 0
+            or not 0 <= value[1] <= MAX_QUEUE_OFFSET
         ):
             raise ValueError("bad cursor")
         return value[1]
@@ -652,14 +656,19 @@ def queue(
         base = base.where(client.condition(Ticket.client_id))
     if level is not None:
         base = base.where(Ticket.level == level)
-    counts = {}
-    for name in QUEUE_VIEWS:
-        if name == "resolved":
-            continue
-        counted = _view(base, name, ctx.actor.user_id, now).subquery()
-        counts[name] = int(db.scalar(select(func.count()).select_from(counted)) or 0)
+    # The badge of every view but "resolved", counted in one pass over the desk's tickets.
+    counted = [name for name in QUEUE_VIEWS if name != "resolved"]
+    row = db.execute(
+        base.with_only_columns(
+            *[
+                func.count().filter(*_view_conditions(name, ctx.actor.user_id, now))
+                for name in counted
+            ]
+        )
+    ).one()
+    counts = {name: int(value) for name, value in zip(counted, row, strict=True)}
 
-    selected = _view(base, view, ctx.actor.user_id, now)
+    selected = base.where(*_view_conditions(view, ctx.actor.user_id, now))
     if view == "resolved":
         ordered = selected.order_by(Issue.resolved_at.desc(), Issue.id.desc())
     else:
@@ -959,7 +968,7 @@ def my_tickets(
     # The id breaks ties, so tickets keep one order from page to page.
     rows = db.execute(
         query.order_by(
-            Ticket.last_public_activity_at.desc(), Issue.updated_at.desc(), Issue.id.desc()
+            Ticket.last_public_activity_at.desc(), Ticket.created_at.desc(), Issue.id.desc()
         )
         .offset(offset)
         .limit(limit)
@@ -984,7 +993,9 @@ def my_tickets(
                 "status": {"name": status.name, "category": status.category},
                 "waiting_on": ticket.waiting_on,
                 "created_at": ticket.created_at,
-                "updated_at": max(ticket.last_public_activity_at, issue.updated_at),
+                # Public activity only: the item's own time also moves with internal notes
+                # and edits the requester must not learn about.
+                "updated_at": ticket.last_public_activity_at,
                 "resolved": status.category == "done",
             }
         )
@@ -1052,7 +1063,7 @@ def portal_ticket_out(
         "waiting_on": ticket.waiting_on,
         "resolved": status.category == "done",
         "created_at": ticket.created_at,
-        "updated_at": max(ticket.last_public_activity_at, issue.updated_at),
+        "updated_at": ticket.last_public_activity_at,
         "resolved_at": issue.resolved_at,
         "satisfaction": ticket.satisfaction,
         "satisfaction_comment": ticket.satisfaction_comment,
@@ -1128,8 +1139,10 @@ def resolve(ctx: Ctx) -> dict[str, Any]:
     assert ctx.project is not None
     db = ctx.db
     require_live(issue)
-    issue = lock_issue(db, issue)
+    # The project first, then the item: the order a board move and a status change use.
+    # The other way round, the two could wait on each other until the database stopped one.
     project = lock_project(db, ctx.project.id)
+    issue = lock_issue(db, issue)
     current = db.get(Status, issue.status_id)
     if current is not None and current.category == "done":
         raise AppError("conflict", message="This ticket is already resolved.")
@@ -1168,8 +1181,13 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
     """Tell the assignee (or every desk admin when nobody is assigned) and the desk's
     escalation contacts once per SLA target a live ticket has passed without being met. The
     dedupe key keeps each alert to a single notification per person, however often the task
-    runs."""
+    runs.
+
+    Only targets missed in the last SLA_ALERT_DAYS are looked at. The alert for an older one
+    went out long ago; without this limit every open ticket that ever missed a target was
+    read and checked again each hour, for as long as it stayed open."""
     now = utcnow()
+    since = now - timedelta(days=SLA_ALERT_DAYS)
     rows = session.execute(
         select(Ticket, Issue, Project)
         .join(Issue, Issue.id == Ticket.issue_id)
@@ -1180,11 +1198,11 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
             Issue.resolved_at.is_(None),
             or_(
                 and_(
-                    Ticket.first_response_due_at.is_not(None),
                     Ticket.first_responded_at.is_(None),
                     Ticket.first_response_due_at < now,
+                    Ticket.first_response_due_at >= since,
                 ),
-                and_(Ticket.resolution_due_at.is_not(None), Ticket.resolution_due_at < now),
+                and_(Ticket.resolution_due_at < now, Ticket.resolution_due_at >= since),
             ),
         )
     ).all()
@@ -1197,9 +1215,12 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
         ):
             contacts.setdefault(contact.project_id, []).append(contact.user_id)
     sent = 0
+    admins: dict[uuid.UUID, list[uuid.UUID]] = {}
     for ticket, issue, project in rows:
+        if issue.assignee_id is None and project.id not in admins:
+            admins[project.id] = desk_admins(session, project.id)
         recipients: list[uuid.UUID | None] = (
-            [issue.assignee_id] if issue.assignee_id else list(desk_admins(session, project.id))
+            [issue.assignee_id] if issue.assignee_id else list(admins[project.id])
         )
         # Escalation contacts hear about every missed target on their desk. notify() sends once
         # per person, and the dedupe key keeps it to once per target.
@@ -1209,10 +1230,10 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
         if (
             ticket.first_response_due_at is not None
             and ticket.first_responded_at is None
-            and ticket.first_response_due_at < now
+            and since <= ticket.first_response_due_at < now
         ):
             targets.append(("first_response", ticket.first_response_due_at))
-        if ticket.resolution_due_at is not None and ticket.resolution_due_at < now:
+        if ticket.resolution_due_at is not None and since <= ticket.resolution_due_at < now:
             targets.append(("resolution", ticket.resolution_due_at))
         for name, due in targets:
             sent += notify(

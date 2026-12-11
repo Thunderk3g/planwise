@@ -99,11 +99,12 @@ def sla_report(
     project_key: str | None = Query(default=None, max_length=10),
     from_: FromDate = None,
     to: date | None = None,
-    limit: int | None = Query(default=None, ge=1, le=500),
-    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=support.SLA_ROWS, ge=1, le=support.MAX_SLA_ROWS),
+    offset: int = Query(default=0, ge=0, le=support.MAX_SLA_OFFSET),
     ctx: Ctx = require("support.sla_report"),
 ) -> dict[str, Any]:
-    """Without `limit` every item is returned, as before; `total` says how many there are."""
+    """One page of the report: `limit` targets from `offset` on. `total` and `summary` count
+    every target that matches the filters."""
     client = ClientFilter.parse(client_id)
     support.check_range(from_, to)
     return support.sla_report(

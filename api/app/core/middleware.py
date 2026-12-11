@@ -12,6 +12,8 @@ import uuid
 from collections.abc import Awaitable, Callable, MutableMapping
 from typing import Any
 
+from sqlalchemy.exc import TimeoutError as PoolTimeout
+
 from app.core.errors import CATALOGUE, AppError, error_body
 from app.logging import request_id_var
 
@@ -22,6 +24,9 @@ Message = MutableMapping[str, Any]
 Receive = Callable[[], Awaitable[Message]]
 Send = Callable[[Message], Awaitable[None]]
 ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
+
+# Sent with "busy" answers: long enough for a burst to drain, short enough to feel like a pause.
+BUSY_RETRY_SECONDS = 5
 
 _REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{8,64}")
 UPLOAD_PATH_RE = re.compile(r"/api/v1/(?:projects|portal/desks)/[^/]+/uploads")
@@ -68,6 +73,16 @@ class RequestIdMiddleware:
 
         try:
             await self.app(scope, receive, send_with_id)
+        except PoolTimeout:
+            # Every database connection stayed busy for the whole wait: the server has more
+            # work than it can do. Say so (503, try again shortly), not "something broke".
+            logger.warning(
+                "no free database connection",
+                extra={"method": scope.get("method"), "path": scope.get("path")},
+            )
+            if started:
+                raise
+            await _send_json(send_with_id, "service_unavailable", retry_after=BUSY_RETRY_SECONDS)
         except Exception:
             # Unhandled errors are answered here, while the request ID is still known.
             logger.exception(
@@ -149,18 +164,15 @@ class SecurityHeadersMiddleware:
         await self.app(scope, receive, send_with_headers)
 
 
-async def _send_json(send: Send, code: str) -> None:
+async def _send_json(send: Send, code: str, *, retry_after: int | None = None) -> None:
     spec = CATALOGUE[code]
     body = json.dumps(error_body(code, spec.message)).encode()
-    await send(
-        {
-            "type": "http.response.start",
-            "status": spec.status,
-            "headers": [
-                (b"content-type", b"application/json"),
-                (b"content-length", str(len(body)).encode()),
-                (b"connection", b"close"),
-            ],
-        }
-    )
+    headers = [
+        (b"content-type", b"application/json"),
+        (b"content-length", str(len(body)).encode()),
+        (b"connection", b"close"),
+    ]
+    if retry_after is not None:
+        headers.append((b"retry-after", str(retry_after).encode()))
+    await send({"type": "http.response.start", "status": spec.status, "headers": headers})
     await send({"type": "http.response.body", "body": body})

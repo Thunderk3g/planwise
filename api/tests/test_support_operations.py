@@ -942,7 +942,7 @@ def test_the_sla_report_lists_targets_that_crossed_their_sla(
     rest = ok(desk.agent_api.get("/support/sla-report?limit=2&offset=2"))
     assert [i["issue"]["key"] for i in rest["items"]] == ["IT-2"] and rest["total"] == 3
     assert ok(desk.agent_api.get("/support/sla-report?offset=3"))["items"] == []
-    for bad in ("limit=0", "limit=501", "offset=-1"):
+    for bad in ("limit=0", "limit=1001", "offset=-1", "offset=1000001"):
         assert desk.agent_api.get(f"/support/sla-report?{bad}").status_code == 422
 
     def count(query: str) -> int:
@@ -967,7 +967,7 @@ def test_the_sla_report_lists_targets_that_crossed_their_sla(
     # Only desks the person can see.
     outsider = signed_in(app, make_user(db, "outsider@example.com"))
     hidden = ok(outsider.get("/support/sla-report"))
-    assert hidden == {"items": [], "total": 0, "summary": {"L1": 0, "L2": 0, "L3": 0}}
+    assert hidden == {"items": [], "summary": {"L1": 0, "L2": 0, "L3": 0}, "total": 0}
     assert len(ok(desk.boss_api.get("/support/sla-report"))["items"]) == 3
     assert desk.requester_api.get("/support/sla-report").status_code == 403
 
@@ -1110,3 +1110,130 @@ def test_inactive_clients_can_still_be_assigned(app: FastAPI, db: Session) -> No
     assert patched["client"] == {"id": str(old.id), "name": "Old Co"}
     assert ok(desk.agent_api.get("/clients")) == []
     assert uuid.UUID(patched["client"]["id"]) == old.id
+
+
+def test_support_reports_are_worked_out_in_the_database(app: FastAPI, db: Session) -> None:
+    """Neither report loads the tickets: more tickets mean the same statements, and the long
+    texts of an item are never read."""
+    from sqlalchemy import event
+
+    desk = set_up(app, db)
+    raise_ticket(desk.requester_api, desk.type_id, "Big one")
+    statements: list[str] = []
+
+    def note(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+        statements.append(statement)
+
+    def read() -> tuple[Any, Any, list[str]]:
+        statements.clear()
+        engine = app.state.db.engine
+        event.listen(engine, "before_cursor_execute", note)
+        try:
+            overview = ok(desk.agent_api.get("/support/overview"))
+            report = ok(desk.agent_api.get("/support/sla-report"))
+        finally:
+            event.remove(engine, "before_cursor_execute", note)
+        return overview, report, [s for s in statements if "tickets" in s]
+
+    overview, report, with_one = read()
+    assert overview["totals"]["open"] == 1 and report["items"] == []
+    for n in range(5):
+        raise_ticket(desk.requester_api, desk.type_id, f"More {n}")
+    overview, _, with_six = read()
+    assert overview["totals"]["open"] == 6
+    assert with_six == with_one
+    counted = [s for s in with_six if "FROM tickets JOIN issues" in s]
+    assert counted and all("count(*)" in s for s in counted)
+    assert not any("description_md" in s or "search_" in s for s in with_six)
+
+
+def test_the_overview_keeps_the_tickets_of_a_desk_that_was_switched_off(
+    app: FastAPI, db: Session
+) -> None:
+    desk = set_up(app, db)
+    raise_ticket(desk.requester_api, desk.type_id, "Before the desk closed")
+    ok(desk.admin_api.patch("/projects/IT/service-desk", json={"enabled": False}))
+    overview = ok(desk.agent_api.get("/support/overview"))
+    assert overview["totals"]["open"] == 1
+    assert overview["by_desk"] == [
+        {"project": {"key": "IT", "name": "IT help"}, "open": 1, "closed": 0, "breached": 0}
+    ]
+
+
+def test_the_sla_report_comes_in_pages(app: FastAPI, db: Session, database: Database) -> None:
+    desk = set_up(app, db)
+    now = datetime.now(UTC)
+    for n in range(1, 6):
+        raise_ticket(desk.requester_api, desk.type_id, f"Ticket {n}")
+        if n == 5:
+            ok(desk.agent_api.patch("/issues/IT-5/ticket", json={"level": "L3"}))
+
+        def both_late(ticket: Ticket, _: Issue, hours: int = n) -> None:
+            ticket.first_response_due_at = now - timedelta(hours=10 * hours)
+            ticket.resolution_due_at = now - timedelta(hours=hours)
+
+        edit(database, f"IT-{n}", both_late)
+
+    def label(item: Any) -> str:
+        return f"{item['issue']['key']}:{item['target']}"
+
+    whole = ok(desk.agent_api.get("/support/sla-report"))
+    assert whole["total"] == 10 and set(whole) == {"items", "summary", "total"}
+    assert whole["summary"] == {"L1": 8, "L2": 0, "L3": 2}
+    everything = [label(i) for i in whole["items"]]
+    # By level, then the most overdue first.
+    assert everything[:3] == ["IT-4:first_response", "IT-3:first_response", "IT-2:first_response"]
+    assert everything[-2:] == ["IT-5:first_response", "IT-5:resolution"]
+
+    pages: list[str] = []
+    for offset, expected in ((0, 4), (4, 4), (8, 2), (12, 0)):
+        page = ok(desk.agent_api.get(f"/support/sla-report?limit=4&offset={offset}"))
+        assert len(page["items"]) == expected
+        # The counts are of every target, not of the page.
+        assert page["total"] == 10 and page["summary"] == whole["summary"]
+        pages += [label(i) for i in page["items"]]
+    assert pages == everything
+    # `offset` alone: the rest of the list, up to the default limit.
+    assert [label(i) for i in ok(desk.agent_api.get("/support/sla-report?offset=7"))["items"]] == (
+        everything[7:]
+    )
+    exact = ok(desk.agent_api.get("/support/sla-report?limit=10"))
+    assert len(exact["items"]) == 10 and exact["total"] == 10
+    # The filters come first, then the page: the total is of the filtered list.
+    filtered = ok(desk.agent_api.get("/support/sla-report?level=L3&limit=1&offset=1"))
+    assert [label(i) for i in filtered["items"]] == ["IT-5:resolution"]
+    assert filtered["total"] == 2 and filtered["summary"] == {"L1": 0, "L2": 0, "L3": 2}
+
+    for bad in ("?limit=0", "?limit=1001", "?limit=x", "?offset=-1", "?offset=1000001"):
+        response = desk.agent_api.get(f"/support/sla-report{bad}")
+        assert first_field(response) == bad[1:].split("=")[0]
+    # The cursor of the first draft of this report is not a parameter: it changes nothing.
+    ignored = ok(desk.agent_api.get("/support/sla-report?limit=4&cursor=WyJzbGEiLDRd"))
+    assert [label(i) for i in ignored["items"]] == everything[:4]
+
+
+def test_the_sla_report_filters_by_the_local_due_date(
+    app: FastAPI, db: Session, database: Database
+) -> None:
+    desk = set_up(app, db)
+    raise_ticket(desk.requester_api, desk.type_id, "Due on 30 November here")
+    raise_ticket(desk.requester_api, desk.type_id, "Due on 1 December here")
+    # Asia/Kathmandu is UTC+5:45: 2026-11-30 20:00 UTC is already 1 December there.
+    for key, hour in (("IT-1", 18), ("IT-2", 20)):
+        edit(
+            database,
+            key,
+            lambda ticket, _, hour=hour: setattr(
+                ticket, "resolution_due_at", datetime(2026, 11, 30, hour, tzinfo=UTC)
+            ),
+        )
+
+    def keys(query: str) -> list[str]:
+        report = ok(desk.agent_api.get(f"/support/sla-report{query}"))
+        return sorted(i["issue"]["key"] for i in report["items"] if i["target"] == "resolution")
+
+    assert keys("") == ["IT-1", "IT-2"]
+    assert keys("?to=2026-11-30") == ["IT-1"]
+    assert keys("?from=2026-12-01") == ["IT-2"]
+    assert keys("?from=2026-11-30&to=2026-11-30") == ["IT-1"]
+    assert keys("?from=2026-12-02") == []
