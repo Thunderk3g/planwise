@@ -154,10 +154,22 @@ public static class CalendarEvents
         calendarEvent.RemindedAt = calendarEvent.RemindAt is not null && calendarEvent.RemindAt <= now ? now : null;
     }
 
-    private static async Task<Dictionary<string, object?>> OutAsync(Ctx ctx, CalendarEvent calendarEvent)
+    /// <param name="reminderSet">
+    /// The reminder time was worked out in this request: it is then written in the server's
+    /// time zone (09:00:00+05:45), as the Python API answered a create or a change of timing;
+    /// every later read gives the same moment in UTC.
+    /// </param>
+    private static async Task<Dictionary<string, object?>> OutAsync(Ctx ctx, CalendarEvent calendarEvent, bool reminderSet)
     {
         var author = calendarEvent.CreatedBy is { } id ? await ctx.Db.Users.FindAsync(id) : null;
-        return EventOut(calendarEvent, ctx.P, author, true);
+        var result = EventOut(calendarEvent, ctx.P, author, true);
+        if (reminderSet && calendarEvent.RemindAt is { } at)
+        {
+            var local = TimeZoneInfo.ConvertTime(new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)), ctx.Settings.TimeZone);
+            var whole = local.Ticks % TimeSpan.TicksPerSecond < TimeSpan.TicksPerMicrosecond;
+            result["remind_at"] = local.ToString(whole ? "yyyy-MM-dd'T'HH:mm:sszzz" : "yyyy-MM-dd'T'HH:mm:ss.ffffffzzz", CultureInfo.InvariantCulture);
+        }
+        return result;
     }
 
     public static async Task<Dictionary<string, object?>> CreateEventAsync(Ctx ctx, EventIn body)
@@ -177,7 +189,7 @@ public static class CalendarEvents
         ApplyReminder(calendarEvent, ctx.Settings);
         ctx.Db.CalendarEvents.Add(calendarEvent);
         await ctx.Db.SaveChangesAsync();
-        return await OutAsync(ctx, calendarEvent);
+        return await OutAsync(ctx, calendarEvent, reminderSet: true);
     }
 
     private static CalendarEvent Editable(Ctx ctx)
@@ -206,9 +218,10 @@ public static class CalendarEvents
         if (patch.Has("end_time")) calendarEvent.EndTime = body.EndTime;
         if (note is not null) calendarEvent.Note = note;
         CheckTimes(calendarEvent);
-        if (hasKind || hasDate || patch.Has("at_time")) ApplyReminder(calendarEvent, ctx.Settings);
+        var timing = hasKind || hasDate || patch.Has("at_time");
+        if (timing) ApplyReminder(calendarEvent, ctx.Settings);
         await ctx.Db.SaveChangesAsync();
-        return await OutAsync(ctx, calendarEvent);
+        return await OutAsync(ctx, calendarEvent, reminderSet: timing);
     }
 
     public static async Task DeleteEventAsync(Ctx ctx)

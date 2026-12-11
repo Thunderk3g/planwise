@@ -54,9 +54,6 @@ public static class ProjectsEndpoints
         };
     }
 
-    internal static Guid PathGuid(string raw, string name) =>
-        Text.ParseGuid(raw) ?? throw RequestBody.Invalid(name, "Input should be a valid UUID");
-
     private static object PrefsOut(NotificationPref? pref) => pref is null
         ? new { email_mode = "immediate", mentions_immediately = true }
         : new { email_mode = pref.EmailMode, mentions_immediately = pref.MentionsImmediately };
@@ -114,14 +111,14 @@ public static class ProjectsEndpoints
 
         api.MapPut("/projects/{key}/members/{user_id}", async (Ctx ctx, string user_id) =>
         {
-            var userId = PathGuid(user_id, "user_id");
+            var userId = Query.PathGuid(user_id, "user_id");
             var body = await ctx.Body<MemberIn>();
             return Respond.Ok(await Projects.SetMemberAsync(ctx, userId, body.Role));
         }).Action("members.update");
 
         api.MapDelete("/projects/{key}/members/{user_id}", async (Ctx ctx, string user_id) =>
         {
-            await Projects.RemoveMemberAsync(ctx, PathGuid(user_id, "user_id"));
+            await Projects.RemoveMemberAsync(ctx, Query.PathGuid(user_id, "user_id"));
             return Respond.NoContent();
         }).Action("members.remove");
 

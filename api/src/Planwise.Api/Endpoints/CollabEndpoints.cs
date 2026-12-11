@@ -38,12 +38,13 @@ public static class CollabEndpoints
     {
         api.MapGet("/projects/{key}/board", async (Ctx ctx) =>
         {
-            var q = new Query(ctx.Http);
+            var q = Query.Collect(ctx.Http);
             var columnLimit = q.Int("column_limit", Board.ColumnLimit, min: 1, max: 1000);
+            q.Check();
             var sprint = q.Str("sprint", "active");
             var (etag, body) = await Board.BoardAsync(ctx, columnLimit, sprint == "all", ctx.Http.Request.Headers.IfNoneMatch.ToString());
             ctx.Http.Response.Headers.ETag = etag;
-            return body is null ? Results.StatusCode(304) : Respond.Ok(body);
+            return body is null ? Results.StatusCode(304) : Respond.OkWithOffsets(body);
         }).Action("board.read");
 
         api.MapPost("/issues/{issue_key}/move", async (Ctx ctx) =>

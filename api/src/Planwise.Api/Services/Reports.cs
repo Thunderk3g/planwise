@@ -137,6 +137,7 @@ public static class Reports
     public static void WriteRow(StringBuilder buffer, IEnumerable<string> cells)
     {
         var first = true;
+        var start = buffer.Length;
         foreach (var cell in cells)
         {
             if (!first) buffer.Append(',');
@@ -146,6 +147,8 @@ public static class Reports
             else
                 buffer.Append(cell);
         }
+        // A row of one empty cell is written as "", so it is not read back as a blank line.
+        if (!first && buffer.Length == start) buffer.Append("\"\"");
         buffer.Append("\r\n");
     }
 

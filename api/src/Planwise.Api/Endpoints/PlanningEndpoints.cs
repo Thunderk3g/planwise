@@ -81,7 +81,7 @@ public static class PlanningEndpoints
 
         api.MapDelete("/issues/{issue_key}/dependencies/{predecessor_id}", async (Ctx ctx, string predecessor_id) =>
         {
-            var issue = await Planning.RemoveDependencyAsync(ctx, PathGuid(predecessor_id, "predecessor_id"));
+            var issue = await Planning.RemoveDependencyAsync(ctx, Query.PathGuid(predecessor_id, "predecessor_id"));
             return Respond.Ok(await Issues.IssueDetailAsync(ctx.Db, issue, ctx.Actor));
         }).Action("issue.dependencies.remove");
 

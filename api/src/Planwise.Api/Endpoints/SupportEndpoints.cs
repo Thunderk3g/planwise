@@ -21,7 +21,7 @@ public static class SupportEndpoints
 
         api.MapPatch("/admin/clients/{client_id}", async (Ctx ctx, string client_id) =>
         {
-            var id = AdminEndpoints.ParseId(client_id);
+            var id = Query.PathGuid(client_id, "client_id");
             return Respond.Ok(await Clients.UpdateAsync(ctx, id, await ctx.Patch<Clients.ClientPatch>()));
         }).Action("admin.clients.update");
 
@@ -30,27 +30,30 @@ public static class SupportEndpoints
 
         api.MapGet("/support/overview", async (Ctx ctx) =>
         {
-            var (from, to) = Support.DateRange(new Query(ctx.Http));
+            var q = Query.Collect(ctx.Http);
+            var (from, to) = Support.DateRange(q);
             return Respond.Ok(await Support.OverviewAsync(ctx.Db, ctx.Settings, ctx.Actor, from, to));
         }).Action("support.overview");
 
         api.MapGet("/support/sla-report", async (Ctx ctx) =>
         {
-            var q = new Query(ctx.Http);
+            var q = Query.Collect(ctx.Http);
             var level = q.Enum("level", Tickets.Levels);
-            var client = ClientFilter.FromQuery(q);
+            var clientId = q.Str("client_id");
             var projectKey = q.Str("project_key", maxLength: 10);
             var (from, to) = Support.DateRange(q);
+            var client = ClientFilter.Parse(clientId);
             return Respond.Ok(await Support.SlaReportAsync(ctx.Db, ctx.Settings, ctx.Actor, level, client, projectKey, from, to));
         }).Action("support.sla_report");
 
         // Not /reports/time: that is the Reports area's "time by person" report.
         api.MapGet("/support/time-report", async (Ctx ctx) =>
         {
-            var q = new Query(ctx.Http);
-            var from = q.Date("from") ?? throw Query.Invalid("from", "Field required");
-            var to = q.Date("to") ?? throw Query.Invalid("to", "Field required");
+            var q = Query.Collect(ctx.Http);
+            var from = q.RequiredDate("from");
+            var to = q.RequiredDate("to");
             var userId = q.Guid("user_id");
+            q.Check();
             var client = ClientFilter.FromQuery(q);
             return Respond.Ok(await Support.TimeReportAsync(ctx.Db, ctx.Actor, from, to, userId, client));
         }).Action("support.time_report");

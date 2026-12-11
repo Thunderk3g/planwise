@@ -1,5 +1,6 @@
 using System.Net;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Routing.Template;
 using Microsoft.EntityFrameworkCore;
 using Planwise.Config;
 using Planwise.Core;
@@ -73,6 +74,7 @@ public static class ApiApp
             }
             if (endpoint.DisplayName?.StartsWith("405 ", StringComparison.Ordinal) == true)
             {
+                if (AllowedMethods(http) is { } allowed) http.Response.Headers.Allow = allowed;
                 await Errors.WriteAsync(http, "method_not_allowed");
                 return;
             }
@@ -83,6 +85,24 @@ public static class ApiApp
         MapAll(api);
         if (settings.IsDevelopment) app.MapOpenApi(SessionMiddleware.OpenApiPath);
         return app;
+    }
+
+    /// <summary>
+    /// What the Allow header of a "wrong method" answer names: the method of the first route
+    /// declared for this path, as the Python API answered (it stopped at the first route whose
+    /// path matched).
+    /// </summary>
+    private static string? AllowedMethods(HttpContext http)
+    {
+        var path = http.Request.Path;
+        foreach (var route in http.RequestServices.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>())
+        {
+            var methods = route.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods;
+            if (methods is null || methods.Count == 0) continue;
+            var matcher = new TemplateMatcher(new RouteTemplate(route.RoutePattern), []);
+            if (matcher.TryMatch(path, [])) return string.Join(", ", methods);
+        }
+        return null;
     }
 
     public static void AddServices(IServiceCollection services, Settings settings)

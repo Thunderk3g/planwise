@@ -13,10 +13,6 @@ namespace Planwise.Tests;
 /// Where the help desk meets the rest of Planwise (tests/test_helpdesk_interplay.py): requester
 /// accounts and the newer staff areas (calendar, activity log, AI access), internal notes in
 /// everything that lists or exports activity, and ticket time next to time of day and approvals.
-///
-/// The Python tests also walk the Reports pages (/reports/projects, /reports/time and their
-/// downloads, /projects/{key}/reports/status). Add those paths to the lists below when the
-/// routes exist here.
 /// </summary>
 public partial class SupportOperationsTests
 {
@@ -40,6 +36,12 @@ public partial class SupportOperationsTests
         var planned = await desk.AgentApi.Post("/projects/IT/events", new { title = "Patch night", on_date = Iso(today) }).Ok(HttpStatusCode.Created);
         (HttpMethod Method, string Path)[] calls =
         [
+            (HttpMethod.Get, "/reports/projects"),
+            (HttpMethod.Get, "/reports/projects.csv"),
+            (HttpMethod.Get, "/reports/time"),
+            (HttpMethod.Get, "/reports/time.csv"),
+            (HttpMethod.Get, "/projects/IT/reports/status"),
+            (HttpMethod.Get, "/projects/IT/reports/status.csv"),
             (HttpMethod.Get, "/projects/IT/export.csv"),
             (HttpMethod.Get, "/support/overview"),
             (HttpMethod.Get, "/support/sla-report"),
@@ -116,6 +118,8 @@ public partial class SupportOperationsTests
         // Reports and exports carry tasks, people and hours, not the conversation.
         foreach (var path in new[]
                  {
+                     "/reports/projects", "/reports/projects.csv", "/reports/time", "/reports/time.csv",
+                     "/projects/IT/reports/status", "/projects/IT/reports/status.csv",
                      "/projects/IT/export.csv", "/admin/export.csv", "/projects/IT/stats", "/support/overview",
                      "/support/sla-report", $"/support/time-report?from={day}&to={day}",
                  })
@@ -208,7 +212,7 @@ public partial class SupportOperationsTests
     }
 
     [Fact]
-    public async Task TimeLoggedWithATimeOfDayCountsOnTheTicketAndInTheSupportTimeReport()
+    public async Task TimeLoggedWithATimeOfDayCountsOnTheTicketAndInBothTimeReports()
     {
         var desk = await SetUp();
         var acme = await MakeClient("Acme");
@@ -233,6 +237,16 @@ public partial class SupportOperationsTests
         Assert.Equal("Acme", (string?)row["client"]!["name"]);
         Assert.Equal("support", (string?)row["kind"]);
         Assert.Equal(2.0, row["hours"]!.GetValue<double>());
+
+        // The Reports area's time report is its own page at its own address, and agrees.
+        var reports = (JsonObject)await desk.BossApi.Get($"/reports/time?start_date={day}&end_date={day}").Ok();
+        Assert.True(reports.ContainsKey("tables"));
+        Assert.False(reports.ContainsKey("totals"));
+        var people = reports["tables"]!.AsArray().Single(t => (string?)t!["id"] == "people")!["rows"]!.AsArray();
+        Assert.Equal([("Agent Smith", 2.0)], people.Select(r => ((string)r!["person"]!, r["logged"]!.GetValue<double>())));
+        var entries = reports["tables"]!.AsArray().Single(t => (string?)t!["id"] == "entries")!["rows"]!.AsArray();
+        Assert.Equal([0.5, 1.5], entries.Select(r => r!["hours"]!.GetValue<double>()).Order());
+        Assert.Contains(entries, r => ((string?)r!["work_time"] ?? "").Contains("09:15"));
     }
 
     [Fact]

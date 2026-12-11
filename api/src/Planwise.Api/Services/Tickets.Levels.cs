@@ -12,12 +12,14 @@ namespace Planwise.Services;
 public sealed record ClientFilter(Guid? Id, bool NoClient)
 {
     /// <summary>Reads the query parameter: a uuid, <c>none</c>, or absent (null).</summary>
-    public static ClientFilter? FromQuery(Query q, string name = "client_id")
+    public static ClientFilter? FromQuery(Query q, string name = "client_id") => Parse(q.Str(name), name);
+
+    /// <summary>The raw value of the parameter: a uuid, <c>none</c>, or nothing (null).</summary>
+    public static ClientFilter? Parse(string? raw, string name = "client_id")
     {
-        var raw = q.Str(name);
         if (string.IsNullOrEmpty(raw)) return null;
         if (raw == "none") return new ClientFilter(null, true);
-        return new ClientFilter(Text.ParseGuid(raw) ?? throw Query.Invalid(name, "Input should be a valid UUID or 'none'"), false);
+        return new ClientFilter(Text.ParseGuid(raw) ?? throw AppError.Field(name, "Input should be a valid UUID or 'none'"), false);
     }
 
     public bool Matches(Guid? clientId) => NoClient ? clientId is null : clientId == Id;

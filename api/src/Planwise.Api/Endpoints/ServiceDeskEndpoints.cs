@@ -30,11 +30,13 @@ public static class ServiceDeskEndpoints
 
         api.MapGet("/projects/{key}/queue", async (Ctx ctx) =>
         {
-            var q = new Query(ctx.Http);
+            var q = Query.Collect(ctx.Http);
             var view = q.Enum("view", Tickets.QueueViews) ?? "open";
+            var requestType = q.Guid("request_type_id");
             var limit = q.Int("limit", 50, min: 1, max: 200);
-            return Respond.Ok(await Tickets.QueueAsync(ctx, view, q.Guid("request_type_id"), q.Str("cursor"), limit,
-                ClientFilter.FromQuery(q), q.Enum("level", Tickets.Levels)));
+            var level = q.Enum("level", Tickets.Levels);
+            q.Check();
+            return Respond.Ok(await Tickets.QueueAsync(ctx, view, requestType, q.Str("cursor"), limit, ClientFilter.FromQuery(q), level));
         }).Action("queue.read");
     }
 }

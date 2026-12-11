@@ -47,19 +47,19 @@ public static class ExtrasEndpoints
 
         api.MapPatch("/teams/{team_id}", async (Ctx ctx, string team_id) =>
         {
-            var id = PathGuid(team_id, "team_id");
+            var id = Query.PathGuid(team_id, "team_id");
             return Respond.Ok(await Extras.UpdateTeamAsync(ctx, id, await ctx.Body<TeamPatchIn>()));
         }).Action("teams.update");
 
         api.MapDelete("/teams/{team_id}", async (Ctx ctx, string team_id) =>
         {
-            await Extras.DeleteTeamAsync(ctx, PathGuid(team_id, "team_id"));
+            await Extras.DeleteTeamAsync(ctx, Query.PathGuid(team_id, "team_id"));
             return Respond.NoContent();
         }).Action("teams.delete");
 
         api.MapPost("/projects/{key}/teams/{team_id}/add", async (Ctx ctx, string team_id) =>
         {
-            var id = PathGuid(team_id, "team_id");
+            var id = Query.PathGuid(team_id, "team_id");
             var body = await ctx.Body<AddTeamIn>();
             return Respond.Ok(await Extras.AddTeamToProjectAsync(ctx, id, body.Role));
         }).Action("members.add_team");
