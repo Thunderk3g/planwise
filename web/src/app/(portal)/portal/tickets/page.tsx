@@ -4,6 +4,7 @@ import { CircleCheckIcon, CircleDotIcon, InboxIcon, PlusIcon } from "lucide-reac
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 
+import { ListMore } from "@/components/data-table";
 import { StatusBadge } from "@/components/issue/bits";
 import { NavTabs } from "@/components/nav-tabs";
 import { EmptyState, ErrorState, ListSkeleton, PageHeader } from "@/components/page";
@@ -90,14 +91,7 @@ export default function MyTicketsPage() {
         </ul>
       )}
       {tickets.hasMore ? (
-        <div className="mt-4 flex flex-col items-center gap-2">
-          <p className="text-sm text-muted-foreground">
-            Showing {tickets.data.length} of {tickets.total} requests.
-          </p>
-          <Button variant="outline" disabled={tickets.loadingMore} onClick={tickets.loadMore}>
-            {tickets.loadingMore ? "Loading…" : "Show more"}
-          </Button>
-        </div>
+        <ListMore className="mt-3" shown={tickets.data.length} total={tickets.total} noun="requests" loading={tickets.loadingMore} onMore={tickets.loadMore} />
       ) : null}
     </>
   );

@@ -7,11 +7,11 @@ import Link from "next/link";
 import { Fragment, useState } from "react";
 
 import { DataTable, TableCard } from "@/components/data-table";
-import { FilterBar } from "@/components/filter-bar";
+import { FilterBar, FilterDate } from "@/components/filter-bar";
 import { IssueLink, StatusBadge } from "@/components/issue/bits";
 import { useUrlFilters } from "@/components/issue/filters";
 import { EmptyState, ErrorState, ListSkeleton, Section, StatStrip, TableSkeleton } from "@/components/page";
-import { DateFilter, NumberCell, useDesks, useOverview, type Desk } from "@/components/support/shared";
+import { NumberCell, useDesks, useOverview, type Desk } from "@/components/support/shared";
 import { LevelBadge, SlaBadge } from "@/components/tickets/bits";
 import { Alert } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -35,9 +35,9 @@ export function OverviewTab() {
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      <FilterBar label="Filter by the date a ticket was raised" active={!!(from || to)} onClear={clearDates} className="mb-0 items-end">
-        <DateFilter label="Raised from" value={from} max={to} onChange={setFrom} />
-        <DateFilter label="Raised to" value={to} min={from} onChange={setTo} />
+      <FilterBar label="Filter by the date a ticket was raised" active={!!(from || to)} onClear={clearDates} className="mb-0">
+        <FilterDate label="Raised from" value={from} max={to} onChange={setFrom} />
+        <FilterDate label="Raised to" value={to} min={from} onChange={setTo} />
       </FilterBar>
       <p className="text-sm text-muted-foreground">
         {from || to ? "Tickets raised in these dates" : "Every ticket"} on the service desks you can see.

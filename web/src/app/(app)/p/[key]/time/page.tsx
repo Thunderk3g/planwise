@@ -54,7 +54,7 @@ export default function ProjectTimePage() {
               ))}
             </ul>
           ) : (
-            <EmptyState compact icon={<ClockIcon />} title="No time logged yet">
+            <EmptyState compact headingLevel="h3" icon={<ClockIcon />} title="No time logged yet">
               Open a task and use its Time tab, or fill in the week on your timesheet.
             </EmptyState>
           )}
@@ -94,7 +94,7 @@ export default function ProjectTimePage() {
             rows={s.phases}
             rowKey={(phase) => phase.id}
             empty={
-              <EmptyState compact icon={<LayersIcon />} title="No phases yet">
+              <EmptyState compact headingLevel="h3" icon={<LayersIcon />} title="No phases yet">
                 Phases are added on the Tasks tab. Their planned and logged hours then show here.
               </EmptyState>
             }

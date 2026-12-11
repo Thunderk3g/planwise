@@ -423,7 +423,7 @@ function RequestTypesCard({ desk }: { desk: ServiceDesk }) {
           ],
         })}
         empty={
-          <EmptyState compact title="No request types yet" action={addButton}>
+          <EmptyState compact headingLevel="h3" title="No request types yet" action={addButton}>
             Add one for each kind of request the team takes, for example “Laptop problem” or “Access request”.
           </EmptyState>
         }

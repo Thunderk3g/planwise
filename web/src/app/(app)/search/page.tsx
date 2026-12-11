@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { useConfirm } from "@/components/confirm-dialog";
 import { Field, FormActions } from "@/components/form";
-import { FilterDate, FilterSelect, IssueFilters, filterParams, useUrlFilters } from "@/components/issue/filters";
+import { FilterDate, FilterNativeSelect } from "@/components/filter-bar";
+import { IssueFilters, filterParams, useUrlFilters } from "@/components/issue/filters";
 import { IssueList, type SortKey } from "@/components/issue/issue-list";
 import { Modal } from "@/components/modal";
 import { EmptyState, PageHeader } from "@/components/page";
@@ -47,14 +48,14 @@ export default function SearchPage() {
         people={projectKey ? activePeople(members.data) : undefined}
         extra={
           <>
-            <FilterSelect label="Project" value={values.project} onChange={(v) => set({ project: v, status: null, label: null, assignee: values.assignee === "me" || values.assignee === "none" ? values.assignee : null })}>
+            <FilterNativeSelect label="Project" value={values.project} onChange={(v) => set({ project: v, status: null, label: null, assignee: values.assignee === "me" || values.assignee === "none" ? values.assignee : null })}>
               <option value="">All my projects</option>
               {(projects.data ?? []).map((p) => (
                 <option key={p.id} value={p.key}>
                   {p.name}
                 </option>
               ))}
-            </FilterSelect>
+            </FilterNativeSelect>
           </>
         }
         after={

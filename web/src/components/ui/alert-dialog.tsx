@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useFocusReturn } from "@/lib/focus-return"
 import { cn } from "@/lib/utils"
 import { AlertDialog as AlertDialogPrimitive } from "radix-ui"
 
@@ -51,6 +52,8 @@ function AlertDialogContent({
 }: React.ComponentProps<typeof AlertDialogPrimitive.Content> & {
   size?: "default" | "sm"
 }) {
+  // Planwise: when it closes, the focus goes back to the control that opened it (lib/focus-return.ts).
+  const focusReturn = useFocusReturn()
   return (
     <AlertDialogPortal>
       <AlertDialogOverlay />
@@ -62,6 +65,14 @@ function AlertDialogContent({
           className
         )}
         {...props}
+        onOpenAutoFocus={(event) => {
+          focusReturn.onOpenAutoFocus()
+          props.onOpenAutoFocus?.(event)
+        }}
+        onCloseAutoFocus={(event) => {
+          props.onCloseAutoFocus?.(event)
+          focusReturn.onCloseAutoFocus(event)
+        }}
       />
     </AlertDialogPortal>
   )

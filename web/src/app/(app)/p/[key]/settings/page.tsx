@@ -51,6 +51,7 @@ export default function ProjectSettingsPage() {
     <div className="flex min-w-0 flex-col gap-4">
       <NavTabs
         label="Settings"
+        level={2}
         tabs={tabs.map((tab) => ({
           href: `/p/${project.key}/settings?tab=${tab.id}`,
           label: tab.label,
@@ -381,7 +382,7 @@ function MembersSettings() {
         ) : members.error ? (
           <ErrorState error={members.error} onRetry={() => void members.refetch()} />
         ) : members.data.length === 0 ? (
-          <EmptyState compact title="No members yet">
+          <EmptyState compact headingLevel="h3" title="No members yet">
             Find a person above and add them, or add a whole team.
           </EmptyState>
         ) : (

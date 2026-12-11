@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { rememberMenuTrigger } from "@/lib/focus-return"
 import { cn } from "@/lib/utils"
 import { CheckIcon, ChevronRightIcon, CircleIcon } from "lucide-react"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
@@ -77,6 +78,12 @@ function DropdownMenuItem({
         className
       )}
       {...props}
+      // Planwise: a dialog opened by this item gives the focus back to the menu's button
+      // when it closes (lib/focus-return.ts).
+      onSelect={(event) => {
+        rememberMenuTrigger(event.currentTarget as Element)
+        props.onSelect?.(event)
+      }}
     />
   )
 }

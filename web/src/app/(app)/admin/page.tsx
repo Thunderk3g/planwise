@@ -20,9 +20,7 @@ import { CopyLink } from "@/components/copy-link";
 import { DataTable, type RowAction } from "@/components/data-table";
 import { CheckboxField, ChoiceCards, Field, FormActions } from "@/components/form";
 import { Modal } from "@/components/modal";
-import { EmptyState, ErrorState, Section, TableSkeleton } from "@/components/page";
-import { PageIntro } from "@/components/page-intro";
-import { focusRowMenu } from "@/components/row-menu-focus";
+import { EmptyState, ErrorState, PageIntro, Section, TableSkeleton } from "@/components/page";
 import { useMe } from "@/components/session";
 import { clientOptions, useClients } from "@/components/tickets/client-data";
 import { Alert } from "@/components/ui/alert";
@@ -306,14 +304,8 @@ function PeopleTable({ users, onInvite }: { users: AdminUser[]; onInvite: () => 
   const confirm = useConfirm();
   const [resetLink, setResetLink] = useState<{ name: string; link: string } | null>(null);
   const [clientFor, setClientFor] = useState<AdminUser | null>(null);
-  const closeResetLink = () => {
-    if (resetLink) focusRowMenu(`Actions for ${resetLink.name}`);
-    setResetLink(null);
-  };
-  const closeClient = () => {
-    if (clientFor) focusRowMenu(`Actions for ${clientFor.display_name}`);
-    setClientFor(null);
-  };
+  const closeResetLink = () => setResetLink(null);
+  const closeClient = () => setClientFor(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
   const clients = useClients();
   const update = useMutation({
@@ -333,12 +325,6 @@ function PeopleTable({ users, onInvite }: { users: AdminUser[]; onInvite: () => 
   const error = update.error ?? reset.error ?? clearLock.error;
   const active = users.filter((u) => u.is_active).length;
   const menuLabel = (user: Pick<AdminUser, "display_name">) => `Actions for ${user.display_name}`;
-  // A question or dialog opened from a row's menu hands the focus back to that menu button.
-  const ask = async (user: AdminUser, options: Parameters<typeof confirm>[0]) => {
-    const ok = await confirm(options);
-    focusRowMenu(menuLabel(user));
-    return ok;
-  };
 
   // Everything an admin can do to one person. Anything that takes access away, or gives a
   // lot of it, asks first.
@@ -362,9 +348,7 @@ function PeopleTable({ users, onInvite }: { users: AdminUser[]; onInvite: () => 
         icon: user.is_admin ? <ShieldOffIcon aria-hidden /> : <ShieldCheckIcon aria-hidden />,
         disabled: update.isPending,
         onSelect: async () => {
-          const ok = await ask(
-            user,
-            user.is_admin
+          const ok = await confirm(user.is_admin
               ? {
                   title: `Remove ${user.display_name} as a Planwise admin?`,
                   description: "They keep their account and their projects, but can no longer manage people or see every project.",
@@ -392,7 +376,7 @@ function PeopleTable({ users, onInvite }: { users: AdminUser[]; onInvite: () => 
         onSelect: async () => {
           if (
             !user.ai_access &&
-            !(await ask(user, {
+            !(await confirm({
               title: `Allow Meetings and AI for ${user.display_name}?`,
               description: "Meetings and AI send recordings and text to outside services. Admins always have access.",
               confirmLabel: "Allow",
@@ -417,7 +401,7 @@ function PeopleTable({ users, onInvite }: { users: AdminUser[]; onInvite: () => 
       onSelect: async () => {
         if (
           user.is_active &&
-          !(await ask(user, {
+          !(await confirm({
             title: `Deactivate ${user.display_name}?`,
             description: "They are signed out and can't sign in. Their tasks, comments and time stay. You can reactivate them later.",
             confirmLabel: "Deactivate",

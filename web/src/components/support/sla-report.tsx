@@ -7,17 +7,16 @@ import { useState } from "react";
 
 import { CircleCheckIcon, XIcon } from "lucide-react";
 
-import { DataTable } from "@/components/data-table";
-import { FilterBar, FilterSelect } from "@/components/filter-bar";
+import { DataTable, type More } from "@/components/data-table";
+import { FilterBar, FilterDate, FilterNativeSelect, FilterSelect } from "@/components/filter-bar";
 import { IssueLink, StatusBadge } from "@/components/issue/bits";
 import { useUrlFilters } from "@/components/issue/filters";
 import { EmptyState, ErrorState, StatStrip, TableSkeleton } from "@/components/page";
-import { ClientFilter, DateFilter, FilterField, useDesks } from "@/components/support/shared";
+import { ClientFilter, useDesks } from "@/components/support/shared";
 import { LevelBadge } from "@/components/tickets/bits";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { formatDateTime, todayIso } from "@/lib/format";
@@ -75,7 +74,7 @@ export function SlaReportTab() {
         you can see. Most overdue first, within each level. It starts with targets due in the last {DEFAULT_DAYS} days: change
         or empty &ldquo;Due from&rdquo; to go further back.
       </p>
-      <FilterBar label="Filter the SLA report" active={filtered} onClear={clear} className="mb-0 items-end">
+      <FilterBar label="Filter the SLA report" active={filtered} onClear={clear} className="mb-0">
         <FilterSelect
           label="Level"
           allLabel="All levels"
@@ -85,27 +84,16 @@ export function SlaReportTab() {
           options={SUPPORT_LEVELS.map((level) => ({ value: level, label: level }))}
         />
         <ClientFilter value={filters.client_id} onChange={(client_id) => set({ client_id })} allowNone={false} />
-        <FilterField label="Desk">
-          {(props) => (
-            <NativeSelect
-              {...props}
-              size="sm"
-              wrapperClassName="min-[420px]:w-48"
-              className={filters.project_key ? "border-primary" : undefined}
-              value={filters.project_key}
-              onChange={(e) => set({ project_key: e.target.value })}
-            >
-              <option value="">All desks</option>
-              {desks.map((desk) => (
-                <option key={desk.key} value={desk.key}>
-                  {desk.name}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-        </FilterField>
-        <DateFilter label="Due from" value={filters.from} max={filters.to} onChange={(from) => set({ from })} />
-        <DateFilter label="Due to" value={filters.to} min={filters.from} onChange={(to) => set({ to })} />
+        <FilterNativeSelect label="Desk" value={filters.project_key} onChange={(project_key) => set({ project_key })}>
+          <option value="">All desks</option>
+          {desks.map((desk) => (
+            <option key={desk.key} value={desk.key}>
+              {desk.name}
+            </option>
+          ))}
+        </FilterNativeSelect>
+        <FilterDate label="Due from" value={filters.from} max={filters.to} onChange={(from) => set({ from })} />
+        <FilterDate label="Due to" value={filters.to} min={filters.from} onChange={(to) => set({ to })} />
       </FilterBar>
       {badRange ? (
         <Alert variant="warning">The start date is after the end date. Change one of them to see the report.</Alert>
@@ -144,31 +132,33 @@ export function SlaReportTab() {
               </EmptyState>
             )
           ) : (
-            <SlaTable items={report.data.items} />
+            <SlaTable
+              items={report.data.items}
+              more={
+                cut
+                  ? {
+                      shown: cut.shown,
+                      total: cut.total,
+                      noun: "targets",
+                      loading: report.isFetching,
+                      onMore: cut.shown < MOST ? () => setLonger({ query, limit: Math.min(MOST, limit + PAGE) }) : undefined,
+                      note: cut.shown >= MOST ? "Choose a shorter period or a filter to see the rest." : undefined,
+                    }
+                  : null
+              }
+            />
           )}
-          {cut ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <p className="text-sm text-muted-foreground">
-                Showing the first {cut.shown} of {cut.total} targets.
-                {cut.shown >= MOST ? " Choose a shorter period or a filter to see the rest." : ""}
-              </p>
-              {cut.shown < MOST ? (
-                <Button variant="outline" size="sm" disabled={report.isFetching} onClick={() => setLonger({ query, limit: Math.min(MOST, limit + PAGE) })}>
-                  {report.isFetching ? "Loading…" : "Show more"}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
         </>
       )}
     </div>
   );
 }
 
-function SlaTable({ items }: { items: SlaReportItem[] }) {
+function SlaTable({ items, more }: { items: SlaReportItem[]; more: More | null }) {
   return (
     <DataTable
       caption="Targets that crossed their SLA, by level, most overdue first"
+      more={more}
       rows={items}
       rowKey={(item) => `${item.issue.key}-${item.target}`}
       columns={[

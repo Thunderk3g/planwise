@@ -3,8 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CircleAlertIcon, CircleCheckIcon, SendIcon, TriangleAlertIcon } from "lucide-react";
 
-import { ErrorState, ListSkeleton } from "@/components/page";
-import { PageIntro } from "@/components/page-intro";
+import { ErrorState, ListSkeleton, PageIntro } from "@/components/page";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";

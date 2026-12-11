@@ -50,7 +50,8 @@ export function SettingsSection({
   );
   return (
     <Card data-slot="settings-section" className={cn(danger && "border-destructive/50", className)}>
-      <CardHeader>
+      {/* The action keeps its place in the top right corner; a long description wraps beside it. */}
+      <CardHeader className="gap-x-4 has-data-[slot=card-action]:grid-cols-[minmax(0,1fr)_auto]">
         <CardTitle className={cn(danger && "text-destructive")}>{title}</CardTitle>
         {description ? <CardDescription>{description}</CardDescription> : null}
         {action ? <CardAction>{action}</CardAction> : null}

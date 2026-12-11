@@ -6,15 +6,14 @@ import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, FilterIc
 import { Fragment, useState } from "react";
 
 import { TableCard } from "@/components/data-table";
-import { FilterBar } from "@/components/filter-bar";
+import { FilterBar, FilterDate, FilterNativeSelect } from "@/components/filter-bar";
 import { useUrlFilters } from "@/components/issue/filters";
 import { EmptyState, ErrorState, Section, StatStrip, TableSkeleton } from "@/components/page";
 import { hours } from "@/components/project/planning";
-import { ClientFilter, DateFilter, FilterField, NumberCell } from "@/components/support/shared";
+import { ClientFilter, NumberCell } from "@/components/support/shared";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -96,9 +95,9 @@ export function TimeReportTab() {
         Hours logged on tickets count as support; hours on other items count as implementation work.{" "}
         {isAdmin ? "As an admin you see everyone's time." : "You see your own time."}
       </p>
-      <FilterBar label="Filter the time report" active={narrowed} onClear={clear} className="mb-0 items-end">
-        <DateFilter label="From" value={from} max={to} required onChange={setFrom} />
-        <DateFilter label="To" value={to} min={from} required onChange={setTo} />
+      <FilterBar label="Filter the time report" active={narrowed} onClear={clear} className="mb-0">
+        <FilterDate label="From" value={from} max={to} required active={!thisWeekShown} onChange={setFrom} />
+        <FilterDate label="To" value={to} min={from} required active={!thisWeekShown} onChange={setTo} />
         <div role="group" aria-label="Week" className="flex items-center gap-1">
           <Tooltip>
             <TooltipTrigger asChild>
@@ -129,26 +128,15 @@ export function TimeReportTab() {
           </Tooltip>
         </div>
         {isAdmin ? (
-          <FilterField label="Person">
-            {(props) => (
-              <NativeSelect
-                {...props}
-                size="sm"
-                wrapperClassName="min-[420px]:w-48"
-                className={userId ? "border-primary" : undefined}
-                value={userId}
-                onChange={(e) => setUserId(e.target.value)}
-              >
-                <option value="">Everyone</option>
-                {staff.map((user) => (
-                  <option key={user.id} value={user.id}>
-                    {user.display_name}
-                    {user.is_active ? "" : " (deactivated)"}
-                  </option>
-                ))}
-              </NativeSelect>
-            )}
-          </FilterField>
+          <FilterNativeSelect label="Person" value={userId} onChange={setUserId}>
+            <option value="">Everyone</option>
+            {staff.map((user) => (
+              <option key={user.id} value={user.id}>
+                {user.display_name}
+                {user.is_active ? "" : " (deactivated)"}
+              </option>
+            ))}
+          </FilterNativeSelect>
         ) : null}
         <ClientFilter value={clientId} onChange={setClientId} known={report.data?.by_client.map((row) => row.client)} />
       </FilterBar>

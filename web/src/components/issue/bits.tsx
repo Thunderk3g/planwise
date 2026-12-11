@@ -6,8 +6,7 @@
 import { ChevronDownIcon, ChevronUpIcon, ChevronsDownIcon, ChevronsUpIcon, EqualIcon, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 
-import { colourFor } from "@/components/project/avatar";
-import { initials } from "@/components/user-avatar";
+import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { formatDueDate } from "@/lib/format";
 import { LABEL_COLORS, PRIORITIES, TYPES, isOverdue } from "@/lib/issues";
@@ -164,32 +163,11 @@ export function LabelChip({ label }: { label: Label }) {
   );
 }
 
-export { initials };
-
-/**
- * The older avatar, kept for pages not yet converted. New code uses UserAvatar from
- * "@/components/user-avatar" (the shadcn Avatar, with sizes).
- */
-export function Avatar({ name, className }: { name: string; className?: string }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold text-white",
-        className,
-      )}
-      style={{ backgroundColor: colourFor(name) }}
-    >
-      {initials(name)}
-    </span>
-  );
-}
-
 export function Person({ person, empty = "Unassigned" }: { person: Assignee | null; empty?: string }) {
   if (!person) return <span className="text-muted-foreground">{empty}</span>;
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Avatar name={person.display_name} />
+      <UserAvatar name={person.display_name} />
       <span>
         {person.display_name}
         {person.is_member === false || person.is_active === false ? (

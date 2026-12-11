@@ -377,7 +377,7 @@ export function LabelsSettings() {
           ))}
         </SettingsList>
       ) : (
-        <EmptyState compact title="No labels yet">
+        <EmptyState compact headingLevel="h3" title="No labels yet">
           Add one below, for example “Website” or the name of a customer.
         </EmptyState>
       )}

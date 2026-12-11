@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { useFocusReturn } from "@/lib/focus-return"
 import { cn } from "@/lib/utils"
 import { XIcon } from "lucide-react"
 import { Dialog as DialogPrimitive } from "radix-ui"
@@ -55,6 +56,8 @@ function DialogContent({
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   showCloseButton?: boolean
 }) {
+  // Planwise: when it closes, the focus goes back to the control that opened it (lib/focus-return.ts).
+  const focusReturn = useFocusReturn()
   return (
     <DialogPortal data-slot="dialog-portal">
       <DialogOverlay />
@@ -67,6 +70,14 @@ function DialogContent({
           className
         )}
         {...props}
+        onOpenAutoFocus={(event) => {
+          focusReturn.onOpenAutoFocus()
+          props.onOpenAutoFocus?.(event)
+        }}
+        onCloseAutoFocus={(event) => {
+          props.onCloseAutoFocus?.(event)
+          focusReturn.onCloseAutoFocus(event)
+        }}
       >
         {children}
         {showCloseButton && (

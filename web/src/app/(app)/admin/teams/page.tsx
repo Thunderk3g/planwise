@@ -9,9 +9,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { RowActions } from "@/components/data-table";
 import { Field, FormActions } from "@/components/form";
 import { Modal } from "@/components/modal";
-import { CardGridSkeleton, EmptyState, ErrorState } from "@/components/page";
-import { PageIntro } from "@/components/page-intro";
-import { focusRowMenu } from "@/components/row-menu-focus";
+import { CardGridSkeleton, EmptyState, ErrorState, PageIntro } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -81,7 +79,6 @@ export default function TeamsPage() {
                               destructive: true,
                             });
                             if (ok) remove.mutate(team.id, { onSuccess: () => notify.success(`Team ${team.name} deleted.`) });
-                            else focusRowMenu(`Actions for ${team.name}`);
                           },
                         },
                       ]}
@@ -110,11 +107,7 @@ export default function TeamsPage() {
       {editing ? (
         <TeamDialog
           team={editing === "new" ? undefined : editing}
-          onClose={() => {
-            // Opened from a card's menu: hand the focus back to that menu button.
-            if (editing !== "new") focusRowMenu(`Actions for ${editing.name}`);
-            setEditing(null);
-          }}
+          onClose={() => setEditing(null)}
           onDone={refresh}
         />
       ) : null}

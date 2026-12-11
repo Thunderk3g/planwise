@@ -3,18 +3,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { DownloadIcon, HistoryIcon } from "lucide-react";
 import Link from "next/link";
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import { DataTable } from "@/components/data-table";
-import { FilterBar } from "@/components/filter-bar";
-import { EmptyState, ErrorState, TableSkeleton } from "@/components/page";
-import { PageIntro } from "@/components/page-intro";
+import { FilterBar, FilterDate, FilterNativeSelect } from "@/components/filter-bar";
+import { EmptyState, ErrorState, PageIntro, TableSkeleton } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Badge, type BadgeVariant } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet } from "@/lib/api";
 import { addDays, formatDateTime, todayIso } from "@/lib/format";
 import type { Project } from "@/lib/types";
@@ -38,19 +34,6 @@ const AREA_TONE: Record<string, BadgeVariant> = {
   Time: "warning",
   Admin: "outline",
 };
-
-/** A date in the filter row, with its word in front ("From", "To"). */
-function DateFilter({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
-  const id = useId();
-  return (
-    <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-none">
-      <Label htmlFor={id} className="font-normal text-muted-foreground">
-        {label}
-      </Label>
-      <Input id={id} type="date" className="h-8 min-w-0 px-2 sm:w-auto sm:px-3" value={value} onChange={(e) => onChange(e.target.value)} />
-    </div>
-  );
-}
 
 /** F-02: who did what, newest first, for global admins. */
 export default function ActivityPage() {
@@ -93,14 +76,8 @@ export default function ActivityPage() {
         Who did what, newest first: task changes, status moves, comments, files, time entries and admin actions. The
         downloads use the same filters.
       </PageIntro>
-      <FilterBar label="Filter the activity log" active={Boolean(query)} onClear={clear} className="mb-0">
-        <NativeSelect
-          size="sm"
-          aria-label="Person"
-          wrapperClassName="w-full sm:w-52"
-          value={filters.user}
-          onChange={(e) => set({ user: e.target.value })}
-        >
+      <FilterBar label="Filter the activity log" collapsible count={Object.values(filters).filter(Boolean).length} active={Boolean(query)} onClear={clear} className="mb-0">
+        <FilterNativeSelect label="Person" value={filters.user} onChange={(user) => set({ user })}>
           <option value="">Everyone</option>
           {people.data?.users.map((person) => (
             <option key={person.id} value={person.id}>
@@ -108,25 +85,17 @@ export default function ActivityPage() {
               {person.is_active ? "" : " (deactivated)"}
             </option>
           ))}
-        </NativeSelect>
-        <NativeSelect
-          size="sm"
-          aria-label="Project"
-          wrapperClassName="w-full sm:w-52"
-          value={filters.project}
-          onChange={(e) => set({ project: e.target.value })}
-        >
+        </FilterNativeSelect>
+        <FilterNativeSelect label="Project" value={filters.project} onChange={(project) => set({ project })}>
           <option value="">All projects</option>
           {projects.data?.map((project) => (
             <option key={project.id} value={project.key}>
               {project.name} ({project.key})
             </option>
           ))}
-        </NativeSelect>
-        <div className="flex w-full min-w-0 items-center gap-3 sm:w-auto">
-          <DateFilter label="From" value={filters.start} onChange={(start) => set({ start })} />
-          <DateFilter label="To" value={filters.end} onChange={(end) => set({ end })} />
-        </div>
+        </FilterNativeSelect>
+        <FilterDate label="From" value={filters.start} onChange={(start) => set({ start })} />
+        <FilterDate label="To" value={filters.end} onChange={(end) => set({ end })} />
       </FilterBar>
       {log.isPending ? (
         <TableSkeleton rows={8} columns={5} />

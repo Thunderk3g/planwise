@@ -4,7 +4,7 @@ import { useInfiniteQuery } from "@tanstack/react-query";
 import { ListTodoIcon, SearchXIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { SortableHead, TableCard } from "@/components/data-table";
+import { ListMore, SortableHead, TableCard } from "@/components/data-table";
 import { DueDate, IssueLink, LabelChip, Person, PriorityIcon, PriorityLabel, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/page";
 import { Button } from "@/components/ui/button";
@@ -146,12 +146,16 @@ export function IssueList({
             ))}
           </TableBody>
         </Table>
+        {query.hasNextPage ? (
+          <ListMore
+            className="border-t px-3 py-2"
+            shown={issues.length}
+            noun="items"
+            loading={query.isFetchingNextPage}
+            onMore={() => void query.fetchNextPage()}
+          />
+        ) : null}
       </TableCard>
-      {query.hasNextPage ? (
-        <Button variant="outline" className="self-center" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-          {query.isFetchingNextPage ? "Loading…" : "Load more"}
-        </Button>
-      ) : null}
     </div>
   );
 }

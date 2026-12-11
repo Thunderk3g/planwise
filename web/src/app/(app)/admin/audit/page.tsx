@@ -3,8 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ShieldCheckIcon } from "lucide-react";
 
-import { EmptyState, ErrorState, ListSkeleton } from "@/components/page";
-import { PageIntro } from "@/components/page-intro";
+import { EmptyState, ErrorState, ListSkeleton, PageIntro } from "@/components/page";
 import { apiGet } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 

@@ -233,7 +233,7 @@ export function FieldsSettings() {
           ))}
         </SettingsList>
       ) : (
-        <EmptyState compact title="No custom fields yet">
+        <EmptyState compact headingLevel="h3" title="No custom fields yet">
           Add one below, for example “Cost” as a number or “Platform” as a pick list.
         </EmptyState>
       )}
@@ -389,7 +389,7 @@ export function RulesSettings() {
           ))}
         </SettingsList>
       ) : (
-        <EmptyState compact title="No rules yet">
+        <EmptyState compact headingLevel="h3" title="No rules yet">
           Add one below, for example: when a task moves to Done, notify the project owner.
         </EmptyState>
       )}

@@ -1,6 +1,6 @@
 /**
  * The parts every page is made of (web/UI.md, "Page anatomy"):
- * PageHeader, Section, StatStrip, EmptyState, the loading skeletons and ErrorState.
+ * PageHeader, PageIntro, Section, StatStrip, EmptyState, the loading skeletons and ErrorState.
  */
 import Link from "next/link";
 import { Fragment, useId, type ReactNode } from "react";
@@ -79,6 +79,21 @@ export function PageHeader({
   );
 }
 
+/**
+ * The first line of a page that sits under a tab bar (the Admin pages, a project's pages).
+ * Those pages have no PageHeader of their own, because the frame around them already shows
+ * the title. PageIntro says in a sentence what the page is for and holds its actions on the
+ * right, main action last. On a phone the actions move under the sentence.
+ */
+export function PageIntro({ children, actions, className }: { children?: ReactNode; actions?: ReactNode; className?: string }) {
+  return (
+    <div data-slot="page-intro" className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-3", className)}>
+      {children ? <p className="max-w-2xl min-w-0 text-sm text-muted-foreground">{children}</p> : null}
+      {actions ? <div className="flex flex-wrap items-center gap-2 sm:ml-auto">{actions}</div> : null}
+    </div>
+  );
+}
+
 /** A titled part of a page that is not a card: an <h2>, an optional note and actions, then content. */
 export function Section({
   title,
@@ -100,14 +115,16 @@ export function Section({
   const headingId = id ?? madeUp;
   return (
     <section data-slot="section" aria-labelledby={headingId} className={cn("flex flex-col gap-3", className)}>
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
+      {/* The text takes the room that is left and wraps inside it, so the actions stay on the
+          right however long the description is; they drop under it only when there is no room. */}
+      <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+        <div className="flex min-w-40 flex-1 flex-col gap-0.5">
           <h2 id={headingId} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-lg leading-tight font-semibold">
             {title}
           </h2>
           {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
         </div>
-        {actions ? <div className="flex flex-wrap items-center gap-2">{actions}</div> : null}
+        {actions ? <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div> : null}
       </div>
       {children}
     </section>

@@ -8,14 +8,13 @@ import { CalendarDaysIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon, Triangle
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { EntryChip, EntryDialog, type CalendarEntry } from "@/components/calendar-events";
-import { FilterBar } from "@/components/filter-bar";
+import { FilterBar, FilterNativeSelect } from "@/components/filter-bar";
 import { FormActions, SwitchField } from "@/components/form";
 import { IssueLink, TypeIcon } from "@/components/issue/bits";
 import { Modal } from "@/components/modal";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { CAPS, cutNote } from "@/lib/caps";
@@ -211,20 +210,14 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
           </ShowToggle>
         </div>
         {!project ? (
-          <NativeSelect
-            aria-label="Project"
-            size="sm"
-            wrapperClassName="w-full sm:w-auto sm:min-w-44"
-            value={chosenProject}
-            onChange={(e) => setChosenProject(e.target.value)}
-          >
+          <FilterNativeSelect label="Project" value={chosenProject} onChange={setChosenProject}>
             <option value="">All projects</option>
             {(projects.data ?? []).map((p) => (
               <option key={p.key} value={p.key}>
                 {p.name}
               </option>
             ))}
-          </NativeSelect>
+          </FilterNativeSelect>
         ) : null}
         <SwitchField label="Only my tasks" checked={mine} disabled={!show.tasks} onCheckedChange={setMine} className="items-center" />
         <SwitchField label="Hide done" checked={hideDone} disabled={!show.tasks} onCheckedChange={setHideDone} className="items-center" />

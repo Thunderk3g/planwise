@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
+import { ListMore } from "@/components/data-table";
 import { SwitchField } from "@/components/form";
 import { EmptyState, ErrorState, ListSkeleton } from "@/components/page";
 import { Badge } from "@/components/ui/badge";
@@ -227,9 +228,7 @@ export function NotificationList() {
         </ul>
       )}
       {query.hasNextPage ? (
-        <Button variant="outline" className="self-center" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-          {query.isFetchingNextPage ? "Loading…" : "Load more"}
-        </Button>
+        <ListMore shown={items.length} noun="notifications" loading={query.isFetchingNextPage} onMore={() => void query.fetchNextPage()} />
       ) : null}
     </div>
   );

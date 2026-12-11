@@ -4,10 +4,8 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
-import { SavedDateInput } from "@/components/commit-inputs";
-import { Field, type FieldControlProps } from "@/components/form";
+import { FilterNativeSelect } from "@/components/filter-bar";
 import { useClients } from "@/components/tickets/client-data";
-import { NativeSelect } from "@/components/ui/native-select";
 import { TableCell } from "@/components/ui/table";
 import { apiGet } from "@/lib/api";
 import { NO_CLIENT } from "@/lib/tickets";
@@ -46,51 +44,6 @@ export function useDesks(): { desks: Desk[]; isPending: boolean } {
 }
 
 /**
- * A filter with its name above it, for the ones a Select cannot be (a date, a long list of
- * people or clients). Put them in a FilterBar with `className="items-end"`.
- */
-export function FilterField({ label, children, className }: { label: string; children: (props: FieldControlProps) => ReactNode; className?: string }) {
-  return (
-    <Field compact label={label} className={cn("w-full min-[420px]:w-auto", className)}>
-      {children}
-    </Field>
-  );
-}
-
-export function DateFilter({
-  label,
-  value,
-  onChange,
-  required,
-  min,
-  max,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  required?: boolean;
-  min?: string;
-  max?: string;
-}) {
-  return (
-    <FilterField label={label}>
-      {/* The filters are in the address: one change when the date is whole, not one per typed part. */}
-      {(props) => (
-        <SavedDateInput
-          {...props}
-          className={cn("h-8 min-[420px]:w-40", value && "border-primary")}
-          value={value || null}
-          required={required}
-          min={min || undefined}
-          max={max || undefined}
-          onSave={(day) => onChange(day ?? "")}
-        />
-      )}
-    </FilterField>
-  );
-}
-
-/**
  * "All clients", optionally "No client", then the active clients. `known` adds clients seen in a
  * report that are no longer active, so choosing one of them still shows its name.
  */
@@ -111,26 +64,15 @@ export function ClientFilter({
     if (client && !clients.some((c) => c.id === client.id)) clients.push({ id: client.id, name: `${client.name} (inactive)` });
   }
   return (
-    <FilterField label="Client">
-      {(props) => (
-        <NativeSelect
-          {...props}
-          size="sm"
-          wrapperClassName="min-[420px]:w-48"
-          className={cn(value && "border-primary")}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        >
-          <option value="">All clients</option>
-          {allowNone ? <option value={NO_CLIENT}>No client</option> : null}
-          {clients.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </NativeSelect>
-      )}
-    </FilterField>
+    <FilterNativeSelect label="Client" value={value} onChange={onChange}>
+      <option value="">All clients</option>
+      {allowNone ? <option value={NO_CLIENT}>No client</option> : null}
+      {clients.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </FilterNativeSelect>
   );
 }
 

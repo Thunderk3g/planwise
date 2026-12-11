@@ -233,7 +233,7 @@ export default function MeetingPage() {
             description="Check each one, change what is wrong, then create it or drop it. The task is created in your name."
           >
             {meeting.proposals.length === 0 ? (
-              <EmptyState compact icon={<ListChecksIcon />} title="No tasks were proposed">
+              <EmptyState compact headingLevel="h3" icon={<ListChecksIcon />} title="No tasks were proposed">
                 Nothing in this meeting sounded like a task. You can still create tasks yourself from the minutes.
               </EmptyState>
             ) : null}

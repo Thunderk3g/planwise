@@ -109,7 +109,7 @@ export default function AdoptionPage() {
           rows={data.data.projects}
           rowKey={(row) => row.project.key}
           empty={
-            <EmptyState compact icon={<FolderKanbanIcon />} title="No projects yet">
+            <EmptyState compact headingLevel="h3" icon={<FolderKanbanIcon />} title="No projects yet">
               Once teams work in projects, this shows how many people use each one.
             </EmptyState>
           }

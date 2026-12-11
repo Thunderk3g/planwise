@@ -5,9 +5,11 @@
  *
  * - DataTable: give it columns and rows; it draws the shadcn Table in a card, sorts on the
  *   columns that say how, hides the columns you mark on narrow screens, and shows a
- *   skeleton while loading and an EmptyState when there is nothing.
- * - SortableHead, RowActions and TableCard: the same parts on their own, for a table that
- *   needs something DataTable does not do (sorting on the server, grouped rows, a footer).
+ *   skeleton while loading and an EmptyState when there is nothing. A column can have a
+ *   `footer` (a totals row), and `more` adds "Showing 100 of 240 targets." with "Show more".
+ * - SortableHead, RowActions, TableCard and ListMore: the same parts on their own, for a
+ *   table that needs something DataTable does not do (sorting on the server, grouped rows)
+ *   and for lists that are not tables.
  *   Compose them with Table, TableHeader, TableRow... from "@/components/ui/table".
  */
 import { ArrowDownIcon, ArrowUpIcon, ChevronsUpDownIcon, MoreHorizontalIcon } from "lucide-react";
@@ -22,7 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Table, TableBody, TableCaption, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
 
 export type SortDirection = "asc" | "desc";
@@ -38,9 +40,11 @@ const HIDE_BELOW = {
 export type Column<Row> = {
   /** Unique within the table; also the sort key. */
   key: string;
-  /** The column heading, in words. */
-  header: string;
+  /** The column heading: words, or words with something small beside them (a unit, a hint). */
+  header: ReactNode;
   cell: (row: Row) => ReactNode;
+  /** This column's cell in the totals row at the foot of the table. Give it the rows' sum, or "Total" in the first column. */
+  footer?: ReactNode;
   /** Makes the heading a sort button. Return the value to sort by (null sorts last). */
   sortValue?: (row: Row) => string | number | null;
   /** Numbers and dates read best right-aligned. */
@@ -141,6 +145,42 @@ export function RowActions({ label, actions }: { label: string; actions: RowActi
   );
 }
 
+export type More = {
+  /** How many are on the page now. */
+  shown: number;
+  /** How many there are in all, when the server says. Without it only the button is shown. */
+  total?: number;
+  /** What is counted, in the plural: "tickets", "targets". */
+  noun: string;
+  /** Asks for the next part. Leave it out when no more can be loaded here; say what to do instead in `note`. */
+  onMore?: () => void;
+  loading?: boolean;
+  /** A sentence after the count: "Choose a shorter period to see the rest." */
+  note?: ReactNode;
+};
+
+/**
+ * The line under a list that is not whole: "Showing 100 of 240 targets." and "Show more".
+ * DataTable draws it itself from `more`; use it directly under a list that is not a DataTable.
+ * The count is a live region, so a screen reader hears the new count after "Show more".
+ */
+export function ListMore({ shown, total, noun, onMore, loading = false, note, className }: More & { className?: string }) {
+  const counted = total !== undefined && total > shown;
+  return (
+    <div data-slot="list-more" className={cn("flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-sm text-muted-foreground", className)}>
+      <p role="status" className="min-w-0">
+        {counted ? `Showing ${shown.toLocaleString()} of ${total.toLocaleString()} ${noun}.` : `Showing the first ${shown.toLocaleString()} ${noun}.`}
+        {note ? <> {note}</> : null}
+      </p>
+      {onMore ? (
+        <Button variant="outline" size="sm" disabled={loading} onClick={onMore}>
+          {loading ? "Loading…" : "Show more"}
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
 function compare(a: string | number | null, b: string | number | null) {
   if (a === null && b === null) return 0;
   if (a === null) return 1;
@@ -159,6 +199,7 @@ export function DataTable<Row>({
   loading = false,
   skeletonRows = 5,
   empty,
+  more,
   className,
 }: {
   /** What the table lists, for screen readers ("Projects you are a member of"). Not shown. */
@@ -173,6 +214,8 @@ export function DataTable<Row>({
   skeletonRows?: number;
   /** Shown instead of the table when there are no rows: an <EmptyState>. */
   empty?: ReactNode;
+  /** When the rows are only the first part of the list: the count and "Show more", at the foot of the card. */
+  more?: More | null;
   className?: string;
 }) {
   const [sort, setSort] = useState<Sort | null>(initialSort ?? null);
@@ -252,7 +295,32 @@ export function DataTable<Row>({
             );
           })}
         </TableBody>
+        {columns.some((column) => column.footer !== undefined) ? (
+          <TableFooter>
+            <TableRow className="hover:bg-transparent">
+              {columns.map((column, index) => {
+                const classes = cn(
+                  "px-3 py-2.5",
+                  column.align === "right" && "text-right tabular-nums",
+                  column.hideBelow && HIDE_BELOW[column.hideBelow],
+                  column.className,
+                );
+                return index === 0 ? (
+                  <th key={column.key} scope="row" className={cn("text-left align-middle", classes)}>
+                    {column.footer}
+                  </th>
+                ) : (
+                  <TableCell key={column.key} className={classes}>
+                    {column.footer}
+                  </TableCell>
+                );
+              })}
+              {rowActions ? <TableCell /> : null}
+            </TableRow>
+          </TableFooter>
+        ) : null}
       </Table>
+      {more ? <ListMore {...more} className="border-t px-3 py-2" /> : null}
     </TableCard>
   );
 }

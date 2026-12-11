@@ -4,7 +4,7 @@ import { InboxIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { DataTable } from "@/components/data-table";
+import { DataTable, type More } from "@/components/data-table";
 import { FilterBar, FilterSelect } from "@/components/filter-bar";
 import { IssueLink, PriorityIcon, StatusBadge } from "@/components/issue/bits";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/page";
@@ -171,14 +171,10 @@ export default function QueuePage() {
               </EmptyState>
             )
           ) : (
-            <>
-              <QueueTable items={items} />
-              {queue.hasMore ? (
-                <Button variant="outline" className="self-center" disabled={queue.loadingMore} onClick={queue.loadMore}>
-                  {queue.loadingMore ? "Loading more…" : "Load more"}
-                </Button>
-              ) : null}
-            </>
+            <QueueTable
+              items={items}
+              more={queue.hasMore ? { shown: items.length, noun: "tickets", loading: queue.loadingMore, onMore: queue.loadMore } : null}
+            />
           )}
         </TabsContent>
       </Tabs>
@@ -204,10 +200,11 @@ function Agent({ person }: { person: Assignee | null }) {
  * One table for every width. On a phone it keeps what the ticket is and its status; the
  * requester, level, assignee and SLA move under the title, so nothing is lost.
  */
-function QueueTable({ items }: { items: QueueItem[] }) {
+function QueueTable({ items, more }: { items: QueueItem[]; more: More | null }) {
   return (
     <DataTable
       caption="Tickets, most urgent first"
+      more={more}
       rows={items}
       rowKey={({ issue }) => issue.id}
       columns={[
