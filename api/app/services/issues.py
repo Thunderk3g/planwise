@@ -834,6 +834,12 @@ def update_issue(ctx: Ctx, data: dict[str, Any]) -> tuple[Issue, dict[str, Any]]
     assert ctx.project is not None
     db = ctx.db
     project = ctx.project
+    if data.get("status_id"):
+        # A status change can need the project lock (a finished repeating task creates its
+        # next copy). Board moves, sprint completion and status deletion take the project
+        # lock first and then the item, so take them in the same order here: the other way
+        # round, two such requests can wait on each other until Postgres ends one of them.
+        lock_project(db, project.id)
     issue = lock_issue(db, ctx.resource)
     require_live(issue)
     actor_id = ctx.actor.user_id

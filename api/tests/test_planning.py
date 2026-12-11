@@ -442,6 +442,32 @@ def test_a_rule_runs_when_a_task_reaches_a_status(
     assert len(lead.get("/projects/MKT/rules").json()) == 1
 
 
+def test_a_status_change_locks_the_project_before_the_item(
+    app: FastAPI, lead: Api, db: Session
+) -> None:
+    """The same order as a board move, so the two can never wait on each other."""
+    from sqlalchemy import event
+
+    item = task(lead, "Weekly report", recurrence={"unit": "week", "interval": 1})
+    locked: list[str] = []
+
+    def watch(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        if "FOR UPDATE" in statement:
+            locked.append(statement.split("FROM ")[1].split()[0])
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", watch)
+    try:
+        done = lead.patch(f"/issues/{item['key']}", json={"status_id": status_id(db, "Done")})
+        assert done.status_code == 200
+        assert locked[:2] == ["projects", "issues"]
+        locked.clear()
+        assert lead.patch(f"/issues/{item['key']}", json={"priority": 1}).status_code == 200
+        assert locked == ["issues"]  # other edits leave the project alone
+    finally:
+        event.remove(engine, "before_cursor_execute", watch)
+
+
 def test_finishing_a_repeating_task_creates_the_next_one(lead: Api, db: Session) -> None:
     done = status_id(db, "Done")
     item = task(

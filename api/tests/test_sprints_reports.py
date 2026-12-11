@@ -7,7 +7,7 @@ import io
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.models import AuditEvent
@@ -75,6 +75,37 @@ def test_sprint_lifecycle_and_carry_over(lead: Api) -> None:
     )
     assert lead.delete(f"/projects/MKT/sprints/{second['id']}").status_code == 204
     assert lead.get(f"/issues/{unfinished['key']}").json()["sprint_id"] is None
+
+
+def test_sprint_actions_use_the_state_as_it_is_under_the_lock(
+    lead: Api, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Someone else finishes first while this request waits for the project lock."""
+    from app.services import sprints as service
+
+    first = lead.post("/projects/MKT/sprints", json={"name": "Sprint 1"}).json()
+    second = lead.post("/projects/MKT/sprints", json={"name": "Sprint 2"}).json()
+    assert lead.post(f"/projects/MKT/sprints/{first['id']}/start").status_code == 200
+    real_lock = service.lock_project
+    meanwhile: list[str] = []
+
+    def lock_after_someone_else(session: Session, project_id: object) -> object:
+        if meanwhile:
+            db.execute(text(meanwhile.pop()))
+            db.commit()
+        return real_lock(session, project_id)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(service, "lock_project", lock_after_someone_else)
+    meanwhile.append(
+        f"UPDATE sprints SET state = 'completed', completed_at = now() WHERE id = '{first['id']}'"
+    )
+    assert lead.post(f"/projects/MKT/sprints/{first['id']}/complete", json={}).status_code == 409
+    meanwhile.append(
+        f"UPDATE sprints SET state = 'active', started_at = now() WHERE id = '{second['id']}'"
+    )
+    assert lead.delete(f"/projects/MKT/sprints/{second['id']}").status_code == 409
+    meanwhile.append(f"DELETE FROM sprints WHERE id = '{second['id']}'")
+    assert lead.post(f"/projects/MKT/sprints/{second['id']}/complete", json={}).status_code == 404
 
 
 def test_sprints_need_the_switch(app: FastAPI, db: Session) -> None:
