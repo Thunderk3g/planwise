@@ -122,7 +122,7 @@ Connection pools: api uses 5 connections plus 2 overflow per process (14 at most
 ### 3.3 Backend structure
 
 ```
-api/src/TaskHub.Api/
+api/src/Planwise.Api/
   Program.cs         one executable, by mode: api (default), migrate, worker, cli <command>, healthcheck
   ApiApp.cs          host and middleware: request ID → body limit → session/CSRF → endpoints
   Config/            settings; secrets come only from the environment
@@ -134,7 +134,7 @@ api/src/TaskHub.Api/
   Endpoints/         thin layer: parse → policy → service → response
   Jobs/              worker host, ticker, periodic tasks, email
   Cli/               admin commands (invite-admin, seed-demo, seed-e2e, seed-load)
-api/tests/TaskHub.Tests/   xUnit tests against a real Postgres and Valkey
+api/tests/Planwise.Tests/   xUnit tests against a real Postgres and Valkey
 ```
 
 The backend is ASP.NET Core minimal APIs with EF Core and Npgsql. Each request runs in one database transaction that commits after the handler (the unit-of-work filter); work that must wait for the commit, such as email, runs after it. The JSON contract (`/api/v1`, snake_case fields, error codes) is the same as the original Python backend's, so the web app did not change for the port.
@@ -716,7 +716,7 @@ The README states a minimum disk size and a growth formula: database plus attach
 
 ```
 /            docker-compose.yml, .env.example, .gitattributes (eol=lf), README.md
-api/         ASP.NET Core app (src/TaskHub.Api), SQL migrations, xUnit tests (tests/TaskHub.Tests), Dockerfile
+api/         ASP.NET Core app (src/Planwise.Api), SQL migrations, xUnit tests (tests/Planwise.Tests), Dockerfile
 web/         Next.js app, Dockerfile, package.json, package-lock.json
 e2e/         Playwright tests, run against the compose stack
 deploy/      caddy/ (Dockerfile, Caddyfile, error pages, trust page); postgres/ (init SQL);

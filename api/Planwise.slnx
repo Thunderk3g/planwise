@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Planwise.Api/Planwise.Api.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Planwise.Tests/Planwise.Tests.csproj" />
+  </Folder>
+</Solution>

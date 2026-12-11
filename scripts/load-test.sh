@@ -8,7 +8,7 @@ export MSYS_NO_PATHCONV=1
 
 caddy_ip="${PLANWISE_CADDY_IP:-172.28.84.10}"
 repo="$( (pwd -W 2>/dev/null || pwd) )"
-docker compose exec -T api dotnet TaskHub.Api.dll cli seed-load "${LOAD_USERS:-30}" >/dev/null
+docker compose exec -T api dotnet Planwise.Api.dll cli seed-load "${LOAD_USERS:-30}" >/dev/null
 docker compose exec -T valkey sh -c "valkey-cli --scan --pattern 'login:*' | xargs -r valkey-cli del" >/dev/null
 
 backup_pid=""

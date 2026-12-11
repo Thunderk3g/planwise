@@ -66,7 +66,7 @@ export COMPOSE_FILE="docker-compose.yml:compose.dev.yml"   # Git Bash on Windows
 docker compose up -d --wait
 ```
 
-Create an admin with `docker compose exec api dotnet TaskHub.Api.dll cli invite-admin you@example.com` and open the printed link, or load demo data with `docker compose exec api dotnet TaskHub.Api.dll cli seed-demo` (sign in as `demo-admin@example.com`, or as the portal-only `demo-requester@example.com`; the password is `demo password 1`). Open https://localhost and accept the development certificate. If ports 80 or 443 are already in use, set `PLANWISE_HTTP_PORT=8080` and `PLANWISE_HTTPS_PORT=8443` before `docker compose up`, then open https://localhost:8443.
+Create an admin with `docker compose exec api dotnet Planwise.Api.dll cli invite-admin you@example.com` and open the printed link, or load demo data with `docker compose exec api dotnet Planwise.Api.dll cli seed-demo` (sign in as `demo-admin@example.com`, or as the portal-only `demo-requester@example.com`; the password is `demo password 1`). Open https://localhost and accept the development certificate. If ports 80 or 443 are already in use, set `PLANWISE_HTTP_PORT=8080` and `PLANWISE_HTTPS_PORT=8443` before `docker compose up`, then open https://localhost:8443.
 
 **Tests**
 
@@ -99,7 +99,7 @@ The web `package-lock.json` must be generated on Linux, for example inside `node
    * The backup settings (next section).
 3. Sign Docker in to GHCR with a read-only token (`read:packages`) from a machine account: `docker login ghcr.io`.
 4. Run `scripts/preflight.sh`, then `docker compose up -d --wait`.
-5. Create the first admin: `docker compose exec api dotnet TaskHub.Api.dll cli invite-admin you@example.com`, and open the link it prints. Then invite everyone else from Admin → People.
+5. Create the first admin: `docker compose exec api dotnet Planwise.Api.dll cli invite-admin you@example.com`, and open the link it prints. Then invite everyone else from Admin → People.
 
 ## Backups
 

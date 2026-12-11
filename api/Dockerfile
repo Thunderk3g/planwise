@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 # Planwise API image (ASP.NET Core). The same image runs every backend process:
-#   dotnet TaskHub.Api.dll                 the API on :8000
-#   dotnet TaskHub.Api.dll migrate         SQL migrations, then exits
-#   dotnet TaskHub.Api.dll worker          background jobs
-#   dotnet TaskHub.Api.dll cli <command>   admin commands
+#   dotnet Planwise.Api.dll                 the API on :8000
+#   dotnet Planwise.Api.dll migrate         SQL migrations, then exits
+#   dotnet Planwise.Api.dll worker          background jobs
+#   dotnet Planwise.Api.dll cli <command>   admin commands
 ARG SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0
 ARG RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0
 
@@ -11,18 +11,18 @@ FROM ${SDK_IMAGE} AS build
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 WORKDIR /src
 # Restore first so package downloads are cached between code changes.
-COPY global.json Directory.Build.props Directory.Packages.props TaskHub.slnx ./
-COPY src/TaskHub.Api/TaskHub.Api.csproj src/TaskHub.Api/
-COPY tests/TaskHub.Tests/TaskHub.Tests.csproj tests/TaskHub.Tests/
-RUN dotnet restore TaskHub.slnx
+COPY global.json Directory.Build.props Directory.Packages.props Planwise.slnx ./
+COPY src/Planwise.Api/Planwise.Api.csproj src/Planwise.Api/
+COPY tests/Planwise.Tests/Planwise.Tests.csproj tests/Planwise.Tests/
+RUN dotnet restore Planwise.slnx
 COPY src ./src
 COPY tests ./tests
-RUN dotnet publish src/TaskHub.Api/TaskHub.Api.csproj -c Release --no-restore -o /app
+RUN dotnet publish src/Planwise.Api/Planwise.Api.csproj -c Release --no-restore -o /app
 
 # Test image: the SDK plus the source (used by CI and `docker compose run api-test`).
 FROM build AS test
-RUN dotnet build tests/TaskHub.Tests/TaskHub.Tests.csproj -c Release --no-restore
-CMD ["dotnet", "test", "--project", "tests/TaskHub.Tests/TaskHub.Tests.csproj", "-c", "Release", "--no-build"]
+RUN dotnet build tests/Planwise.Tests/Planwise.Tests.csproj -c Release --no-restore
+CMD ["dotnet", "test", "--project", "tests/Planwise.Tests/Planwise.Tests.csproj", "-c", "Release", "--no-build"]
 
 FROM ${RUNTIME_IMAGE} AS runtime
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
@@ -41,5 +41,5 @@ ARG PLANWISE_VERSION=dev
 ENV PLANWISE_VERSION=${PLANWISE_VERSION}
 USER 10001:10001
 EXPOSE 8000
-ENTRYPOINT ["dotnet", "TaskHub.Api.dll"]
+ENTRYPOINT ["dotnet", "Planwise.Api.dll"]
 CMD ["api"]

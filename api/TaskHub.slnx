@@ -1,8 +1,0 @@
-<Solution>
-  <Folder Name="/src/">
-    <Project Path="src/TaskHub.Api/TaskHub.Api.csproj" />
-  </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/TaskHub.Tests/TaskHub.Tests.csproj" />
-  </Folder>
-</Solution>

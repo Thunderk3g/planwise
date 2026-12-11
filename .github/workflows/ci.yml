@@ -32,22 +32,22 @@ jobs:
           global-json-file: api/global.json
       - name: Restore
         working-directory: api
-        run: dotnet restore TaskHub.slnx
+        run: dotnet restore Planwise.slnx
       - name: Build (analyzer warnings are errors)
         working-directory: api
-        run: dotnet build TaskHub.slnx -c Release --no-restore
+        run: dotnet build Planwise.slnx -c Release --no-restore
       - name: Tests
         working-directory: api
         run: |
           set -a; . ../.env; set +a
           export TEST_PG_HOST=localhost TEST_PG_PORT=55432 VALKEY_URL=redis://localhost:56379/15
-          export TASKHUB_DATABASE_SQL="$GITHUB_WORKSPACE/deploy/postgres/database.sql"
+          export PLANWISE_DATABASE_SQL="$GITHUB_WORKSPACE/deploy/postgres/database.sql"
           export TEST_ATTACHMENTS_DIR="$RUNNER_TEMP/attachments"
-          dotnet test --solution TaskHub.slnx -c Release --no-build
+          dotnet test --solution Planwise.slnx -c Release --no-build
       - name: Dependency audit (NuGet advisories)
         working-directory: api
         run: |
-          dotnet list TaskHub.slnx package --vulnerable --include-transitive | tee "$RUNNER_TEMP/audit.txt"
+          dotnet list Planwise.slnx package --vulnerable --include-transitive | tee "$RUNNER_TEMP/audit.txt"
           if grep -q "has the following vulnerable packages" "$RUNNER_TEMP/audit.txt"; then exit 1; fi
 
   web:

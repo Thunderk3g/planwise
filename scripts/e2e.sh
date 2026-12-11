@@ -12,7 +12,7 @@ caddy_ip="${PLANWISE_CADDY_IP:-${caddy_ip:-172.28.84.10}}"
 repo="$( (pwd -W 2>/dev/null || pwd) )"
 
 # Fixed people and an E2E project (refused unless the api runs with PLANWISE_ENV=development).
-docker compose exec -T api dotnet TaskHub.Api.dll cli seed-e2e
+docker compose exec -T api dotnet Planwise.Api.dll cli seed-e2e
 # The tests try a wrong password on purpose; repeated runs must not lock the test accounts.
 docker compose exec -T valkey sh -c "valkey-cli --scan --pattern 'login:*' | xargs -r valkey-cli del" >/dev/null
 

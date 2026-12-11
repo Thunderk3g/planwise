@@ -22,7 +22,7 @@ from http.cookiejar import CookieJar
 BASE = os.environ.get("BASE_URL", "https://planwise.test")
 USERS = int(os.environ.get("LOAD_USERS", "30"))
 DURATION = int(os.environ.get("LOAD_SECONDS", "60"))
-# One account per person (python -m app.cli seed-load): the write limit is per person.
+# One account per person (dotnet Planwise.Api.dll cli seed-load): the write limit is per person.
 EMAIL = os.environ.get("LOAD_EMAIL", "load-{n:02d}@example.com")
 PASSWORD = os.environ.get("LOAD_PASSWORD", "e2e password 123")
 PROJECT = os.environ.get("LOAD_PROJECT", "E2E")

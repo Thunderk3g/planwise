@@ -44,7 +44,7 @@ echo "Building and starting..."
 docker compose up -d --build --wait postgres valkey
 docker compose up -d --build migrate api worker web caddy
 tries=0
-until docker compose exec -T api dotnet TaskHub.Api.dll healthcheck api >/dev/null 2>&1; do
+until docker compose exec -T api dotnet Planwise.Api.dll healthcheck api >/dev/null 2>&1; do
   tries=$((tries + 1))
   if [ "$tries" -gt 90 ]; then
     echo "The API did not become healthy. See: docker compose logs migrate api" >&2
@@ -54,5 +54,5 @@ until docker compose exec -T api dotnet TaskHub.Api.dll healthcheck api >/dev/nu
 done
 
 echo "Seeding the demo..."
-docker compose exec -T api dotnet TaskHub.Api.dll cli seed-demo
+docker compose exec -T api dotnet Planwise.Api.dll cli seed-demo
 echo "Done. Open https://${PLANWISE_DOMAIN:-localhost}/ and sign in as demo-admin@example.com / demo password 1"
