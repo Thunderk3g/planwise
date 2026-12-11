@@ -46,6 +46,7 @@ test("a requester lands in the portal, raises a ticket, follows it and resolves 
 });
 
 test("an agent answers from the queue; the requester sees the reply, not the internal note", async ({ browser }) => {
+  test.slow(); // two people, two browsers, a dozen round trips
   const requester = await browser.newPage();
   await signIn(requester, "requester");
   const title = unique("Wi-Fi drops in the meeting room");
@@ -125,6 +126,11 @@ test("an admin adds a client and assigns it to a ticket", async ({ browser, page
   await page.goto("/admin");
   await expect(page.getByRole("heading", { name: "Invite someone" })).toBeVisible();
   await expect(page.getByLabel("Client (optional)").getByRole("option", { name: client })).toBeAttached();
+
+  // Close the ticket, so that repeated runs don't fill the open queue.
+  await page.goto(`/i/${key}`);
+  await page.getByLabel("Status").selectOption({ label: "Done" });
+  await expect(page.getByRole("region", { name: "Help desk ticket" })).toContainText("Time to resolve");
 });
 
 test("the support overview and the SLA report show the desk's tickets", async ({ page }) => {

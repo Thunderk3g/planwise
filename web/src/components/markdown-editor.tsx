@@ -94,7 +94,8 @@ export function MarkdownEditor({
 
   function updateMention(text: string, caret: number) {
     const match = MENTION_BEFORE_CARET.exec(text.slice(0, caret));
-    if (match && people.length) {
+    // Not tied to `people` being loaded yet: the list shows as soon as there is someone to suggest.
+    if (match) {
       setMention({ query: match[2], start: caret - match[2].length - 1 });
       setHighlight(0);
     } else {
