@@ -4,9 +4,11 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
+import { Field, type FieldControlProps } from "@/components/form";
 import { useClients } from "@/components/tickets/client-data";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { TableCell } from "@/components/ui/table";
 import { apiGet } from "@/lib/api";
 import { NO_CLIENT } from "@/lib/tickets";
 import type { ClientRef, Project, SupportOverview } from "@/lib/types";
@@ -50,12 +52,15 @@ export function useDesks(): { desks: Desk[]; isPending: boolean } {
   };
 }
 
-export function FilterField({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
+/**
+ * A filter with its name above it, for the ones a Select cannot be (a date, a long list of
+ * people or clients). Put them in a FilterBar with `className="items-end"`.
+ */
+export function FilterField({ label, children, className }: { label: string; children: (props: FieldControlProps) => ReactNode; className?: string }) {
   return (
-    <label className={cn("flex flex-col gap-1 text-xs font-medium text-muted-foreground", className)}>
-      {label}
+    <Field compact label={label} className={cn("w-full min-[420px]:w-auto", className)}>
       {children}
-    </label>
+    </Field>
   );
 }
 
@@ -76,15 +81,18 @@ export function DateFilter({
 }) {
   return (
     <FilterField label={label}>
-      <Input
-        type="date"
-        className="h-9 w-40 text-foreground"
-        value={value}
-        required={required}
-        min={min || undefined}
-        max={max || undefined}
-        onChange={(e) => onChange(e.target.value)}
-      />
+      {(props) => (
+        <Input
+          {...props}
+          type="date"
+          className={cn("h-8 min-[420px]:w-40", value && "border-primary")}
+          value={value}
+          required={required}
+          min={min || undefined}
+          max={max || undefined}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      )}
     </FilterField>
   );
 }
@@ -111,20 +119,29 @@ export function ClientFilter({
   }
   return (
     <FilterField label="Client">
-      <NativeSelect className="h-9 w-48 text-foreground" value={value} onChange={(e) => onChange(e.target.value)}>
-        <option value="">All clients</option>
-        {allowNone ? <option value={NO_CLIENT}>No client</option> : null}
-        {clients.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.name}
-          </option>
-        ))}
-      </NativeSelect>
+      {(props) => (
+        <NativeSelect
+          {...props}
+          size="sm"
+          wrapperClassName="min-[420px]:w-48"
+          className={cn(value && "border-primary")}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+        >
+          <option value="">All clients</option>
+          {allowNone ? <option value={NO_CLIENT}>No client</option> : null}
+          {clients.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
     </FilterField>
   );
 }
 
-/** A number cell, right-aligned; a breached count above zero is shown in red. */
+/** A number cell, right-aligned; a breached count above zero is shown in red and bold. */
 export function NumberCell({ value, danger = false, className }: { value: ReactNode; danger?: boolean; className?: string }) {
-  return <td className={cn("px-3 py-2 text-right tabular-nums", danger && "font-medium text-danger", className)}>{value}</td>;
+  return <TableCell className={cn("px-3 py-2.5 text-right tabular-nums", danger && "font-semibold text-destructive", className)}>{value}</TableCell>;
 }

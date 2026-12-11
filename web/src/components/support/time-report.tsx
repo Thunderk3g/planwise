@@ -2,16 +2,22 @@
 
 /** Time report: hours per person and day, support against implementation (docs/support-operations.md 7). */
 import { useQuery } from "@tanstack/react-query";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ClockIcon, FilterIcon } from "lucide-react";
 import { Fragment, useState } from "react";
 
-import { EmptyState, ErrorState, Loading, StatStrip } from "@/components/page";
+import { TableCard } from "@/components/data-table";
+import { FilterBar } from "@/components/filter-bar";
+import { EmptyState, ErrorState, Section, StatStrip, TableSkeleton } from "@/components/page";
 import { hours } from "@/components/project/planning";
 import { ClientFilter, DateFilter, FilterField, NumberCell } from "@/components/support/shared";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { UserAvatar } from "@/components/user-avatar";
 import { apiGet } from "@/lib/api";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
 import { NO_CLIENT, clientName, daysBetween, weekOf } from "@/lib/tickets";
@@ -61,22 +67,37 @@ export function TimeReportTab() {
   };
   const staff = (people.data?.users ?? []).filter((u) => u.account_type !== "requester");
 
+  const thisWeekShown = from === thisWeek.from && to === thisWeek.to;
+  const narrowed = !!(userId || clientId) || !thisWeekShown;
+  const clear = () => {
+    setFrom(thisWeek.from);
+    setTo(thisWeek.to);
+    setUserId("");
+    setClientId("");
+  };
+
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground">
+    <div className="flex min-w-0 flex-col gap-4">
+      <p className="max-w-3xl text-sm text-muted-foreground">
         Hours logged on tickets count as support; hours on other items count as implementation work.{" "}
         {isAdmin ? "As an admin you see everyone's time." : "You see your own time."}
       </p>
-      <div className="flex flex-wrap items-end gap-3">
+      <FilterBar label="Filter the time report" active={narrowed} onClear={clear} className="mb-0 items-end">
         <DateFilter label="From" value={from} max={to} required onChange={setFrom} />
         <DateFilter label="To" value={to} min={from} required onChange={setTo} />
-        <div className="flex gap-1">
-          <Button variant="outline" size="sm" aria-label="Previous week" onClick={() => shiftWeek(-1)}>
-            ←
-          </Button>
+        <div role="group" aria-label="Week" className="flex items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="outline" size="icon-sm" aria-label="Previous week" onClick={() => shiftWeek(-1)}>
+                <ChevronLeftIcon aria-hidden />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Previous week</TooltipContent>
+          </Tooltip>
           <Button
-            variant="ghost"
+            variant={thisWeekShown ? "secondary" : "outline"}
             size="sm"
+            aria-pressed={thisWeekShown}
             onClick={() => {
               setFrom(thisWeek.from);
               setTo(thisWeek.to);
@@ -84,31 +105,48 @@ export function TimeReportTab() {
           >
             This week
           </Button>
-          <Button variant="outline" size="sm" aria-label="Next week" onClick={() => shiftWeek(1)}>
-            →
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button variant="outline" size="icon-sm" aria-label="Next week" onClick={() => shiftWeek(1)}>
+                <ChevronRightIcon aria-hidden />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>Next week</TooltipContent>
+          </Tooltip>
         </div>
         {isAdmin ? (
           <FilterField label="Person">
-            <NativeSelect className="h-9 w-48 text-foreground" value={userId} onChange={(e) => setUserId(e.target.value)}>
-              <option value="">Everyone</option>
-              {staff.map((user) => (
-                <option key={user.id} value={user.id}>
-                  {user.display_name}
-                  {user.is_active ? "" : " (deactivated)"}
-                </option>
-              ))}
-            </NativeSelect>
+            {(props) => (
+              <NativeSelect
+                {...props}
+                size="sm"
+                wrapperClassName="min-[420px]:w-48"
+                className={userId ? "border-primary" : undefined}
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+              >
+                <option value="">Everyone</option>
+                {staff.map((user) => (
+                  <option key={user.id} value={user.id}>
+                    {user.display_name}
+                    {user.is_active ? "" : " (deactivated)"}
+                  </option>
+                ))}
+              </NativeSelect>
+            )}
           </FilterField>
         ) : null}
         <ClientFilter value={clientId} onChange={setClientId} known={report.data?.by_client.map((row) => row.client)} />
-      </div>
+      </FilterBar>
       {problem ? (
         <Alert variant="warning">{problem}</Alert>
       ) : report.isPending ? (
-        <Loading />
+        <div className="flex flex-col gap-4">
+          <Skeleton className="h-[4.75rem] w-full rounded-lg" />
+          <TableSkeleton rows={5} columns={5} />
+        </div>
       ) : report.error ? (
-        <ErrorState error={report.error} />
+        <ErrorState error={report.error} onRetry={() => void report.refetch()} />
       ) : (
         <ReportBody report={report.data} showPerson={isAdmin} onClient={setClientId} clientFiltered={!!clientId} />
       )}
@@ -137,7 +175,9 @@ function ReportBody({
         ]}
       />
       {report.by_user_day.length === 0 ? (
-        <EmptyState title="No time logged">Nobody logged time in these dates{clientFiltered ? " for this client" : ""}.</EmptyState>
+        <EmptyState icon={<ClockIcon />} title="No time logged">
+          Nobody logged time in these dates{clientFiltered ? " for this client" : ""}. Choose another week, or log time on an item or a ticket.
+        </EmptyState>
       ) : (
         <>
           <ByUserDay rows={report.by_user_day} showPerson={showPerson} />
@@ -158,40 +198,46 @@ function ByUserDay({ rows, showPerson }: { rows: TimeReport["by_user_day"]; show
   };
   const columns = showPerson ? 6 : 5;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>By {showPerson ? "person and " : ""}day</CardTitle>
-        <p className="text-sm text-muted-foreground">Open a day to see its hours by client.</p>
-      </CardHeader>
-      <CardContent className="relative overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Hours by {showPerson ? "person and " : ""}day, support and implementation</caption>
-          <thead className="text-muted-foreground">
-            <tr className="border-b">
-              <th scope="col" className="py-2 pr-3 font-medium">Day</th>
-              {showPerson ? <th scope="col" className="px-3 py-2 font-medium">Person</th> : null}
-              <th scope="col" className="px-3 py-2 text-right font-medium">Support</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Implementation</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Total</th>
-              <th scope="col" className="py-2 pl-3 font-medium">
+    <Section title={`By ${showPerson ? "person and " : ""}day`} description="Open a day to see its hours by client." className="min-w-0">
+      <TableCard>
+        <Table>
+          <TableCaption className="sr-only">Hours by {showPerson ? "person and " : ""}day, support and implementation</TableCaption>
+          <TableHeader className="bg-muted/50">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="px-3">Day</TableHead>
+              {showPerson ? <TableHead className="hidden px-3 sm:table-cell">Person</TableHead> : null}
+              <TableHead className="px-3 text-right">Support</TableHead>
+              <TableHead className="hidden px-3 text-right sm:table-cell">Implementation</TableHead>
+              <TableHead className="px-3 text-right">Total</TableHead>
+              <TableHead className="w-10 px-3">
                 <span className="sr-only">By client</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((row) => {
               const key = `${row.date}:${row.user.id}`;
               const expanded = open.has(key);
               const regionId = `time-clients-${row.date}-${row.user.id}`;
               return (
                 <Fragment key={key}>
-                  <tr className="border-b align-top">
-                    <td className="whitespace-nowrap py-2 pr-3">{dayLabel(row.date)}</td>
-                    {showPerson ? <td className="px-3 py-2">{row.user.display_name}</td> : null}
+                  <TableRow>
+                    <th scope="row" className="px-3 py-2.5 text-left align-middle font-normal">
+                      <span className="whitespace-nowrap">{dayLabel(row.date)}</span>
+                      {showPerson ? <span className="block text-xs text-muted-foreground sm:hidden">{row.user.display_name}</span> : null}
+                    </th>
+                    {showPerson ? (
+                      <TableCell className="hidden px-3 py-2.5 sm:table-cell">
+                        <span className="inline-flex items-center gap-1.5">
+                          <UserAvatar name={row.user.display_name} />
+                          {row.user.display_name}
+                        </span>
+                      </TableCell>
+                    ) : null}
                     <NumberCell value={hours(row.support_hours)} />
-                    <NumberCell value={hours(row.implementation_hours)} />
+                    <NumberCell value={hours(row.implementation_hours)} className="hidden sm:table-cell" />
                     <NumberCell value={hours(row.total_hours)} className="font-medium" />
-                    <td className="py-1 pl-3 text-right">
+                    <TableCell className="px-3 py-1 text-right">
                       <Button
                         size="sm"
                         variant="ghost"
@@ -200,32 +246,33 @@ function ByUserDay({ rows, showPerson }: { rows: TimeReport["by_user_day"]; show
                         aria-label={`${expanded ? "Hide" : "Show"} clients for ${showPerson ? `${row.user.display_name}, ` : ""}${dayLabel(row.date)}`}
                         onClick={() => toggle(key)}
                       >
-                        {expanded ? "Hide clients" : "By client"}
+                        <span className="max-sm:sr-only">{expanded ? "Hide clients" : "By client"}</span>
+                        <ChevronDownIcon aria-hidden className={expanded ? "rotate-180" : undefined} />
                       </Button>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                   {expanded ? (
-                    <tr id={regionId} className="border-b bg-muted/30">
-                      <td colSpan={columns} className="px-3 py-2">
-                        <ul className="flex flex-col gap-1">
+                    <TableRow id={regionId} className="bg-muted/30 hover:bg-muted/30">
+                      <TableCell colSpan={columns} className="px-3 py-2.5 whitespace-normal">
+                        <ul className="flex flex-col gap-1.5">
                           {row.clients.map((c) => (
                             <li key={c.client?.id ?? NO_CLIENT} className="flex flex-wrap gap-x-4 gap-y-0.5">
-                              <span className="min-w-40 font-medium">{clientName(c.client)}</span>
+                              <span className="w-full font-medium sm:w-auto sm:min-w-40">{clientName(c.client)}</span>
                               <span className="tabular-nums">Support {hours(c.support_hours)}</span>
                               <span className="tabular-nums">Implementation {hours(c.implementation_hours)}</span>
                             </li>
                           ))}
                         </ul>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   ) : null}
                 </Fragment>
               );
             })}
-          </tbody>
-        </table>
-      </CardContent>
-    </Card>
+          </TableBody>
+        </Table>
+      </TableCard>
+    </Section>
   );
 }
 
@@ -239,50 +286,50 @@ function ByClient({
   clientFiltered: boolean;
 }) {
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>By client</CardTitle>
-      </CardHeader>
-      <CardContent className="relative overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Hours by client, support and implementation</caption>
-          <thead className="text-muted-foreground">
-            <tr className="border-b">
-              <th scope="col" className="py-2 pr-3 font-medium">Client</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Support</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Implementation</th>
-              <th scope="col" className="px-3 py-2 text-right font-medium">Total</th>
+    <Section title="By client" description={clientFiltered ? undefined : "Choose “Show only” to see one client's days above."} className="min-w-0">
+      <TableCard>
+        <Table>
+          <TableCaption className="sr-only">Hours by client, support and implementation</TableCaption>
+          <TableHeader className="bg-muted/50">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="px-3">Client</TableHead>
+              <TableHead className="px-3 text-right">Support</TableHead>
+              <TableHead className="hidden px-3 text-right sm:table-cell">Implementation</TableHead>
+              <TableHead className="px-3 text-right">Total</TableHead>
               {clientFiltered ? null : (
-                <th scope="col" className="py-2 pl-3 font-medium">
+                <TableHead className="w-10 px-3">
                   <span className="sr-only">Filter</span>
-                </th>
+                </TableHead>
               )}
-            </tr>
-          </thead>
-          <tbody>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
             {rows.map((row) => (
-              <tr key={row.client?.id ?? NO_CLIENT} className="border-b last:border-0">
-                <td className="py-2 pr-3 font-medium">{clientName(row.client)}</td>
+              <TableRow key={row.client?.id ?? NO_CLIENT}>
+                <th scope="row" className="px-3 py-2.5 text-left align-middle font-medium whitespace-normal">
+                  {clientName(row.client)}
+                </th>
                 <NumberCell value={hours(row.support_hours)} />
-                <NumberCell value={hours(row.implementation_hours)} />
+                <NumberCell value={hours(row.implementation_hours)} className="hidden sm:table-cell" />
                 <NumberCell value={hours(row.total_hours)} className="font-medium" />
                 {clientFiltered ? null : (
-                  <td className="py-1 pl-3 text-right">
+                  <TableCell className="px-3 py-1 text-right">
                     <Button
                       size="sm"
                       variant="ghost"
                       aria-label={`Show only ${clientName(row.client)}`}
                       onClick={() => onClient(row.client?.id ?? NO_CLIENT)}
                     >
-                      Show only
+                      <FilterIcon aria-hidden />
+                      <span className="max-sm:sr-only">Show only</span>
                     </Button>
-                  </td>
+                  </TableCell>
                 )}
-              </tr>
+              </TableRow>
             ))}
-          </tbody>
-        </table>
-      </CardContent>
-    </Card>
+          </TableBody>
+        </Table>
+      </TableCard>
+    </Section>
   );
 }

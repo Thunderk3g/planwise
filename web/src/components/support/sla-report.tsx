@@ -5,13 +5,19 @@ import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
+import { CircleCheckIcon, XIcon } from "lucide-react";
+
+import { DataTable } from "@/components/data-table";
+import { FilterBar, FilterSelect } from "@/components/filter-bar";
 import { IssueLink, StatusBadge } from "@/components/issue/bits";
-import { EmptyState, ErrorState, Loading, StatStrip } from "@/components/page";
+import { EmptyState, ErrorState, StatStrip, TableSkeleton } from "@/components/page";
 import { ClientFilter, DateFilter, FilterField, useDesks } from "@/components/support/shared";
+import { LevelBadge } from "@/components/tickets/bits";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { SLA_TARGET_LABEL, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
@@ -37,48 +43,55 @@ export function SlaReportTab() {
   });
   const filtered = Object.values(filters).some(Boolean);
 
+  const clear = () => setFilters({ level: "", client_id: "", project_key: "", from: "", to: "" });
+
   return (
-    <div className="flex flex-col gap-4">
-      <p className="text-sm text-muted-foreground">
+    <div className="flex min-w-0 flex-col gap-4">
+      <p className="max-w-3xl text-sm text-muted-foreground">
         Every first response and resolution target that was met late, or is past due and still not met, on the service desks
         you can see. Most overdue first, within each level.
       </p>
-      <div className="flex flex-wrap items-end gap-3">
-        <FilterField label="Level">
-          <NativeSelect className="h-9 w-32 text-foreground" value={filters.level} onChange={(e) => set({ level: e.target.value })}>
-            <option value="">All levels</option>
-            {SUPPORT_LEVELS.map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </NativeSelect>
-        </FilterField>
+      <FilterBar label="Filter the SLA report" active={filtered} onClear={clear} className="mb-0 items-end">
+        <FilterSelect
+          label="Level"
+          allLabel="All levels"
+          className="min-w-32"
+          value={filters.level || null}
+          onValueChange={(level) => set({ level: level ?? "" })}
+          options={SUPPORT_LEVELS.map((level) => ({ value: level, label: level }))}
+        />
         <ClientFilter value={filters.client_id} onChange={(client_id) => set({ client_id })} allowNone={false} />
         <FilterField label="Desk">
-          <NativeSelect className="h-9 w-48 text-foreground" value={filters.project_key} onChange={(e) => set({ project_key: e.target.value })}>
-            <option value="">All desks</option>
-            {desks.map((desk) => (
-              <option key={desk.key} value={desk.key}>
-                {desk.name}
-              </option>
-            ))}
-          </NativeSelect>
+          {(props) => (
+            <NativeSelect
+              {...props}
+              size="sm"
+              wrapperClassName="min-[420px]:w-48"
+              className={filters.project_key ? "border-primary" : undefined}
+              value={filters.project_key}
+              onChange={(e) => set({ project_key: e.target.value })}
+            >
+              <option value="">All desks</option>
+              {desks.map((desk) => (
+                <option key={desk.key} value={desk.key}>
+                  {desk.name}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
         </FilterField>
         <DateFilter label="Due from" value={filters.from} max={filters.to} onChange={(from) => set({ from })} />
         <DateFilter label="Due to" value={filters.to} min={filters.from} onChange={(to) => set({ to })} />
-        {filtered ? (
-          <Button variant="ghost" size="sm" onClick={() => setFilters({ level: "", client_id: "", project_key: "", from: "", to: "" })}>
-            Clear filters
-          </Button>
-        ) : null}
-      </div>
+      </FilterBar>
       {badRange ? (
-        <Alert variant="warning">The start date is after the end date.</Alert>
+        <Alert variant="warning">The start date is after the end date. Change one of them to see the report.</Alert>
       ) : report.isPending ? (
-        <Loading />
+        <div className="flex flex-col gap-4">
+          <Skeleton className="h-[4.75rem] w-full rounded-lg" />
+          <TableSkeleton rows={5} columns={5} />
+        </div>
       ) : report.error ? (
-        <ErrorState error={report.error} />
+        <ErrorState error={report.error} onRetry={() => void report.refetch()} />
       ) : (
         <>
           <StatStrip
@@ -88,7 +101,24 @@ export function SlaReportTab() {
             })}
           />
           {report.data.items.length === 0 ? (
-            <EmptyState title="No targets crossed">{filtered ? "Nothing matches these filters." : "Every ticket met its SLA targets on time."}</EmptyState>
+            filtered ? (
+              <EmptyState
+                compact
+                title="Nothing matches these filters"
+                action={
+                  <Button variant="outline" size="sm" onClick={clear}>
+                    <XIcon aria-hidden />
+                    Clear filters
+                  </Button>
+                }
+              >
+                No target was crossed for this level, client, desk and dates.
+              </EmptyState>
+            ) : (
+              <EmptyState icon={<CircleCheckIcon />} title="No targets crossed">
+                Every ticket met its SLA targets on time.
+              </EmptyState>
+            )
           ) : (
             <SlaTable items={report.data.items} />
           )}
@@ -100,53 +130,67 @@ export function SlaReportTab() {
 
 function SlaTable({ items }: { items: SlaReportItem[] }) {
   return (
-    <div className="relative overflow-x-auto rounded-lg border">
-      <table className="w-full text-left text-sm">
-        <caption className="sr-only">Targets that crossed their SLA, by level, most overdue first</caption>
-        <thead className="bg-muted/50 text-muted-foreground">
-          <tr>
-            <th scope="col" className="px-3 py-2 font-medium">Ticket</th>
-            <th scope="col" className="px-3 py-2 font-medium">Desk</th>
-            <th scope="col" className="px-3 py-2 font-medium">Client</th>
-            <th scope="col" className="px-3 py-2 font-medium">Level</th>
-            <th scope="col" className="px-3 py-2 font-medium">Target</th>
-            <th scope="col" className="px-3 py-2 font-medium">State</th>
-            <th scope="col" className="px-3 py-2 font-medium">Due</th>
-            <th scope="col" className="px-3 py-2 font-medium">Met</th>
-            <th scope="col" className="px-3 py-2 text-right font-medium">Overdue by</th>
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((item) => (
-            <tr key={`${item.issue.key}-${item.target}`} className="border-t align-top">
-              <td className="px-3 py-2">
-                <div className="flex flex-col items-start gap-1">
-                  <IssueLink issueKey={item.issue.key} className="font-medium">
-                    <span className="font-mono text-muted-foreground">{item.issue.key}</span> {item.issue.title}
-                  </IssueLink>
-                  <StatusBadge status={item.issue.status} />
-                </div>
-              </td>
-              <td className="px-3 py-2">
-                <Link href={`/p/${item.project.key}/queue`} className="hover:underline">
-                  {item.project.name}
-                </Link>
-              </td>
-              <td className="px-3 py-2">{item.client ? item.client.name : <span className="text-muted-foreground">{clientName(null)}</span>}</td>
-              <td className="px-3 py-2">{item.level}</td>
-              <td className="whitespace-nowrap px-3 py-2">{SLA_TARGET_LABEL[item.target]}</td>
-              <td className="px-3 py-2">
-                <Badge variant={STATE[item.state].tone}>{STATE[item.state].label}</Badge>
-              </td>
-              <td className="whitespace-nowrap px-3 py-2">{formatDateTime(item.due_at)}</td>
-              <td className="whitespace-nowrap px-3 py-2">
-                {item.met_at ? formatDateTime(item.met_at) : <span className="text-muted-foreground">Not yet</span>}
-              </td>
-              <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{item.overdue_hours} h</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <DataTable
+      caption="Targets that crossed their SLA, by level, most overdue first"
+      rows={items}
+      rowKey={(item) => `${item.issue.key}-${item.target}`}
+      columns={[
+        {
+          key: "ticket",
+          header: "Ticket",
+          rowHeader: true,
+          cell: (item) => (
+            <div className="flex min-w-40 flex-col items-start gap-1">
+              <IssueLink issueKey={item.issue.key} className="font-medium break-words">
+                <span className="font-mono text-xs font-normal text-muted-foreground">{item.issue.key}</span> {item.issue.title}
+              </IssueLink>
+              <StatusBadge status={item.issue.status} />
+              <span className="text-xs text-muted-foreground lg:hidden">
+                {item.project.name} · {clientName(item.client)}
+              </span>
+              <span className="text-xs text-muted-foreground sm:hidden">
+                {SLA_TARGET_LABEL[item.target]} target, {item.overdue_hours} h overdue
+              </span>
+            </div>
+          ),
+        },
+        {
+          key: "desk",
+          header: "Desk",
+          hideBelow: "lg",
+          className: "whitespace-normal",
+          sortValue: (item) => item.project.name,
+          cell: (item) => (
+            <Link href={`/p/${item.project.key}/queue`} className="hover:underline">
+              {item.project.name}
+            </Link>
+          ),
+        },
+        {
+          key: "client",
+          header: "Client",
+          hideBelow: "lg",
+          className: "whitespace-normal",
+          sortValue: (item) => item.client?.name ?? null,
+          cell: (item) => (item.client ? item.client.name : <span className="text-muted-foreground">{clientName(null)}</span>),
+        },
+        { key: "level", header: "Level", hideBelow: "sm", sortValue: (item) => item.level, cell: (item) => <LevelBadge level={item.level} /> },
+        { key: "target", header: "Target", hideBelow: "sm", cell: (item) => SLA_TARGET_LABEL[item.target] },
+        { key: "state", header: "State", cell: (item) => <Badge variant={STATE[item.state].tone}>{STATE[item.state].label}</Badge> },
+        {
+          key: "due",
+          header: "Due and met",
+          hideBelow: "md",
+          sortValue: (item) => item.due_at,
+          cell: (item) => (
+            <div className="flex flex-col">
+              <span>{formatDateTime(item.due_at)}</span>
+              <span className="text-xs text-muted-foreground">{item.met_at ? `Met ${formatDateTime(item.met_at)}` : "Not met yet"}</span>
+            </div>
+          ),
+        },
+        { key: "overdue", header: "Overdue by", hideBelow: "sm", align: "right", sortValue: (item) => item.overdue_hours, cell: (item) => `${item.overdue_hours} h` },
+      ]}
+    />
   );
 }
