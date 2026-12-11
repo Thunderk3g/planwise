@@ -111,3 +111,36 @@ export function useDraft<T>(userId: string, key: string, initial: T) {
 
   return { value, setValue: update, restored, clear, reset: setValue };
 }
+
+/**
+ * A text draft that can carry what must come back together with the text: for a reply box,
+ * for example, who the text was written for. A draft restored without that would put the
+ * text back under the default choice.
+ *
+ * With no extra fields the stored draft is the plain text, as it always was. With extra fields
+ * it is `{ text, ...extra }`; a plain-text draft written earlier is read as that text with the
+ * default extra fields, so adding a field later loses nobody's draft.
+ */
+export function useTextDraft<Extra extends Record<string, unknown>>(userId: string, key: string, defaults: Extra) {
+  const draft = useDraft<string | ({ text: string } & Partial<Extra>)>(userId, key, "");
+  const stored = draft.value;
+  const { setValue: write, reset: put } = draft;
+  const text = typeof stored === "string" ? stored : typeof stored?.text === "string" ? stored.text : "";
+  const kept: Record<string, unknown> = typeof stored === "string" || !stored ? {} : stored;
+  const extra = Object.fromEntries(Object.keys(defaults).map((name) => [name, kept[name] ?? defaults[name]])) as Extra;
+  const plain = Object.keys(defaults).length === 0;
+
+  const set = (nextText: string, nextExtra: Extra) => write(plain ? nextText : { ...nextExtra, text: nextText });
+  return {
+    text,
+    extra,
+    restored: draft.restored,
+    setText: (next: string) => set(next, extra),
+    setExtra: (next: Partial<Extra>) => set(text, { ...extra, ...next }),
+    /** After a successful save: forget the draft and empty the box, keeping the extra choice or not. */
+    clear: (keep?: Partial<Extra>) => {
+      draft.clear();
+      put(plain || !keep ? "" : { ...defaults, ...keep, text: "" });
+    },
+  };
+}

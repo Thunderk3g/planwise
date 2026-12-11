@@ -11,7 +11,7 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
-import { useDraft } from "@/lib/drafts";
+import { useDraft, useTextDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/format";
 import type { Comment, IssueDetail } from "@/lib/types";
 
@@ -41,13 +41,14 @@ export function Comments({ issue, canWrite, people }: { issue: IssueDetail; canW
 
 function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: MentionPerson[]; onSaved: () => void }) {
   const me = useMe();
-  const draft = useDraft<string>(me.user.id, `issue:${issue.id}:comment`, "");
+  // Anything that decides where the text goes (a reply or an internal note, say) belongs in
+  // this draft's extra fields, so that it is restored together with the text.
+  const draft = useTextDraft(me.user.id, `issue:${issue.id}:comment`, {});
   const uploader = useUploader(issue.project.key);
   const save = useMutation({
-    mutationFn: () => apiPost<Comment>(`/issues/${issue.key}/comments`, { body_md: draft.value }),
+    mutationFn: () => apiPost<Comment>(`/issues/${issue.key}/comments`, { body_md: draft.text }),
     onSuccess: () => {
       draft.clear();
-      draft.reset("");
       onSaved();
     },
   });
@@ -59,10 +60,10 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
         save.mutate();
       }}
     >
-      <MarkdownEditor label="Add a comment" value={draft.value} onChange={draft.setValue} people={people} onUpload={uploader} rows={4} placeholder="Add a comment. Type @ to mention someone." />
+      <MarkdownEditor label="Add a comment" value={draft.text} onChange={draft.setText} people={people} onUpload={uploader} rows={4} placeholder="Add a comment. Type @ to mention someone." />
       {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
       <div>
-        <Button type="submit" disabled={save.isPending || !draft.value.trim()}>
+        <Button type="submit" disabled={save.isPending || !draft.text.trim()}>
           {save.isPending ? "Posting…" : "Comment"}
         </Button>
       </div>
