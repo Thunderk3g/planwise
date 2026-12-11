@@ -8,6 +8,8 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
 
+POOL_WAIT_SECONDS = 10
+
 
 class Database:
     def __init__(self, settings: Settings, *, pool_size: int | None = None) -> None:
@@ -15,6 +17,9 @@ class Database:
             settings.app_database_url,
             pool_size=pool_size or settings.db_pool_size,
             max_overflow=settings.db_max_overflow,
+            # A request that cannot get a connection in this time is told the server is busy
+            # (core/middleware.py). The library's default, 30 s, is longer than people wait.
+            pool_timeout=POOL_WAIT_SECONDS,
             pool_pre_ping=True,
             pool_recycle=1800,
             connect_args={"connect_timeout": 5, "application_name": "planwise"},
