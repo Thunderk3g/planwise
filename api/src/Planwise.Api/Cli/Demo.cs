@@ -447,24 +447,7 @@ public static class Demo
         });
         issue.CreatedAt = at;
         issue.UpdatedAt = at;
-        var (firstResponseDue, resolutionDue) = await Tickets.DueTimesAsync(db, project.Id, type, type.DefaultLevel, at);
-        var ticket = new Ticket
-        {
-            IssueId = issue.Id,
-            ProjectId = project.Id,
-            RequestTypeId = type.Id,
-            RequesterId = requester.Id,
-            ClientId = requester.ClientId ?? project.ClientId,
-            Level = type.DefaultLevel,
-            FirstResponseDueAt = firstResponseDue,
-            ResolutionDueAt = resolutionDue,
-            WaitingOn = "agent",
-            LastPublicActivityAt = at,
-            CreatedAt = at,
-            UpdatedAt = at,
-        };
-        db.Tickets.Add(ticket);
-        await db.SaveChangesAsync();
+        var ticket = await Tickets.AddTicketAsync(db, project, issue, type, requester.Id, at);
         var recipients = assignee is not null
             ? [assignee]
             : await (from m in db.ProjectMembers

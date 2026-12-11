@@ -79,26 +79,7 @@ public static partial class Tickets
             AssigneeId = assignee,
             ReporterId = ctx.Actor.UserId,
         });
-        var now = issue.CreatedAt;
-        // The ticket's client: the requester's, else the desk project's (docs/support-operations.md, 1).
-        var requesterClient = await db.Users.Where(u => u.Id == ctx.Actor.UserId).Select(u => u.ClientId).FirstOrDefaultAsync();
-        var (firstResponseDue, resolutionDue) = await DueTimesAsync(db, project.Id, type, type.DefaultLevel, now);
-        db.Tickets.Add(new Ticket
-        {
-            IssueId = issue.Id,
-            ProjectId = project.Id,
-            RequestTypeId = type.Id,
-            RequesterId = ctx.Actor.UserId,
-            ClientId = requesterClient ?? project.ClientId,
-            Level = type.DefaultLevel,
-            FirstResponseDueAt = firstResponseDue,
-            ResolutionDueAt = resolutionDue,
-            WaitingOn = "agent",
-            LastPublicActivityAt = now,
-            CreatedAt = now,
-            UpdatedAt = now,
-        });
-        await db.SaveChangesAsync();
+        await AddTicketAsync(db, project, issue, type, ctx.Actor.UserId, issue.CreatedAt);
         await Attachments.ClaimForTextAsync(ctx, issue, null, description);
         var recipients = assignee is not null ? [assignee] : (await DeskAdminsAsync(db, project.Id)).Select(id => (Guid?)id).ToList();
         await Notify.SendAsync(db, ctx.Settings, "ticket_created", recipients, ctx.Actor.UserId, project.Id, issue.Id,
@@ -117,6 +98,35 @@ public static partial class Tickets
     }
 
     /// <summary>The signed-in person's tickets, newest activity first.</summary>
+    /// <summary>
+    /// The ticket row for a new issue raised at <paramref name="at"/>, with its level and SLA due
+    /// times. The ticket's client is the requester's, else the desk project's
+    /// (docs/support-operations.md, 1).
+    /// </summary>
+    public static async Task<Ticket> AddTicketAsync(PlanwiseDb db, Project project, Issue issue, RequestType type, Guid requesterId, DateTime at)
+    {
+        var requesterClient = await db.Users.Where(u => u.Id == requesterId).Select(u => u.ClientId).FirstOrDefaultAsync();
+        var (firstResponseDue, resolutionDue) = await DueTimesAsync(db, project.Id, type, type.DefaultLevel, at);
+        var ticket = new Ticket
+        {
+            IssueId = issue.Id,
+            ProjectId = project.Id,
+            RequestTypeId = type.Id,
+            RequesterId = requesterId,
+            ClientId = requesterClient ?? project.ClientId,
+            Level = type.DefaultLevel,
+            FirstResponseDueAt = firstResponseDue,
+            ResolutionDueAt = resolutionDue,
+            WaitingOn = "agent",
+            LastPublicActivityAt = at,
+            CreatedAt = at,
+            UpdatedAt = at,
+        };
+        db.Tickets.Add(ticket);
+        await db.SaveChangesAsync();
+        return ticket;
+    }
+
     public static async Task<List<Dictionary<string, object?>>> MyTicketsAsync(PlanwiseDb db, Guid userId, string state)
     {
         var rows = await (

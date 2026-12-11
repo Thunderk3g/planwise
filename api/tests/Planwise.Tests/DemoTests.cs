@@ -29,10 +29,10 @@ public class DemoTests(TestEnv env) : ApiTest(env)
         return output.ToString();
     }
 
-    private async Task<Api> SignIn(string email)
+    private async Task<Api> SignIn(string email, string password = Demo.DefaultPassword)
     {
         var api = Client();
-        var response = await api.Login(email, Demo.DefaultPassword);
+        var response = await api.Login(email, password);
         Assert.True(response.StatusCode == HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         return api;
     }
@@ -55,10 +55,56 @@ public class DemoTests(TestEnv env) : ApiTest(env)
         await Commands.SeedE2EAsync(Env.Settings);
         await Commands.SeedE2EAsync(Env.Settings);
         var again = await CountAll();
-        Assert.Equal(counts with { Users = counts.Users + Commands.E2EPeople.Length, Projects = counts.Projects + 1 }, again);
+        // seed-e2e adds its people, the E2E project and a help desk with one old ticket.
+        Assert.Equal(counts with
+        {
+            Users = counts.Users + Commands.E2EPeople.Length + 2,
+            Projects = counts.Projects + 2,
+            Issues = counts.Issues + 1,
+            Tickets = counts.Tickets + 1,
+            RequestTypes = counts.RequestTypes + 1,
+        }, again);
         await using var db = Env.Db();
         var keys = await db.Projects.Select(p => p.Key).ToListAsync();
-        Assert.Superset(new HashSet<string> { "MKT", "OPS", "FEED", "E2E", "APP", "WEB", "EVT" }, keys.ToHashSet());
+        Assert.Superset(new HashSet<string> { "MKT", "OPS", "FEED", "E2E", "DESK", "APP", "WEB", "EVT" }, keys.ToHashSet());
+    }
+
+    /// <summary>What e2e/tests/helpdesk.spec.ts relies on; the Python seed-e2e makes the same things.</summary>
+    [Fact]
+    public async Task SeedE2ESetsUpAHelpDesk()
+    {
+        await Commands.SeedE2EAsync(Env.Settings);
+        await Commands.SeedE2EAsync(Env.Settings);
+        await using (var db = Env.Db())
+        {
+            var desk = await db.Projects.SingleAsync(p => p.Key == "DESK");
+            Assert.Equal("E2E Help desk", desk.Name);
+            Assert.True(desk.ServiceDeskEnabled);
+            Assert.Equal("Ask the E2E help desk about **IT problems**.", desk.PortalIntro);
+            var type = await db.RequestTypes.SingleAsync(t => t.ProjectId == desk.Id);
+            Assert.Equal(("IT problem", "L1"), (type.Name, type.DefaultLevel));
+            Assert.Equal((4, 24), (type.FirstResponseHours, type.ResolutionHours));
+            Assert.Null(type.DefaultAssigneeId);
+            Assert.Equal(1, await db.Tickets.CountAsync());
+        }
+
+        var requester = await SignIn("e2e-requester@example.com", Commands.E2EPassword);
+        Assert.Equal("requester", (string?)(await requester.Get("/auth/me").Ok())["user"]!["account_type"]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await requester.Get("/projects")).StatusCode);
+        Assert.Equal(["DESK"], (await requester.Get("/portal/desks").Ok()).AsArray().Select(d => (string?)d!["key"]));
+        var mine = (await requester.Get("/portal/tickets").Ok()).AsArray();
+        Assert.Equal(["Printer on the second floor is offline"], mine.Select(t => (string?)t!["title"]));
+
+        var agent = await SignIn("e2e-agent@example.com", Commands.E2EPassword);
+        Assert.Equal(["DESK"], (await agent.Get("/projects").Ok()).AsArray().Select(p => (string?)p!["key"]));
+        var queue = await agent.Get("/projects/DESK/queue?view=breached").Ok();
+        Assert.Equal(["Printer on the second floor is offline"], queue["items"]!.AsArray().Select(i => (string?)i!["issue"]!["title"]));
+        Assert.Equal("breached", (string?)queue["items"]![0]!["ticket"]!["first_response"]!["state"]);
+        var overview = await agent.Get("/support/overview").Ok();
+        Assert.Equal("""{"open":1,"closed":0,"breached":1}""", overview["totals"]!.ToJsonString());
+        var report = await agent.Get("/support/sla-report").Ok();
+        Assert.Equal(new HashSet<string?> { "first_response", "resolution" }, report["items"]!.AsArray().Select(i => (string?)i!["target"]).ToHashSet());
+        Assert.Equal("""{"L1":2,"L2":0,"L3":0}""", report["summary"]!.ToJsonString());
     }
 
     [Fact]
@@ -192,7 +238,7 @@ public class DemoTests(TestEnv env) : ApiTest(env)
         Assert.Equal(0, sla["summary"]!["L3"]!.GetValue<int>());
 
         var today = Env.Settings.Today();
-        var report = await admin.Get($"/reports/time?from={today.AddDays(-30):yyyy-MM-dd}&to={today:yyyy-MM-dd}").Ok();
+        var report = await admin.Get($"/support/time-report?from={today.AddDays(-30):yyyy-MM-dd}&to={today:yyyy-MM-dd}").Ok();
         Assert.Equal(8.5, report["totals"]!["support_hours"]!.GetValue<double>());
         Assert.True(report["totals"]!["implementation_hours"]!.GetValue<double>() > 0);
         var byClient = report["by_client"]!.AsArray().Where(c => c!["client"] is not null)

@@ -16,11 +16,12 @@ namespace Planwise.Cli;
 ///
 /// docker compose exec api dotnet Planwise.Api.dll cli create-user EMAIL NAME [--admin] [--requester]
 ///     Creates an account directly; the password is read from PLANWISE_NEW_PASSWORD.
+///     --requester makes a portal-only account (docs/ticketing.md).
 ///
 /// docker compose exec api dotnet Planwise.Api.dll cli seed-demo
 ///     Development only: demo people, projects and items (password from PLANWISE_NEW_PASSWORD,
-///     default "demo password 1"). seed-e2e prepares the end-to-end
-///     test accounts and seed-load the accounts for scripts/load-test.sh.
+///     default "demo password 1"). seed-e2e prepares the end-to-end test accounts, the E2E
+///     project and a help desk (DESK); seed-load the accounts for scripts/load-test.sh.
 /// </summary>
 public static class Commands
 {
@@ -34,6 +35,17 @@ public static class Commands
         ("e2e-viewer@example.com", "Vina Viewer", false, "viewer"),
         ("e2e-outsider@example.com", "Oscar Outsider", false, null),
     ];
+
+    // The help desk the end-to-end tests use (docs/ticketing.md): a service desk project with one
+    // request type, an agent who is a member of it, a portal-only requester, and one old ticket
+    // whose SLA targets have passed, so the support overview and the SLA report have data.
+    public const string E2EDeskKey = "DESK";
+    public const string E2EDeskName = "E2E Help desk";
+    public const string E2EDeskIntro = "Ask the E2E help desk about **IT problems**.";
+    public const string E2ERequestType = "IT problem";
+    public static readonly (string Email, string Name) E2EAgent = ("e2e-agent@example.com", "Arjun Agent");
+    public static readonly (string Email, string Name) E2ERequester = ("e2e-requester@example.com", "Rita Requester");
+    public const string E2EOldTicket = "Printer on the second floor is offline";
 
     private const string Usage = """
         usage: Planwise.Api cli {invite-admin,create-user,seed-e2e,seed-load,seed-demo} ...
@@ -108,19 +120,73 @@ public static class Commands
         });
     }
 
-    /// <summary>Development and CI only: fixed people and an E2E project for the Playwright tests.</summary>
+    private static async Task<User> E2EPersonAsync(PlanwiseDb db, string email, string name, bool admin = false, string accountType = "staff") =>
+        await Common.FindUserByEmailAsync(db, email) ?? await AddUserAsync(db, email, name, E2EPassword, admin, accountType);
+
+    private static async Task SeedE2EDeskAsync(PlanwiseDb db)
+    {
+        var desk = await db.Projects.FirstOrDefaultAsync(p => p.Key == E2EDeskKey);
+        if (desk is null)
+        {
+            desk = await Projects.CreateProjectAsync(db, null, E2EDeskKey, E2EDeskName);
+            desk.ServiceDeskEnabled = true;
+            desk.PortalIntro = E2EDeskIntro;
+        }
+        var agent = await E2EPersonAsync(db, E2EAgent.Email, E2EAgent.Name);
+        if (!await db.ProjectMembers.AnyAsync(m => m.ProjectId == desk.Id && m.UserId == agent.Id))
+            db.ProjectMembers.Add(new ProjectMember { ProjectId = desk.Id, UserId = agent.Id, Role = "member" });
+        var requester = await E2EPersonAsync(db, E2ERequester.Email, E2ERequester.Name, accountType: "requester");
+        var type = await db.RequestTypes.FirstOrDefaultAsync(t => t.ProjectId == desk.Id && t.Name == E2ERequestType);
+        if (type is null)
+        {
+            type = new RequestType
+            {
+                ProjectId = desk.Id,
+                Name = E2ERequestType,
+                Description = "Laptop, printer, Wi-Fi or email not working.",
+                FormHint = "Tell us which device it is and what you see on the screen.",
+                DefaultPriority = 3,
+                FirstResponseHours = 4,
+                ResolutionHours = 24,
+                DefaultLevel = "L1",
+                Position = 0,
+            };
+            db.RequestTypes.Add(type);
+        }
+        await db.SaveChangesAsync();
+        if (!await db.Issues.AnyAsync(i => i.ProjectId == desk.Id && i.Title == E2EOldTicket))
+        {
+            var raised = DateTime.UtcNow.AddDays(-3);
+            var project = await Workflow.LockProjectAsync(db, desk.Id);
+            var issue = await Issues.InsertIssueAsync(db, project, requester.Id, new IssueInput
+            {
+                Title = E2EOldTicket,
+                DescriptionMd = "Nothing prints since this morning. The screen says offline.",
+                Type = "task",
+                Priority = type.DefaultPriority,
+                ReporterId = requester.Id,
+            });
+            issue.CreatedAt = raised;
+            issue.UpdatedAt = raised;
+            await Tickets.AddTicketAsync(db, project, issue, type, requester.Id, raised);
+        }
+    }
+
+    /// <summary>
+    /// Development and CI only: fixed people, an E2E project and a help desk for the Playwright tests.
+    /// </summary>
     public static Task SeedE2EAsync(Settings settings) => InTransaction(settings, async db =>
     {
         var project = await db.Projects.FirstOrDefaultAsync(p => p.Key == "E2E")
             ?? await Projects.CreateProjectAsync(db, null, "E2E", "E2E Team");
         foreach (var (email, name, admin, role) in E2EPeople)
         {
-            var user = await Common.FindUserByEmailAsync(db, email)
-                ?? await AddUserAsync(db, email, name, E2EPassword, admin);
+            var user = await E2EPersonAsync(db, email, name, admin);
             if (role is not null && !await db.ProjectMembers.AnyAsync(m => m.ProjectId == project.Id && m.UserId == user.Id))
                 db.ProjectMembers.Add(new ProjectMember { ProjectId = project.Id, UserId = user.Id, Role = role });
             await db.SaveChangesAsync();
         }
+        await SeedE2EDeskAsync(db);
     });
 
     /// <summary>Development and CI only: one account per simulated person for scripts/load-test.sh.</summary>
@@ -184,7 +250,7 @@ public static class Commands
                         return 2;
                     }
                     await SeedE2EAsync(settings);
-                    output.WriteLine("End-to-end test people and the E2E project are ready.");
+                    output.WriteLine("End-to-end test people, the E2E project and the help desk are ready.");
                     return 0;
                 case "seed-load" when rest.Length <= 1:
                 {
