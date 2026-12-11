@@ -161,6 +161,8 @@ def update_log(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
     hours_given = data.get("hours") is not None
     if "start_time" in data or "end_time" in data or (hours_given and log.start_time):
         _apply_times(log, data, hours_given)
+    if log.hours <= 0:  # a start and an end less than a minute apart come to no time at all
+        raise field_error("end_time", "The end time must be after the start time.")
     if "note" in data:
         log.note = clean_line(data["note"] or "")[:MAX_NOTE]
     if log.approval == "rejected":

@@ -5,7 +5,7 @@ rules and following a task."""
 from __future__ import annotations
 
 import uuid
-from datetime import date, time
+from datetime import date
 from typing import Any, Literal
 
 from fastapi import APIRouter, Response
@@ -14,7 +14,7 @@ from pydantic import BaseModel, Field
 from app.authz import Ctx, require
 from app.services import extras, home, planning, timelogs
 from app.services import issues as issue_service
-from app.services.common import utcnow
+from app.services.common import TimeOfDay, utcnow
 
 router = APIRouter(tags=["planning"])
 
@@ -52,8 +52,8 @@ class DependencyIn(BaseModel):
 class TimeLogIn(BaseModel):
     hours: float | None = Field(default=None, gt=0, le=24)  # or worked out from the times
     log_date: date | None = None
-    start_time: time | None = None
-    end_time: time | None = None
+    start_time: TimeOfDay | None = None
+    end_time: TimeOfDay | None = None
     is_billable: bool = True
     note: str = Field(default="", max_length=500)
 
@@ -61,8 +61,8 @@ class TimeLogIn(BaseModel):
 class TimeLogPatch(BaseModel):
     hours: float | None = Field(default=None, gt=0, le=24)
     log_date: date | None = None
-    start_time: time | None = None
-    end_time: time | None = None
+    start_time: TimeOfDay | None = None
+    end_time: TimeOfDay | None = None
     is_billable: bool | None = None
     note: str | None = Field(default=None, max_length=500)
 

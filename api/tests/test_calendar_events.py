@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, timedelta
+from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -85,6 +88,55 @@ def test_members_share_events_and_only_the_author_or_an_admin_changes_them(
     )
     assert asha.delete(path).status_code == 204
     assert bikash.get("/calendar/events", params=window).json() == []
+
+
+CLOCK_TIMES = [
+    ("12:15Z", "12:15"),
+    ("12:15+05:45", "12:15"),
+    (44100, "12:15"),  # seconds since midnight
+    (44100.5, "12:15"),
+    ("12:15:30", "12:15"),
+]
+
+
+@pytest.mark.parametrize(("sent", "shown"), CLOCK_TIMES)
+def test_an_event_reads_a_time_with_a_zone_or_in_seconds_as_the_clock_time(
+    app: FastAPI, db: Session, settings: Settings, sent: Any, shown: str
+) -> None:
+    lead = make_user(db, "lead@example.com", "Asha Lead")
+    make_project(db, "MKT", {lead: "admin"})
+    asha = signed_in(app, lead)
+    day = date.today() + timedelta(days=3)
+    base = {"title": "Client review", "on_date": str(day)}
+    created = asha.post("/projects/MKT/events", json={**base, "at_time": "10:00"})
+    assert created.status_code == 201, created.text
+    path = f"/projects/MKT/events/{created.json()['id']}"
+
+    # One time alone is compared with the stored one; both together with each other.
+    ended = asha.patch(path, json={"end_time": sent})
+    assert ended.status_code == 200, ended.text
+    assert (ended.json()["at_time"], ended.json()["end_time"]) == ("10:00", shown)
+    started = asha.patch(path, json={"at_time": sent, "end_time": "13:00"})
+    assert started.status_code == 200, started.text
+    assert (started.json()["at_time"], started.json()["end_time"]) == (shown, "13:00")
+    for at_time, end_time in ((sent, "13:00"), ("10:00", sent), (sent, "13:00Z")):
+        added = asha.post(
+            "/projects/MKT/events", json={**base, "at_time": at_time, "end_time": end_time}
+        )
+        assert added.status_code == 201, added.text
+    # The zone is dropped, not applied: 12:15 in any zone is not after 12:30.
+    backwards = asha.patch(path, json={"at_time": "12:30", "end_time": sent})
+    assert backwards.status_code == 422, backwards.text
+    assert backwards.json()["error"]["details"]["fields"][0]["field"] == "end_time"
+
+    # A reminder goes out at that clock time in the Planwise time zone.
+    reminder = asha.patch(path, json={"kind": "reminder", "at_time": sent, "end_time": None})
+    assert reminder.status_code == 200, reminder.text
+    row = db.get(CalendarEvent, uuid.UUID(created.json()["id"]))
+    assert row is not None and row.remind_at is not None
+    local = row.remind_at.astimezone(settings.tz)
+    assert (local.date(), f"{local:%H:%M}") == (day, shown)
+    assert row.at_time is not None and row.at_time.tzinfo is None
 
 
 def test_reminders_reach_every_member_once_at_their_time(

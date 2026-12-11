@@ -442,7 +442,10 @@ def update_rule(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
             setattr(rule, key, data[key])
     if data.get("is_active") is not None:
         rule.is_active = bool(data["is_active"])
-    _check_rule(ctx.db, ctx.project.id, rule)
+    # The check reads the database; the new values must not be written before it has passed
+    # (a person or status that does not exist broke the foreign key: an internal error).
+    with ctx.db.no_autoflush:
+        _check_rule(ctx.db, ctx.project.id, rule)
     rule.updated_at = utcnow()
     ctx.db.flush()
     return _rules_out(ctx.db, ctx.project.id, [rule])[0]

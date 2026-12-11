@@ -28,7 +28,14 @@ from app.models import (
 )
 from app.models.project import PROJECT_KEY_PATTERN
 from app.services import clients
-from app.services.common import audit, field_error, user_brief, users_by_id, utcnow
+from app.services.common import (
+    audit,
+    field_error,
+    invalid_input,
+    user_brief,
+    users_by_id,
+    utcnow,
+)
 
 DEFAULT_STATUSES = (("To Do", "todo"), ("In Progress", "in_progress"), ("Done", "done"))
 KEY_RE = re.compile(PROJECT_KEY_PATTERN)
@@ -267,11 +274,15 @@ def list_projects(db: Session, actor: Actor, include_archived: bool) -> list[dic
 def update_project(ctx: Ctx, changes: dict[str, Any]) -> dict[str, Any]:
     project = ctx.project
     assert project is not None
+    # The name and the Done window have no empty value, so null is refused for them (it
+    # used to end in an internal error).
     if "name" in changes:
-        project.name = check_name(changes["name"])
+        project.name = check_name(changes["name"] or "")
     if "description" in changes:
         project.description = clean(changes["description"] or "")[:2000]
     if "done_window_days" in changes:
+        if changes["done_window_days"] is None:
+            raise invalid_input("done_window_days", "Input should be a valid integer")
         project.done_window_days = int(changes["done_window_days"])
     if "story_points_enabled" in changes:
         project.story_points_enabled = bool(changes["story_points_enabled"])

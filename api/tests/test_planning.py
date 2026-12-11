@@ -3,6 +3,7 @@ demo features."""
 
 from __future__ import annotations
 
+import uuid
 from datetime import date, timedelta
 from typing import Any
 
@@ -483,6 +484,122 @@ def test_a_rule_runs_when_a_task_reaches_a_status(
     assert task(lead, "Unassigned now")["assignee"] is None
     assert lead.delete(f"/projects/MKT/rules/{review.json()['id']}").status_code == 204
     assert len(lead.get("/projects/MKT/rules").json()) == 1
+
+
+def test_a_rule_refuses_a_person_or_status_that_does_not_exist(
+    lead: Api, db: Session, people: dict[str, User]
+) -> None:
+    nobody = "00000000-0000-0000-0000-000000000000"
+    stranger = str(uuid.uuid4())
+    body = {
+        "name": "Tell Bikash",
+        "trigger": "created",
+        "action": "notify_user",
+        "action_user_id": str(people["member"].id),
+    }
+    rule = lead.post("/projects/MKT/rules", json=body)
+    assert rule.status_code == 201, rule.text
+    path = f"/projects/MKT/rules/{rule.json()['id']}"
+
+    def refused(response: Any, field: str, problem: str) -> None:
+        assert response.status_code == 422, response.text
+        assert response.json()["error"]["details"]["fields"] == [
+            {"field": field, "problem": problem}
+        ]
+
+    for user_id in (nobody, stranger, str(people["outsider"].id), None):
+        change = lead.patch(path, json={"action_user_id": user_id})
+        refused(change, "action_user_id", "Choose a member of this project.")
+        refused(
+            lead.post("/projects/MKT/rules", json={**body, "action_user_id": user_id}),
+            "action_user_id",
+            "Choose a member of this project.",
+        )
+    for status in (nobody, stranger, status_id(db, "Done", "OPS")):
+        change = lead.patch(path, json={"trigger": "status_changed", "to_status_id": status})
+        refused(change, "to_status_id", "Choose a status from this project.")
+    # A change that is refused changes nothing.
+    kept = lead.get("/projects/MKT/rules").json()[0]
+    assert kept["trigger"] == "created" and kept["action_user"]["id"] == str(people["member"].id)
+    assert lead.patch(path, json={"action_user_id": str(people["lead"].id)}).status_code == 200
+
+
+CLOCK_TIMES = [
+    ("12:15Z", "12:15"),
+    ("12:15+05:45", "12:15"),
+    ("12:15:00-08:00", "12:15"),
+    (44100, "12:15"),  # seconds since midnight
+    (44100.5, "12:15"),
+    ("12:15:30", "12:15"),
+]
+
+
+@pytest.mark.parametrize(("sent", "shown"), CLOCK_TIMES)
+def test_a_time_log_reads_a_time_with_a_zone_or_in_seconds_as_the_clock_time(
+    app: FastAPI, lead: Api, people: dict[str, User], sent: Any, shown: str
+) -> None:
+    member = signed_in(app, people["member"])
+    item = task(lead, "Print flyers")
+    url = f"/issues/{item['key']}/time-logs"
+    log = member.post(url, json={"start_time": "09:15", "end_time": "11:45"})
+    assert log.status_code == 201, log.text
+    path = f"/projects/MKT/time-logs/{log.json()['id']}"
+
+    # The end time alone, then the start time alone: each is compared with the stored one.
+    later = member.patch(path, json={"end_time": sent})
+    assert later.status_code == 200, later.text
+    assert (later.json()["start_time"], later.json()["end_time"]) == ("09:15", shown)
+    assert later.json()["hours"] == 3.0
+    earlier = member.patch(path, json={"start_time": sent, "end_time": "14:15"})
+    assert earlier.status_code == 200, earlier.text
+    assert earlier.json()["start_time"] == shown
+    # Seconds count towards the span, which is cut to whole minutes: 2 h, or 1 h 59 min.
+    assert earlier.json()["hours"] == pytest.approx(2.0, abs=0.021)
+
+    # A new log: one time with a zone and one without, either way round, and both with.
+    for start, end in ((sent, "13:15"), ("11:15", sent), (sent, "13:15Z")):
+        added = member.post(url, json={"start_time": start, "end_time": end})
+        assert added.status_code == 201, added.text
+        assert added.json()["hours"] == pytest.approx(1.0, abs=0.021)
+    only_start = member.post(url, json={"hours": 1, "start_time": sent})
+    assert only_start.status_code == 201, only_start.text
+    assert only_start.json()["start_time"] == shown
+
+    # The zone is dropped, not applied: 12:15 in any zone is not after 12:30.
+    backwards = member.patch(path, json={"start_time": "12:30", "end_time": sent})
+    assert backwards.status_code == 422, backwards.text
+    assert backwards.json()["error"]["details"]["fields"][0] == {
+        "field": "end_time",
+        "problem": "The end time must be after the start time.",
+    }
+
+
+def test_a_time_log_cannot_be_changed_to_a_span_of_no_time(
+    app: FastAPI, lead: Api, people: dict[str, User]
+) -> None:
+    member = signed_in(app, people["member"])
+    item = task(lead, "Print flyers")
+    url = f"/issues/{item['key']}/time-logs"
+    log = member.post(url, json={"start_time": "09:00", "end_time": "10:00"}).json()
+    path = f"/projects/MKT/time-logs/{log['id']}"
+    for change in (
+        {"end_time": "09:00:10"},  # ten seconds: no whole minute
+        {"end_time": "09:00:59"},
+        {"start_time": "09:59:30"},
+        {"start_time": "09:00", "end_time": "09:00:29"},
+        {"end_time": 32401.5},  # 09:00:01.5 as seconds since midnight
+    ):
+        refused = member.patch(path, json=change)
+        assert refused.status_code == 422, (change, refused.text)
+        assert refused.json()["error"]["details"]["fields"] == [
+            {"field": "end_time", "problem": "The end time must be after the start time."}
+        ], change
+        assert member.post(url, json={"start_time": "09:00", **change}).status_code == 422, change
+    kept = member.get(url).json()["items"][0]
+    assert (kept["start_time"], kept["end_time"], kept["hours"]) == ("09:00", "10:00", 1.0)
+    # One minute is the shortest span: 0.02 h.
+    short = member.patch(path, json={"end_time": "09:01"})
+    assert short.status_code == 200 and short.json()["hours"] == 0.02
 
 
 def test_a_status_change_locks_the_project_before_the_item(

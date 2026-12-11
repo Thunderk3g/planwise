@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import re
 import uuid
-from datetime import UTC, date, datetime, tzinfo
-from typing import Any
+from datetime import UTC, date, datetime, time, tzinfo
+from typing import Annotated, Any
 
+from pydantic import AfterValidator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -17,6 +18,17 @@ EMAIL_RE = re.compile(r"^[^@\s]{1,64}@[^@\s]+\.[^@\s]{2,}$")
 # The furthest `offset` a paged list takes. No real list is this long, and a number too
 # large for the database's offset made the query fail (an internal error, not a 422).
 MAX_OFFSET = 1_000_000
+
+
+def _clock_time(value: time) -> time:
+    return value.replace(tzinfo=None)
+
+
+# A time of day in a request body, as read off a clock. "09:15Z", "09:15+05:45" and a number
+# of seconds since midnight are read as a time with a zone; the zone is dropped and the clock
+# time kept, as the database column does. Comparing a time that has a zone with one that has
+# none raised an internal error.
+TimeOfDay = Annotated[time, AfterValidator(_clock_time)]
 
 
 def utcnow() -> datetime:
@@ -34,6 +46,11 @@ def field_error(field: str, problem: str) -> AppError:
         message=problem,
         details={"fields": [{"field": field, "problem": problem}]},
     )
+
+
+def invalid_input(field: str, problem: str) -> AppError:
+    """A value of the wrong kind, worded and shaped like the request reader's own answer."""
+    return AppError("validation_failed", details={"fields": [{"field": field, "problem": problem}]})
 
 
 def check_email(email: str) -> str:
