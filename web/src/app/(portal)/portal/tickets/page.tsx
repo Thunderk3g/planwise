@@ -7,7 +7,7 @@ import { StatusBadge } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
 import { WaitingOnBadge } from "@/components/tickets/bits";
 import { useMyTickets } from "@/components/tickets/portal-data";
-import { buttonVariants } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { relativeTime } from "@/lib/format";
 import { PORTAL_TICKET_STATES, ticketPath } from "@/lib/tickets";
 import type { PortalTicketState } from "@/lib/types";
@@ -78,6 +78,16 @@ export default function MyTicketsPage() {
           ))}
         </ul>
       )}
+      {tickets.hasMore ? (
+        <div className="mt-4 flex flex-col items-center gap-2">
+          <p className="text-sm text-muted-foreground">
+            Showing {tickets.data.length} of {tickets.total} requests.
+          </p>
+          <Button variant="outline" disabled={tickets.loadingMore} onClick={tickets.loadMore}>
+            {tickets.loadingMore ? "Loading…" : "Show more"}
+          </Button>
+        </div>
+      ) : null}
     </>
   );
 }

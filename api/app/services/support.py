@@ -178,7 +178,11 @@ def sla_report(
     project_key: str | None,
     start: date | None,
     end: date | None,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> dict[str, Any]:
+    """Every crossed target, most overdue first within each level. `limit` and `offset` cut
+    the list of items to one page; `total` and `summary` always count every item."""
     from app.services.issues import issue_key
 
     now = utcnow()
@@ -258,8 +262,10 @@ def sla_report(
                 )
             )
     items.sort(key=lambda i: (i[0], -i[1], i[2], i[3]))
+    page = items[offset:] if limit is None else items[offset : offset + limit]
     return {
-        "items": [item[4] for item in items],
+        "items": [item[4] for item in page],
+        "total": len(items),
         "summary": {lvl: sum(1 for item in items if item[0] == lvl) for lvl in LEVELS},
     }
 

@@ -10,7 +10,7 @@ import uuid
 from typing import Any, Literal
 
 import anyio
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
@@ -70,9 +70,16 @@ def create_ticket(
 
 @router.get("/tickets")
 def list_tickets(
-    state: Literal["open", "closed", "all"] = "open", ctx: Ctx = require("portal.tickets.list")
+    response: Response,
+    state: Literal["open", "closed", "all"] = "open",
+    limit: int = Query(default=service.MY_TICKETS_MAX, ge=1, le=service.MY_TICKETS_MAX),
+    offset: int = Query(default=0, ge=0),
+    ctx: Ctx = require("portal.tickets.list"),
 ) -> list[Any]:
-    return service.my_tickets(ctx.db, ctx.actor.user_id, state)
+    """The person's tickets. X-Total-Count says how many there are, whatever the page."""
+    tickets, total = service.my_tickets(ctx.db, ctx.actor.user_id, state, limit, offset)
+    response.headers["X-Total-Count"] = str(total)
+    return tickets
 
 
 @router.get("/tickets/{issue_key}")

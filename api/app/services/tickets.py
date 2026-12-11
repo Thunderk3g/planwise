@@ -887,8 +887,14 @@ def raise_ticket(
 
 
 # --- requester side: their tickets and the conversation -------------------------------------
-def my_tickets(db: Session, user_id: uuid.UUID, state: str) -> list[dict[str, Any]]:
-    """The signed-in person's tickets, newest activity first."""
+MY_TICKETS_MAX = 500
+
+
+def my_tickets(
+    db: Session, user_id: uuid.UUID, state: str, limit: int = MY_TICKETS_MAX, offset: int = 0
+) -> tuple[list[dict[str, Any]], int]:
+    """One page of the signed-in person's tickets, newest activity first, and how many there
+    are in all: the list used to stop at 500 without saying so."""
     query = (
         select(Ticket, Issue, Status, Project)
         .join(Issue, Issue.id == Ticket.issue_id)
@@ -900,8 +906,14 @@ def my_tickets(db: Session, user_id: uuid.UUID, state: str) -> list[dict[str, An
         query = query.where(Status.category == "done")
     elif state != "all":
         query = query.where(Status.category != "done")
+    total = int(db.scalar(select(func.count()).select_from(query.subquery())) or 0)
+    # The id breaks ties, so tickets keep one order from page to page.
     rows = db.execute(
-        query.order_by(Ticket.last_public_activity_at.desc(), Issue.updated_at.desc()).limit(500)
+        query.order_by(
+            Ticket.last_public_activity_at.desc(), Issue.updated_at.desc(), Issue.id.desc()
+        )
+        .offset(offset)
+        .limit(limit)
     ).all()
     type_ids = {row[0].request_type_id for row in rows if row[0].request_type_id}
     types = (
@@ -927,7 +939,7 @@ def my_tickets(db: Session, user_id: uuid.UUID, state: str) -> list[dict[str, An
                 "resolved": status.category == "done",
             }
         )
-    return result
+    return result, total
 
 
 def _portal_comment_out(

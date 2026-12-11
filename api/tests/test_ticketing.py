@@ -166,6 +166,35 @@ def test_people_see_only_their_own_tickets(app: FastAPI, db: Session) -> None:
     assert desk.requester_api.get("/portal/tickets?state=bogus").status_code == 422
 
 
+def test_my_tickets_come_in_pages_with_a_total(app: FastAPI, db: Session) -> None:
+    """The list says how many tickets there are, and every one can be reached page by page."""
+    desk = set_up(app, db)
+    for n in range(1, 6):
+        raise_ticket(desk, f"Ticket {n}")
+    api = desk.requester_api
+
+    everything = api.get("/portal/tickets")  # as before: no parameters, the whole list
+    assert everything.headers["x-total-count"] == "5"
+    keys = [t["key"] for t in everything.json()]
+    assert sorted(keys) == ["IT-1", "IT-2", "IT-3", "IT-4", "IT-5"]
+
+    first = api.get("/portal/tickets", params={"limit": 2})
+    rest = api.get("/portal/tickets", params={"limit": 2, "offset": 2})
+    last = api.get("/portal/tickets", params={"limit": 2, "offset": 4})
+    assert [first.headers["x-total-count"], last.headers["x-total-count"]] == ["5", "5"]
+    assert [t["key"] for t in [*first.json(), *rest.json(), *last.json()]] == keys
+    assert api.get("/portal/tickets", params={"offset": 5}).json() == []
+
+    # The total follows the state filter, and counts only the person's own tickets.
+    closed = api.get("/portal/tickets", params={"state": "closed", "limit": 1})
+    assert closed.json() == [] and closed.headers["x-total-count"] == "0"
+    other = signed_in(app, make_user(db, "other@example.com", account_type="requester"))
+    assert other.get("/portal/tickets?state=all").headers["x-total-count"] == "0"
+
+    for bad in ({"limit": 0}, {"limit": 501}, {"offset": -1}):
+        assert api.get("/portal/tickets", params=bad).status_code == 422
+
+
 def test_internal_notes_stay_out_of_the_portal(app: FastAPI, db: Session) -> None:
     desk = set_up(app, db)
     raise_ticket(desk)

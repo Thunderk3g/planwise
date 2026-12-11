@@ -1,7 +1,7 @@
 "use client";
 
 /** SLA report: every ticket target that crossed its SLA (docs/support-operations.md 6). */
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
-import { formatDateTime } from "@/lib/format";
+import { addDays, formatDateTime, todayIso } from "@/lib/format";
 import { SLA_TARGET_LABEL, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
 import type { SlaReport, SlaReportItem } from "@/lib/types";
 
@@ -22,26 +22,40 @@ const STATE = {
   breached: { label: "Breached", tone: "danger" },
 } as const;
 
+/** Rows asked for at a time, and the most the API gives in one answer. */
+const PAGE = 100;
+const MOST = 500;
+/** Without a date the report covers targets due in the last 30 days, not all time. */
+const DEFAULT_DAYS = 30;
+
 export function SlaReportTab() {
   const { desks } = useDesks();
-  const [filters, setFilters] = useState({ level: "", client_id: "", project_key: "", from: "", to: "" });
+  const defaults = { level: "", client_id: "", project_key: "", from: addDays(todayIso(), -DEFAULT_DAYS), to: "" };
+  const [filters, setFilters] = useState(defaults);
   const set = (changes: Partial<typeof filters>) => setFilters({ ...filters, ...changes });
   const badRange = !!filters.from && !!filters.to && filters.from > filters.to;
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(filters)) if (value) search.set(name, value);
   const query = search.toString();
+  // "Show more" asks for a longer list; other filters start at one page again.
+  const [longer, setLonger] = useState({ query: "", limit: PAGE });
+  const limit = longer.query === query ? longer.limit : PAGE;
   const report = useQuery({
-    queryKey: ["support", "sla-report", query],
-    queryFn: () => apiGet<SlaReport>(`/support/sla-report${query ? `?${query}` : ""}`),
+    queryKey: ["support", "sla-report", query, limit],
+    queryFn: () => apiGet<SlaReport>(`/support/sla-report?${query ? `${query}&` : ""}limit=${limit}`),
     enabled: !badRange,
+    placeholderData: keepPreviousData,
   });
-  const filtered = Object.values(filters).some(Boolean);
+  const filtered = Object.entries(filters).some(([name, value]) => value !== defaults[name as keyof typeof defaults]);
+  const total = report.data ? (report.data.total ?? report.data.items.length) : 0;
+  const cut = report.data && total > report.data.items.length ? { shown: report.data.items.length, total } : null;
 
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground">
         Every first response and resolution target that was met late, or is past due and still not met, on the service desks
-        you can see. Most overdue first, within each level.
+        you can see. Most overdue first, within each level. It starts with targets due in the last {DEFAULT_DAYS} days: change
+        or empty &ldquo;Due from&rdquo; to go further back.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <FilterField label="Level">
@@ -68,7 +82,7 @@ export function SlaReportTab() {
         <DateFilter label="Due from" value={filters.from} max={filters.to} onChange={(from) => set({ from })} />
         <DateFilter label="Due to" value={filters.to} min={filters.from} onChange={(to) => set({ to })} />
         {filtered ? (
-          <Button variant="ghost" size="sm" onClick={() => setFilters({ level: "", client_id: "", project_key: "", from: "", to: "" })}>
+          <Button variant="ghost" size="sm" onClick={() => setFilters(defaults)}>
             Clear filters
           </Button>
         ) : null}
@@ -92,6 +106,19 @@ export function SlaReportTab() {
           ) : (
             <SlaTable items={report.data.items} />
           )}
+          {cut ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm text-muted-foreground">
+                Showing the first {cut.shown} of {cut.total} targets.
+                {cut.shown >= MOST ? " Choose a shorter period or a filter to see the rest." : ""}
+              </p>
+              {cut.shown < MOST ? (
+                <Button variant="outline" size="sm" disabled={report.isFetching} onClick={() => setLonger({ query, limit: Math.min(MOST, limit + PAGE) })}>
+                  {report.isFetching ? "Loading…" : "Show more"}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </>
       )}
     </div>

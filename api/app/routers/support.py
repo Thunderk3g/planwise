@@ -80,12 +80,15 @@ def sla_report(
     project_key: str | None = Query(default=None, max_length=10),
     from_: FromDate = None,
     to: date | None = None,
+    limit: int | None = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
     ctx: Ctx = require("support.sla_report"),
 ) -> dict[str, Any]:
+    """Without `limit` every item is returned, as before; `total` says how many there are."""
     client = ClientFilter.parse(client_id)
     support.check_range(from_, to)
     return support.sla_report(
-        ctx.db, ctx.settings, ctx.actor, level, client, project_key, from_, to
+        ctx.db, ctx.settings, ctx.actor, level, client, project_key, from_, to, limit, offset
     )
 
 

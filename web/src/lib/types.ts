@@ -682,7 +682,8 @@ export type SlaReportItem = {
   overdue_hours: number;
 };
 
-export type SlaReport = { items: SlaReportItem[]; summary: Record<SupportLevel, number> };
+/** `items` is one page when the request had a limit; `total` and `summary` count every item. */
+export type SlaReport = { items: SlaReportItem[]; total?: number; summary: Record<SupportLevel, number> };
 
 export type WorkKind = "support" | "implementation";
 

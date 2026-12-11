@@ -827,6 +827,17 @@ def test_the_sla_report_lists_targets_that_crossed_their_sla(
     assert items[2]["overdue_hours"] == 5.0
     assert items[2]["client"] is None
     assert report["summary"] == {"L1": 2, "L2": 1, "L3": 0}
+    assert report["total"] == 3
+
+    # One page at a time: the total and the summary still count every item.
+    page = ok(desk.agent_api.get("/support/sla-report?limit=2"))
+    assert [i["issue"]["key"] for i in page["items"]] == ["IT-1", "IT-1"]
+    assert page["total"] == 3 and page["summary"] == report["summary"]
+    rest = ok(desk.agent_api.get("/support/sla-report?limit=2&offset=2"))
+    assert [i["issue"]["key"] for i in rest["items"]] == ["IT-2"] and rest["total"] == 3
+    assert ok(desk.agent_api.get("/support/sla-report?offset=3"))["items"] == []
+    for bad in ("limit=0", "limit=501", "offset=-1"):
+        assert desk.agent_api.get(f"/support/sla-report?{bad}").status_code == 422
 
     def count(query: str) -> int:
         return len(ok(desk.agent_api.get(f"/support/sla-report{query}"))["items"])
@@ -850,7 +861,7 @@ def test_the_sla_report_lists_targets_that_crossed_their_sla(
     # Only desks the person can see.
     outsider = signed_in(app, make_user(db, "outsider@example.com"))
     hidden = ok(outsider.get("/support/sla-report"))
-    assert hidden == {"items": [], "summary": {"L1": 0, "L2": 0, "L3": 0}}
+    assert hidden == {"items": [], "total": 0, "summary": {"L1": 0, "L2": 0, "L3": 0}}
     assert len(ok(desk.boss_api.get("/support/sla-report"))["items"]) == 3
     assert desk.requester_api.get("/support/sla-report").status_code == 403
 
