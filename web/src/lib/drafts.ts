@@ -7,6 +7,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const PREFIX = "planwise:draft:";
+/** The prefix before the product was renamed; drafts written then are still read. */
+const OLD_PREFIX = "taskhub:draft:";
+/** When storage is full, drafts not touched for this long make room for the one being typed. */
+const OLD_AFTER_MS = 30 * 24 * 60 * 60 * 1000;
 
 function storage(): Storage | null {
   try {
@@ -17,7 +21,8 @@ function storage(): Storage | null {
 }
 
 export function loadDraft<T>(userId: string, key: string): T | null {
-  const raw = storage()?.getItem(`${PREFIX}${userId}:${key}`);
+  const store = storage();
+  const raw = store?.getItem(`${PREFIX}${userId}:${key}`) ?? store?.getItem(`${OLD_PREFIX}${userId}:${key}`);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as T;
@@ -30,15 +35,44 @@ export function saveDraft<T>(userId: string, key: string, value: T | null) {
   const store = storage();
   if (!store) return;
   const name = `${PREFIX}${userId}:${key}`;
-  if (value === null) store.removeItem(name);
-  else store.setItem(name, JSON.stringify({ value, saved: Date.now() }));
+  if (value === null) {
+    store.removeItem(name);
+    store.removeItem(`${OLD_PREFIX}${userId}:${key}`);
+    return;
+  }
+  const text = JSON.stringify({ value, saved: Date.now() });
+  try {
+    store.setItem(name, text);
+  } catch {
+    // Storage is full. Typing must go on, so make room once and otherwise go without a draft.
+    try {
+      dropOldDrafts(store, name);
+      store.setItem(name, text);
+    } catch {
+      // Still full: the text stays on the screen, it is only not kept across a reload.
+    }
+  }
+}
+
+function dropOldDrafts(store: Storage, keep: string) {
+  const before = Date.now() - OLD_AFTER_MS;
+  for (const name of Object.keys(store)) {
+    if (name === keep || !(name.startsWith(PREFIX) || name.startsWith(OLD_PREFIX))) continue;
+    let saved = 0;
+    try {
+      saved = Number((JSON.parse(store.getItem(name) ?? "{}") as { saved?: number }).saved) || 0;
+    } catch {
+      // Not readable: it is of no use to anyone.
+    }
+    if (saved < before) store.removeItem(name);
+  }
 }
 
 export function clearDrafts(userId: string) {
   const store = storage();
   if (!store) return;
-  const prefix = `${PREFIX}${userId}:`;
-  for (const name of Object.keys(store)) if (name.startsWith(prefix)) store.removeItem(name);
+  const prefixes = [`${PREFIX}${userId}:`, `${OLD_PREFIX}${userId}:`];
+  for (const name of Object.keys(store)) if (prefixes.some((prefix) => name.startsWith(prefix))) store.removeItem(name);
 }
 
 /**
