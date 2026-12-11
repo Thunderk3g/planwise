@@ -57,6 +57,26 @@ Clients, support levels (L1 to L3) with their own SLA targets, escalation contac
 support reports extend this; see [`support-operations.md`](support-operations.md). A ticket's
 due times come from its level's targets first, then from the request type's hours.
 
+### How it fits with the rest of Planwise
+
+* **Schema:** migration `0008_ticketing_portal` (`request_types`, `tickets`, and the columns
+  `users.account_type`, `invites.account_type`, `projects.service_desk_enabled`,
+  `projects.portal_intro` and `comments.is_internal`), then `0009_support_operations`. Both come
+  after Planwise's own migrations `0001` to `0007`.
+* **Requester accounts** can use only the portal routes, their own sign-in, preferences and
+  notifications. Every other route answers 403, including Reports, the calendar and its events,
+  meetings, AI drafts, time logs, the activity log and all of Admin. A requester cannot be a
+  project member, a Planwise admin, or have access to Meetings and AI; changing a staff account
+  to a requester removes all three.
+* **Internal notes** are shown only on the issue page, to people in the project. The activity
+  log and its CSV and Excel downloads record that a comment was made, never its text. Reports,
+  CSV exports, calendar reminders and AI drafts do not read comments at all.
+* **Time:** agents log time on a ticket like on any other item, with an optional time of day,
+  and it goes through the same approval step. Rejected time is not counted in a ticket's
+  logged hours or in the support time report.
+* **Web app:** staff get **Support** and **Help portal** in the side menu. A requester sees
+  only the portal, which uses the same frame with two places: Get help and My tickets.
+
 ### Ticket lifecycle
 
 1. A requester submits the portal form. The API creates an issue in the desk's first `todo`
