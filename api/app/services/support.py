@@ -4,6 +4,8 @@ hours into support and implementation work."""
 
 from __future__ import annotations
 
+import base64
+import json
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
@@ -11,8 +13,8 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, or_, select
-from sqlalchemy.orm import Session, load_only
+from sqlalchemy import and_, func, literal, or_, select, true, union_all
+from sqlalchemy.orm import Session
 
 from app.authz.policy import visible_project_ids
 from app.config import Settings
@@ -22,7 +24,6 @@ from app.models.support import LEVELS
 from app.services import clients
 from app.services.common import counted_time, field_error, user_brief, users_by_id, utcnow
 from app.services.ticket_levels import ClientFilter
-from app.services.tickets import sla_state
 
 MAX_TIME_REPORT_DAYS = 92
 CATEGORY_ORDER = {"todo": 0, "in_progress": 1, "done": 2}
@@ -43,30 +44,18 @@ def check_range(start: date | None, end: date | None) -> None:
         raise field_error("to", "Use a date on or after the from date.")
 
 
-def _visible_tickets(actor: Actor) -> Any:
-    """Live tickets on the desks the person can see (project member, or global admin).
+MAX_SLA_ROWS = 1000  # targets in one SLA report answer
+SLA_ROWS = 500
+MAX_SLA_OFFSET = 1_000_000
 
-    The reports read every matching ticket, so only the parts of the item they use are
-    loaded: its description and search text can be 100 KB each."""
-    return (
-        select(Ticket, Issue, Status, Project)
-        .options(load_only(Issue.project_id, Issue.number, Issue.title, Issue.resolved_at))
-        .join(Issue, Issue.id == Ticket.issue_id)
-        .join(Status, Status.id == Issue.status_id)
-        .join(Project, Project.id == Ticket.project_id)
-        .where(Ticket.project_id.in_(visible_project_ids(actor)), Issue.deleted_at.is_(None))
+
+def _crossed(due: Any, met: Any, now: datetime) -> Any:
+    """SQL for "this target crossed its SLA": met late (missed), or past due and still unmet
+    (breached). The same rule as tickets.sla_state."""
+    return and_(
+        due.is_not(None),
+        or_(and_(met.is_not(None), met > due), and_(met.is_(None), due < now)),
     )
-
-
-def _crossed(state: str) -> bool:
-    return state in ("missed", "breached")
-
-
-def is_breached(ticket: Ticket, issue: Issue, now: datetime) -> bool:
-    """At least one target was missed, or is past due and still unmet."""
-    return _crossed(
-        sla_state(ticket.created_at, ticket.first_response_due_at, ticket.first_responded_at, now)
-    ) or _crossed(sla_state(ticket.created_at, ticket.resolution_due_at, issue.resolved_at, now))
 
 
 @dataclass
@@ -75,13 +64,10 @@ class _Tally:
     closed: int = 0
     breached: int = 0
 
-    def add(self, is_open: bool, breached: bool) -> None:
-        if is_open:
-            self.open += 1
-        else:
-            self.closed += 1
-        if breached:
-            self.breached += 1
+    def add(self, open_: int, closed: int, breached: int) -> None:
+        self.open += open_
+        self.closed += closed
+        self.breached += breached
 
     def out(self) -> dict[str, int]:
         return {"open": self.open, "closed": self.closed, "breached": self.breached}
@@ -96,14 +82,37 @@ class _Bucket:
 def overview(
     db: Session, settings: Settings, actor: Actor, start: date | None, end: date | None
 ) -> dict[str, Any]:
+    """The tickets are counted in the database, one row per desk, client, level and status:
+    a few hundred rows at most, however many tickets there are."""
     now = utcnow()
-    query = _visible_tickets(actor)
+    is_open = Issue.resolved_at.is_(None)
+    query = (
+        select(
+            Ticket.project_id,
+            Ticket.client_id,
+            Ticket.level,
+            Status.name,
+            Status.category,
+            func.count().filter(is_open),
+            func.count().filter(~is_open),
+            func.count().filter(
+                or_(
+                    _crossed(Ticket.first_response_due_at, Ticket.first_responded_at, now),
+                    _crossed(Ticket.resolution_due_at, Issue.resolved_at, now),
+                )
+            ),
+        )
+        .join(Issue, Issue.id == Ticket.issue_id)
+        .join(Status, Status.id == Issue.status_id)
+        .where(Ticket.project_id.in_(visible_project_ids(actor)), Issue.deleted_at.is_(None))
+        .group_by(Ticket.project_id, Ticket.client_id, Ticket.level, Status.name, Status.category)
+    )
     if start is not None:
         query = query.where(Ticket.created_at >= local_day_start(settings, start))
     if end is not None:
         query = query.where(Ticket.created_at < local_day_start(settings, end + timedelta(days=1)))
     rows = db.execute(query).all()
-    client_rows = clients.by_id(db, [row[0].client_id for row in rows])
+    client_rows = clients.by_id(db, [row[1] for row in rows])
 
     totals = _Tally()
     by_client: dict[uuid.UUID, _Bucket] = {}
@@ -121,23 +130,24 @@ def overview(
             )
         )
     }
-    for ticket, issue, status, project in rows:
-        is_open = issue.resolved_at is None
-        breached = is_breached(ticket, issue, now)
-        totals.add(is_open, breached)
-        if ticket.client_id is not None:
-            bucket = by_client.setdefault(ticket.client_id, _Bucket())
+    # A desk that was switched off or archived still shows the tickets it has.
+    other_desks = {row[0] for row in rows} - set(by_desk)
+    if other_desks:
+        for desk in db.scalars(select(Project).where(Project.id.in_(other_desks))):
+            by_desk[desk.id] = (desk, _Tally())
+    for project_id, client_id, level, status_name, category, open_, closed, breached in rows:
+        totals.add(open_, closed, breached)
+        if client_id is not None:
+            bucket = by_client.setdefault(client_id, _Bucket())
         else:
             bucket = no_client
             any_without_client = True
-        bucket.all.add(is_open, breached)
-        if ticket.level in bucket.levels:
-            bucket.levels[ticket.level].add(is_open, breached)
-        key = (status.name, status.category)
-        by_status[key] = by_status.get(key, 0) + 1
-        if project.id not in by_desk:
-            by_desk[project.id] = (project, _Tally())
-        by_desk[project.id][1].add(is_open, breached)
+        bucket.all.add(open_, closed, breached)
+        if level in bucket.levels:
+            bucket.levels[level].add(open_, closed, breached)
+        key = (status_name, category)
+        by_status[key] = by_status.get(key, 0) + open_ + closed
+        by_desk[project_id][1].add(open_, closed, breached)
 
     entries: list[tuple[Client | None, _Bucket]] = [
         (client_rows.get(client_id), bucket) for client_id, bucket in by_client.items()
@@ -173,6 +183,29 @@ def overview(
     }
 
 
+def _encode_offset(offset: int) -> str:
+    raw = json.dumps(["sla", offset], separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _decode_offset(cursor: str) -> int:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        value = json.loads(base64.urlsafe_b64decode(padded.encode()))
+        if (
+            not isinstance(value, list)
+            or len(value) != 2
+            or value[0] != "sla"
+            or not isinstance(value[1], int)
+            or isinstance(value[1], bool)
+            or not 0 <= value[1] <= MAX_SLA_OFFSET
+        ):
+            raise ValueError("bad cursor")
+        return value[1]
+    except (ValueError, TypeError) as exc:
+        raise field_error("cursor", "This list changed. Reload the page.") from exc
+
+
 def sla_report(
     db: Session,
     settings: Settings,
@@ -182,89 +215,144 @@ def sla_report(
     project_key: str | None,
     start: date | None,
     end: date | None,
+    cursor: str | None = None,
+    limit: int = SLA_ROWS,
 ) -> dict[str, Any]:
-    from app.services.issues import issue_key
+    """Every target that crossed its SLA, found, filtered, counted and sorted in the database.
 
+    One answer holds at most `limit` targets: `total` says how many there are and
+    `next_cursor` fetches the next ones. `summary` always counts all of them."""
     now = utcnow()
-    query = _visible_tickets(actor).where(
-        or_(
-            and_(
-                Ticket.first_response_due_at.is_not(None),
-                or_(
-                    and_(
-                        Ticket.first_responded_at.is_not(None),
-                        Ticket.first_responded_at > Ticket.first_response_due_at,
-                    ),
-                    and_(Ticket.first_responded_at.is_(None), Ticket.first_response_due_at < now),
+    offset = _decode_offset(cursor) if cursor else 0
+
+    def in_range(due: Any) -> Any:
+        """`from` and `to` are days in the app's time zone, compared with the due time."""
+        conditions = []
+        if start is not None:
+            conditions.append(due >= local_day_start(settings, start))
+        if end is not None:
+            conditions.append(due < local_day_start(settings, end + timedelta(days=1)))
+        return and_(true(), *conditions)
+
+    # The tickets with at least one such target, read once; each then gives one row per target.
+    late = (
+        select(
+            Ticket.first_response_due_at.label("response_due"),
+            Ticket.first_responded_at.label("response_met"),
+            Ticket.resolution_due_at.label("resolution_due"),
+            Issue.resolved_at.label("resolution_met"),
+            Ticket.level.label("level"),
+            Ticket.client_id.label("client_id"),
+            Ticket.project_id.label("project_id"),
+            Issue.number.label("number"),
+            Issue.title.label("title"),
+            Issue.status_id.label("status_id"),
+        )
+        .join(Issue, Issue.id == Ticket.issue_id)
+        .where(
+            Ticket.project_id.in_(visible_project_ids(actor)),
+            Issue.deleted_at.is_(None),
+            or_(
+                and_(
+                    _crossed(Ticket.first_response_due_at, Ticket.first_responded_at, now),
+                    in_range(Ticket.first_response_due_at),
                 ),
-            ),
-            and_(
-                Ticket.resolution_due_at.is_not(None),
-                or_(
-                    and_(
-                        Issue.resolved_at.is_not(None),
-                        Issue.resolved_at > Ticket.resolution_due_at,
-                    ),
-                    and_(Issue.resolved_at.is_(None), Ticket.resolution_due_at < now),
+                and_(
+                    _crossed(Ticket.resolution_due_at, Issue.resolved_at, now),
+                    in_range(Ticket.resolution_due_at),
                 ),
             ),
         )
     )
     if level is not None:
-        query = query.where(Ticket.level == level)
+        late = late.where(Ticket.level == level)
     if client is not None:
-        query = query.where(client.condition(Ticket.client_id))
+        late = late.where(client.condition(Ticket.client_id))
     if project_key:
-        query = query.where(Project.key == project_key.upper())
-    rows = db.execute(query).all()
-    client_rows = clients.by_id(db, [row[0].client_id for row in rows])
-
-    items: list[tuple[str, float, str, str, dict[str, Any]]] = []
-    for ticket, issue, status, project in rows:
-        targets = (
-            ("first_response", ticket.first_response_due_at, ticket.first_responded_at),
-            ("resolution", ticket.resolution_due_at, issue.resolved_at),
+        late = late.where(
+            Ticket.project_id.in_(select(Project.id).where(Project.key == project_key.upper()))
         )
-        for target, due, met in targets:
-            if due is None:
-                continue
-            state = sla_state(ticket.created_at, due, met, now)
-            if not _crossed(state):
-                continue
-            due_day = local_date(settings, due)
-            if (start is not None and due_day < start) or (end is not None and due_day > end):
-                continue
-            overdue = round(((met or now) - due).total_seconds() / 3600, 1)
-            key = issue_key(project, issue)
-            items.append(
-                (
-                    ticket.level,
-                    overdue,
-                    key,
-                    target,
-                    {
-                        "issue": {
-                            "key": key,
-                            "title": issue.title,
-                            "status": {"name": status.name, "category": status.category},
-                        },
-                        "project": {"key": project.key, "name": project.name},
-                        "client": clients.brief(
-                            client_rows.get(ticket.client_id) if ticket.client_id else None
-                        ),
-                        "level": ticket.level,
-                        "target": target,
-                        "state": state,
-                        "due_at": due,
-                        "met_at": met,
-                        "overdue_hours": overdue,
-                    },
-                )
+    found = late.cte("late")
+
+    def crossed(target: str, due: Any, met: Any) -> Any:
+        return select(
+            literal(target).label("target"),
+            due.label("due_at"),
+            met.label("met_at"),
+            found.c.level,
+            found.c.client_id,
+            found.c.project_id,
+            found.c.number,
+            found.c.title,
+            found.c.status_id,
+        ).where(_crossed(due, met, now), in_range(due))
+
+    targets = union_all(
+        crossed("first_response", found.c.response_due, found.c.response_met),
+        crossed("resolution", found.c.resolution_due, found.c.resolution_met),
+    ).subquery("targets")
+    per_level = {
+        lvl: int(count)
+        for lvl, count in db.execute(
+            select(targets.c.level, func.count()).group_by(targets.c.level)
+        )
+    }
+    total = sum(per_level.values())
+    rows = (
+        db.execute(
+            select(
+                targets.c.target,
+                targets.c.due_at,
+                targets.c.met_at,
+                targets.c.level,
+                targets.c.client_id,
+                targets.c.number,
+                targets.c.title,
+                Status.name,
+                Status.category,
+                Project.key,
+                Project.name,
             )
-    items.sort(key=lambda i: (i[0], -i[1], i[2], i[3]))
+            .join(Status, Status.id == targets.c.status_id)
+            .join(Project, Project.id == targets.c.project_id)
+            # By level, then the most overdue first; the rest only makes the order fixed.
+            .order_by(
+                targets.c.level,
+                (func.coalesce(targets.c.met_at, now) - targets.c.due_at).desc(),
+                Project.key,
+                targets.c.number,
+                targets.c.target,
+            )
+            .offset(offset)
+            .limit(limit)
+        ).all()
+        if total > offset
+        else []
+    )
+    client_rows = clients.by_id(db, [row.client_id for row in rows])
+    items = [
+        {
+            "issue": {
+                "key": f"{row.key}-{row.number}",
+                "title": row.title,
+                "status": {"name": row.name, "category": row.category},
+            },
+            "project": {"key": row.key, "name": row.name},
+            "client": clients.brief(client_rows.get(row.client_id) if row.client_id else None),
+            "level": row.level,
+            "target": row.target,
+            "state": "missed" if row.met_at is not None else "breached",
+            "due_at": row.due_at,
+            "met_at": row.met_at,
+            "overdue_hours": round(((row.met_at or now) - row.due_at).total_seconds() / 3600, 1),
+        }
+        for row in rows
+    ]
     return {
-        "items": [item[4] for item in items],
-        "summary": {lvl: sum(1 for item in items if item[0] == lvl) for lvl in LEVELS},
+        "items": items,
+        "summary": {lvl: per_level.get(lvl, 0) for lvl in LEVELS},
+        "total": total,
+        "next_cursor": _encode_offset(offset + limit) if offset + len(rows) < total else None,
     }
 
 
