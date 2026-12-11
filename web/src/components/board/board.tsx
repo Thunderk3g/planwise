@@ -40,6 +40,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { ApiError, apiPost, errorText, request, toApiError } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
+import { pollEvery } from "@/lib/polling";
 import type { Issue, IssueDetail, StatusRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -100,7 +101,7 @@ export function Board() {
     // status changed on an item's page shows at once instead of after the next poll.
     staleTime: 0,
     refetchOnMount: "always",
-    refetchInterval: (query) => (query.state.error ? false : POLL_MS),
+    refetchInterval: pollEvery(POLL_MS),
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
@@ -162,7 +163,9 @@ export function Board() {
   );
 
   if (board.isPending) return <Loading label="Loading the board…" />;
-  if (board.error) {
+  // A failed refresh must not take a loaded board away: keep the cards and say so.
+  const loaded = board.data;
+  if (!loaded) {
     return (
       <div className="flex flex-col gap-3">
         <ErrorState error={board.error} />
@@ -174,7 +177,7 @@ export function Board() {
       </div>
     );
   }
-  const data = board.data;
+  const data: BoardData = loaded;
   const columns = data.columns;
   const container = (id: string) => (id in items ? id : Object.keys(items).find((key) => items[key].includes(id)));
 
@@ -269,6 +272,11 @@ export function Board() {
         <span className="text-muted-foreground">Done items stay for {data.done_window_days} days.</span>
         {move.isPending ? <span role="status">Saving…</span> : null}
       </div>
+      {board.error ? (
+        <Alert tone="warn">
+          Can&apos;t refresh the board right now. Planwise keeps trying; what you see may be out of date.
+        </Alert>
+      ) : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {notice ? (
         <Alert tone="info" className="flex items-start justify-between gap-3">

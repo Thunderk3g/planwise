@@ -62,7 +62,7 @@ export default function MeetingPage() {
   });
 
   if (query.isPending) return <Loading />;
-  if (query.error) return <ErrorState error={query.error} what="this meeting" />;
+  if (query.error && !query.data) return <ErrorState error={query.error} what="this meeting" />;
   const meeting = query.data;
   const people = activePeople(members.data);
   const taskLists = outline.data?.task_lists ?? [];

@@ -17,6 +17,7 @@ import { timeRange } from "@/components/calendar-events";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
 import { todayIso } from "@/lib/format";
+import { pollEvery } from "@/lib/polling";
 import { cn } from "@/lib/utils";
 
 const SEEN_KEY = "planwise.alerts.seen";
@@ -130,7 +131,7 @@ export function ReminderAlerts() {
   const entries = useQuery({
     queryKey: ["calendar-events", "alerts", today],
     queryFn: () => apiGet<CalendarEntry[]>(`/calendar/events?from=${today}&to=${today}`),
-    refetchInterval: (query) => (query.state.error ? false : 60_000),
+    refetchInterval: pollEvery(60_000),
     staleTime: 30_000,
   });
 

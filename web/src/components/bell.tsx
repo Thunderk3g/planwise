@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
+import { pollEvery } from "@/lib/polling";
 import type { NotificationItem, NotificationPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -27,7 +28,7 @@ export function Bell() {
   const count = useQuery({
     queryKey: ["notifications", "count"],
     queryFn: () => apiGet<{ unread: number }>("/notifications/unread-count"),
-    refetchInterval: (query) => (query.state.error ? false : 60_000),
+    refetchInterval: pollEvery(60_000),
   });
   const list = useQuery({
     queryKey: ["notifications", "latest"],
