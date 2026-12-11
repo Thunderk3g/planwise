@@ -5,16 +5,16 @@ using Planwise.Core;
 namespace Planwise.Jobs;
 
 /// <summary>
-/// Worker entry point (app/jobs/worker.py): one tick every 60 seconds, run in this process.
-/// Postgres records what is due (job_runs) and the email sweep claims rows with
-/// SKIP LOCKED, so a second worker can never send or run anything twice.
-///
-/// The Python worker also runs meeting work every 15 seconds (jobs/meetings.py, MEETINGS_INTERVAL_SECONDS).
-/// That loop belongs here, next to <see cref="RunLoopAsync"/>, when meetings are ported.
+/// Worker entry point (app/jobs/worker.py): one tick every 60 seconds and a short run of
+/// meeting work every 15 seconds, run in this process, one after the other as the Python
+/// worker ran its queue. Postgres records what is due (job_runs); the email sweep and the
+/// meeting claim use SKIP LOCKED, so a second worker can never send or run anything twice.
 /// </summary>
 public static class WorkerHost
 {
     public static readonly TimeSpan TickInterval = TimeSpan.FromSeconds(60);
+    /// <summary>How often the worker looks for a meeting to work on (with none waiting it is one query).</summary>
+    public static readonly TimeSpan MeetingsInterval = TimeSpan.FromSeconds(15);
 
     public static async Task<int> RunAsync(Settings settings)
     {
@@ -30,27 +30,50 @@ public static class WorkerHost
         using var term = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
         using var interrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
         log.LogInformation("worker starting {Version}", settings.Version);
-        await RunLoopAsync(settings, log, TickInterval, stop.Token);
+        Outside.OutsideHttp.Log = factory.CreateLogger("planwise.outside");
+        await RunLoopAsync(settings, log, TickInterval, stop.Token, MeetingsInterval);
         log.LogInformation("worker stopped");
         return 0;
     }
 
-    /// <summary>Ticks until cancelled. A failed tick is logged; the next one runs as usual.</summary>
-    public static async Task RunLoopAsync(Settings settings, ILogger log, TimeSpan interval, CancellationToken stop)
+    /// <summary>
+    /// Ticks until cancelled; with <paramref name="meetingsInterval"/> also does meeting work
+    /// that often. A failed run is logged; the next one runs as usual.
+    /// </summary>
+    public static async Task RunLoopAsync(Settings settings, ILogger log, TimeSpan interval, CancellationToken stop,
+        TimeSpan? meetingsInterval = null)
     {
+        var wait = meetingsInterval is { } often && often < interval ? often : interval;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var nextTick = TimeSpan.Zero;
         while (!stop.IsCancellationRequested)
         {
+            if (clock.Elapsed >= nextTick)
+            {
+                nextTick = clock.Elapsed + interval;
+                try
+                {
+                    await Runner.TickAsync(settings, log);
+                }
+                catch (Exception ex)
+                {
+                    log.LogError(ex, "tick failed");
+                }
+            }
+            if (meetingsInterval is not null)
+            {
+                try
+                {
+                    await MeetingJobs.WorkAsync(settings, log);
+                }
+                catch (Exception ex)
+                {
+                    log.LogError(ex, "meeting work failed");
+                }
+            }
             try
             {
-                await Runner.TickAsync(settings, log);
-            }
-            catch (Exception ex)
-            {
-                log.LogError(ex, "tick failed");
-            }
-            try
-            {
-                await Task.Delay(interval, stop);
+                await Task.Delay(wait, stop);
             }
             catch (OperationCanceledException)
             {

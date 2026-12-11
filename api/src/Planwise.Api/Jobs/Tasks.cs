@@ -68,7 +68,7 @@ public static class Tasks
         new("prune_job_runs", DailyAt(3, 30), PruneJobRunsAsync),
         new("cleanup_auth", DailyAt(3, 40), CleanupAuthAsync),
         new("sweep_uploads", DailyAt(3, 50), SweepUploadsAsync),
-        // Python also runs sweep_meeting_audio here (daily at 04:00); it comes with the meetings port.
+        new("sweep_meeting_audio", DailyAt(4, 0), MeetingJobs.SweepMeetingAudioAsync),
         new("due_soon", DailyAt(7, 0), EmailJobs.DueSoonAsync),
         new("email_digest", DailyAt(8, 0), EmailJobs.SendDigestsAsync),
         new("status_alerts", Hourly, EmailJobs.WatchStatusAsync),

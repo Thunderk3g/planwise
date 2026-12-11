@@ -47,6 +47,7 @@ public static class ApiApp
 
         var app = builder.Build();
         Security.UseFastHashing(settings.FastPasswordHashing && settings.IsTest);
+        Outside.OutsideHttp.Log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("planwise.outside");
 
         // Trust X-Forwarded-For only from Caddy (architecture.md 4.3).
         var forwarded = new ForwardedHeadersOptions { ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto };
@@ -109,5 +110,6 @@ public static class ApiApp
         ServiceDeskEndpoints.Map(api);
         PortalEndpoints.Map(api);
         SupportEndpoints.Map(api);
+        MeetingsEndpoints.Map(api);
     }
 }

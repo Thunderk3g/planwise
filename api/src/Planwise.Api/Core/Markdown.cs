@@ -138,6 +138,13 @@ public static partial class Markdown
         });
     }
 
+    /// <summary>
+    /// Text from an AI model made safe to store as a task or minutes: no mention tokens (they
+    /// would notify people) and no attachment references (they would claim someone's upload).
+    /// </summary>
+    public static string PlainText(string? value) =>
+        AttachmentRe().Replace(MentionRe().Replace(value ?? "", m => m.Groups[1].Value), "");
+
     public static HashSet<Guid> MentionedUserIds(string? source)
     {
         var found = new HashSet<Guid>();

@@ -50,6 +50,12 @@ public sealed record Settings
     public string MeetingsDir { get; init; } = "/data/meetings";
     public long MeetingMaxBytes { get; init; } = 600L * 1024 * 1024;
     public int MeetingMaxSeconds { get; init; } = 3 * 60 * 60;
+    /// <summary>
+    /// The ffmpeg program that converts recordings. The Python release took it from the
+    /// imageio-ffmpeg package, which reads IMAGEIO_FFMPEG_EXE; the same variable works here.
+    /// Unset, "ffmpeg" is found on the PATH (the container image has it in /usr/local/bin).
+    /// </summary>
+    public string FfmpegExe { get; init; } = "ffmpeg";
 
     /// <summary>Tests only: cheaper argon2 parameters. Production always uses architecture.md 4.2.</summary>
     public bool FastPasswordHashing { get; init; }
@@ -148,6 +154,7 @@ public sealed record Settings
             MeetingsDir = Str("MEETINGS_DIR", "/data/meetings"),
             MeetingMaxBytes = Long("MEETING_MAX_BYTES", 600L * 1024 * 1024),
             MeetingMaxSeconds = Int("MEETING_MAX_SECONDS", 3 * 60 * 60),
+            FfmpegExe = Str("IMAGEIO_FFMPEG_EXE", "ffmpeg"),
             FastPasswordHashing = Bool("FAST_PASSWORD_HASHING"),
             DbPoolSize = Int("DB_POOL_SIZE", 10),
             WorkerHeartbeatFile = Str("WORKER_HEARTBEAT_FILE", "/tmp/planwise-worker-heartbeat"),
