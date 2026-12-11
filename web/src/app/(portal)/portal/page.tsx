@@ -1,13 +1,16 @@
 "use client";
 
+import { LifeBuoyIcon, TicketIcon } from "lucide-react";
 import Link from "next/link";
 
 import { Markdown } from "@/components/issue/bits";
-import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
+import { CardGridSkeleton, EmptyState, ErrorState, PageHeader, Section } from "@/components/page";
+import { RequestTypeCards } from "@/components/tickets/portal-bits";
 import { useDesks, useMyTickets } from "@/components/tickets/portal-data";
 import { useMe } from "@/components/session";
-import { buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Alert } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { ticketPath } from "@/lib/tickets";
 import type { PortalDesk } from "@/lib/types";
 
 export default function PortalHomePage() {
@@ -15,62 +18,67 @@ export default function PortalHomePage() {
   const desks = useDesks();
   const open = useMyTickets("open");
   const openCount = open.data?.length ?? 0;
+  const waiting = (open.data ?? []).filter((ticket) => ticket.waiting_on === "requester");
 
   return (
     <>
       <PageHeader
         title={`How can we help, ${me.user.display_name.split(/\s+/)[0]}?`}
-        description="Choose the team and the kind of request. You can follow every request you raise under My tickets."
+        description="Choose what you need help with. You can follow every request you raise under My tickets."
         actions={
           openCount ? (
-            <Link href="/portal/tickets" className={buttonVariants({ variant: "outline" })}>
-              {openCount} open request{openCount > 1 ? "s" : ""}
-            </Link>
+            <Button asChild variant="outline">
+              <Link href="/portal/tickets">
+                <TicketIcon aria-hidden />
+                {openCount} open request{openCount > 1 ? "s" : ""}
+              </Link>
+            </Button>
           ) : null
         }
       />
-      {desks.isPending ? (
-        <Loading />
-      ) : desks.error ? (
-        <ErrorState error={desks.error} />
-      ) : desks.data.length === 0 ? (
-        <EmptyState title="No help desks yet">
-          No team takes requests through the portal yet. Ask your Planwise admin which team to contact.
-        </EmptyState>
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {desks.data.map((desk) => (
-            <DeskCard key={desk.key} desk={desk} />
-          ))}
-        </div>
-      )}
+      <div className="flex flex-col gap-6">
+        {waiting.length ? (
+          <Alert variant="warning">
+            {waiting.length === 1 ? (
+              <>
+                The team asked you something about “{waiting[0].title}” and is waiting for your answer.{" "}
+                <Link href={ticketPath(waiting[0].key)} className="font-medium underline">
+                  Open the request
+                </Link>
+              </>
+            ) : (
+              <>
+                The team is waiting for your answer on {waiting.length} requests.{" "}
+                <Link href="/portal/tickets" className="font-medium underline">
+                  See them in My tickets
+                </Link>
+              </>
+            )}
+          </Alert>
+        ) : null}
+        {desks.isPending ? (
+          <CardGridSkeleton cards={3} />
+        ) : desks.error ? (
+          <ErrorState error={desks.error} onRetry={() => void desks.refetch()} />
+        ) : desks.data.length === 0 ? (
+          <EmptyState icon={<LifeBuoyIcon />} title="No help desks yet">
+            No team takes requests through the portal yet. Ask your Planwise admin which team to contact.
+          </EmptyState>
+        ) : (
+          desks.data.map((desk) => <DeskSection key={desk.key} desk={desk} />)
+        )}
+      </div>
     </>
   );
 }
 
-function DeskCard({ desk }: { desk: PortalDesk }) {
+/** One team that takes requests: its name, what it says about itself, and its kinds of request as cards. */
+function DeskSection({ desk }: { desk: PortalDesk }) {
   const headingId = `desk-${desk.key}`;
   return (
-    <Card className="flex flex-col">
-      <CardHeader>
-        <CardTitle id={headingId}>{desk.name}</CardTitle>
-        {desk.portal_intro_html ? <Markdown html={desk.portal_intro_html} className="text-sm text-muted-foreground" /> : null}
-      </CardHeader>
-      <CardContent className="flex-1">
-        <ul aria-labelledby={headingId} className="flex flex-col divide-y rounded-md border">
-          {desk.request_types.map((type) => (
-            <li key={type.id}>
-              <Link
-                href={`/portal/new?desk=${encodeURIComponent(desk.key)}&type=${encodeURIComponent(type.id)}`}
-                className="flex flex-col gap-0.5 px-3 py-2.5 hover:bg-accent focus-visible:bg-accent"
-              >
-                <span className="font-medium">{type.name}</span>
-                {type.description ? <span className="text-sm text-muted-foreground">{type.description}</span> : null}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
+    <Section id={headingId} title={desk.name}>
+      {desk.portal_intro_html ? <Markdown html={desk.portal_intro_html} className="max-w-3xl text-sm text-muted-foreground" /> : null}
+      <RequestTypeCards desk={desk} labelledBy={headingId} />
+    </Section>
   );
 }
