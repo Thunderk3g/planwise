@@ -6,14 +6,17 @@
  */
 import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import { MicIcon, SquareIcon, UploadIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { useConfirm } from "@/components/confirm-dialog";
+import { CheckboxField, ChoiceCards, Field, FormActions } from "@/components/form";
+import { Modal } from "@/components/modal";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/modal";
-import { Field } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Progress } from "@/components/ui/progress";
 import { ApiError, apiDelete, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { todayIso } from "@/lib/format";
 import { PART_BYTES, PartUploader, capture, clock, megabytes, recorderType, type Capture, type UploadState } from "@/lib/meeting-upload";
@@ -40,6 +43,7 @@ export function NewMeetingDialog({
 }) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const base = `/projects/${projectKey}/meetings`;
 
   const [title, setTitle] = useState("");
@@ -231,54 +235,101 @@ export function NewMeetingDialog({
   if (phase === "recording" || phase === "sending") {
     const total = kind === "upload" ? (file?.size ?? 0) : 0;
     return (
-      <Modal open dismissible={false} onClose={() => undefined} title={phase === "recording" ? "Recording" : "Sending the recording"}>
+      <Modal
+        open
+        dismissible={false}
+        onClose={() => undefined}
+        title={phase === "recording" ? "Recording" : "Sending the recording"}
+        description={phase === "recording" ? "Keep this tab open until you stop." : "Keep this tab open until it is sent."}
+      >
         {phase === "recording" ? (
           <>
-            <div className="flex items-center gap-3">
-              <span aria-hidden className="size-3 shrink-0 animate-pulse rounded-full bg-danger" />
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span aria-hidden className="size-3 shrink-0 animate-pulse rounded-full bg-destructive" />
               <span className="text-3xl font-semibold tabular-nums" role="timer" aria-label="Recorded so far">
                 {clock(seconds)}
               </span>
               <span className="text-sm text-muted-foreground">of at most {clock(list.max_seconds)}</span>
             </div>
             <div>
-              <div className="h-2 overflow-hidden rounded bg-muted" aria-hidden>
-                <span ref={meter} className="block h-full w-0 bg-success transition-[width] duration-75" />
+              <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden>
+                <span ref={meter} className="block h-full w-0 rounded-full bg-success transition-[width] duration-75" />
               </div>
-              <p className="mt-1 text-sm text-muted-foreground">
+              <p className="mt-1.5 text-sm text-muted-foreground">
                 The bar moves when sound arrives. If it stays still, check the microphone
                 {source === "tab" ? " and that the meeting tab was shared with its sound" : ""}.
               </p>
             </div>
-            <p className="text-sm text-muted-foreground">
-              {megabytes(upload.sentBytes)} saved on the server so far. Keep this tab open until you stop.
-            </p>
+            <p className="text-sm text-muted-foreground">{megabytes(upload.sentBytes)} saved on the server so far.</p>
           </>
         ) : (
-          <p role="status" className="text-sm">
-            {total ? `${megabytes(upload.sentBytes)} of ${megabytes(total)} sent.` : "Sending the last part…"} Keep this tab open.
-          </p>
+          <div className="flex flex-col gap-2">
+            {total ? <Progress value={Math.min(100, Math.round((upload.sentBytes / total) * 100))} aria-label="Sent so far" /> : null}
+            <p role="status" className="text-sm">
+              {total ? `${megabytes(upload.sentBytes)} of ${megabytes(total)} sent.` : "Sending the last part…"}
+            </p>
+          </div>
         )}
         {upload.retrying ? <Alert variant="warning">The connection dropped. Planwise keeps trying; nothing recorded is lost while this tab stays open.</Alert> : null}
         {failure ? <Alert variant="destructive">{failure}</Alert> : null}
-        <div className="flex flex-wrap justify-between gap-2">
-          <Button variant="ghost" onClick={() => void discard()}>
-            {phase === "recording" ? "Discard recording" : "Cancel and delete"}
-          </Button>
+        <FormActions
+          start={
+            <Button
+              variant="ghost"
+              className="text-destructive hover:text-destructive"
+              onClick={async () => {
+                // The recording carries on behind the question, so nothing is lost by asking.
+                const ok = await confirm(
+                  phase === "recording"
+                    ? {
+                        title: "Discard this recording?",
+                        description: "Everything recorded so far is deleted and no minutes are written. This cannot be undone.",
+                        confirmLabel: "Discard recording",
+                        cancelLabel: "Keep recording",
+                        destructive: true,
+                      }
+                    : {
+                        title: "Cancel and delete this recording?",
+                        description: "What was sent so far is deleted and no minutes are written. This cannot be undone.",
+                        confirmLabel: "Delete recording",
+                        cancelLabel: "Keep sending",
+                        destructive: true,
+                      },
+                );
+                if (ok) void discard();
+              }}
+            >
+              {phase === "recording" ? "Discard recording" : "Cancel and delete"}
+            </Button>
+          }
+        >
           {phase === "recording" ? (
-            <Button onClick={() => void finish()}>Stop and write minutes</Button>
+            <Button onClick={() => void finish()}>
+              <SquareIcon aria-hidden />
+              Stop and write minutes
+            </Button>
           ) : failure && !upload.error ? (
             <Button onClick={() => void send()}>Try again</Button>
           ) : null}
-        </div>
+        </FormActions>
       </Modal>
     );
   }
 
   return (
-    <Modal open onClose={onClose} title={heading} size="lg">
+    <Modal
+      open
+      onClose={onClose}
+      title={heading}
+      description={
+        kind === "record"
+          ? "Sound only: no picture is kept. Planwise writes the minutes when you stop."
+          : "Planwise writes the minutes from a recording you already have."
+      }
+      size="lg"
+    >
       <form
-        className="flex flex-col gap-3"
+        className="flex flex-col gap-4"
         onSubmit={(e) => {
           e.preventDefault();
           void (kind === "record" ? startRecording() : startUpload());
@@ -287,7 +338,7 @@ export function NewMeetingDialog({
         <Field label="Meeting name" error={errors.title}>
           {(p) => <Input {...p} value={title} maxLength={200} placeholder="Weekly project review" onChange={(e) => setTitle(e.target.value)} required autoFocus />}
         </Field>
-        <div className="grid gap-3 sm:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Date" error={errors.held_on}>
             {(p) => <Input {...p} type="date" value={heldOn} onChange={(e) => setHeldOn(e.target.value)} required />}
           </Field>
@@ -316,23 +367,21 @@ export function NewMeetingDialog({
         </div>
 
         {kind === "record" ? (
-          <fieldset className="flex flex-col gap-1.5">
-            <legend className="mb-1 text-sm font-medium">What to record</legend>
-            {(
-              [
-                ["mic", "People in this room", "Uses this computer's microphone."],
-                ["tab", "An online meeting in this browser", "Records the meeting tab's sound and your microphone. The browser asks which tab: choose it and switch on “Also share tab audio”. Chrome or Edge only."],
-              ] as const
-            ).map(([value, label, hint]) => (
-              <label key={value} className="flex items-start gap-2 rounded-md border px-3 py-2 text-sm has-[:checked]:border-primary has-[:checked]:bg-accent">
-                <input type="radio" name="source" className="mt-1" checked={source === value} onChange={() => setSource(value)} />
-                <span>
-                  <span className="font-medium">{label}</span>
-                  <span className="block text-muted-foreground">{hint}</span>
-                </span>
-              </label>
-            ))}
-          </fieldset>
+          <ChoiceCards
+            label="What to record"
+            value={source}
+            onValueChange={(value) => setSource(value as "mic" | "tab")}
+            className="sm:grid-cols-2"
+            options={[
+              { value: "mic", label: "People in this room", description: "Uses this computer's microphone." },
+              {
+                value: "tab",
+                label: "An online meeting in this browser",
+                description:
+                  "Records the meeting tab's sound and your microphone. The browser asks which tab: choose it and switch on “Also share tab audio”. Chrome or Edge only.",
+              },
+            ]}
+          />
         ) : (
           <Field
             label="Recording"
@@ -340,11 +389,11 @@ export function NewMeetingDialog({
             hint={`Sound or video file (MP3, M4A, WAV, WebM, MP4), up to ${megabytes(list.max_bytes)} and ${Math.round(list.max_seconds / 3600)} hours. Only the sound is kept.`}
           >
             {(p) => (
-              <input
+              <Input
                 {...p}
                 type="file"
                 accept="audio/*,video/mp4,video/webm,.m4a,.mp3,.wav,.ogg,.opus,.webm,.mp4,.flac,.aac"
-                className="text-sm file:mr-3 file:h-9 file:rounded-md file:border-0 file:bg-muted file:px-3.5 file:text-sm file:font-medium hover:file:bg-border"
+                className="cursor-pointer file:mr-3 file:cursor-pointer"
                 onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                 required
               />
@@ -352,27 +401,31 @@ export function NewMeetingDialog({
           </Field>
         )}
 
-        <label className="flex items-start gap-2 rounded-md border bg-muted px-3 py-2 text-sm">
-          <input type="checkbox" className="mt-1" checked={consent} onChange={(e) => setConsent(e.target.checked)} required />
-          <span>
-            Everyone in this meeting knows it is being recorded and agrees.
-            <span className="mt-1 block text-muted-foreground">
-              The recording is sent to {list.services.speech || "the speech-to-text service"} to be written down, and the
-              text to {list.services.ai || "the AI service"} to write the minutes and propose tasks. Both are outside this
-              server.
-            </span>
-          </span>
-        </label>
+        <div className="rounded-lg border bg-muted/50 px-3 py-3">
+          <CheckboxField
+            label={<span className="font-medium">Everyone in this meeting knows it is being recorded and agrees.</span>}
+            hint={
+              <>
+                The recording is sent to {list.services.speech || "the speech-to-text service"} to be written down, and the
+                text to {list.services.ai || "the AI service"} to write the minutes and propose tasks. Both are outside this
+                server.
+              </>
+            }
+            checked={consent}
+            onCheckedChange={setConsent}
+          />
+        </div>
 
         {failure ? <Alert variant="destructive">{failure}</Alert> : null}
-        <div className="flex justify-end gap-2">
+        <FormActions>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" disabled={busy || !consent || !title.trim() || (kind === "upload" && (!file || tooBig))}>
+            {kind === "record" ? <MicIcon aria-hidden /> : <UploadIcon aria-hidden />}
             {phase === "starting" ? "Starting…" : kind === "record" ? "Start recording" : "Upload and write minutes"}
           </Button>
-        </div>
+        </FormActions>
       </form>
     </Modal>
   );
