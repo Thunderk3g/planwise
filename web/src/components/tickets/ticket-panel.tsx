@@ -1,24 +1,32 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
+import { ChevronDownIcon, ClockIcon } from "lucide-react";
+import { useState } from "react";
 
+import { Field, FormActions } from "@/components/form";
+import { Detail } from "@/components/issue/detail";
 import { spanHours } from "@/components/issue/planning-panels";
 import { hours } from "@/components/project/planning";
-import { SlaBadge, Stars, WaitingOnBadge } from "@/components/tickets/bits";
+import { LevelSelect, SlaBadge, Stars, WaitingOnBadge } from "@/components/tickets/bits";
 import { clientOptions, useClients } from "@/components/tickets/client-data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { apiPatch, apiPost, errorText } from "@/lib/api";
 import { formatDateTime, todayIso } from "@/lib/format";
-import { SUPPORT_LEVELS, clientName } from "@/lib/tickets";
+import { notify } from "@/lib/notify";
+import { clientName } from "@/lib/tickets";
 import type { Category, SupportLevel, Ticket } from "@/lib/types";
 
 /**
  * On a ticket's issue page: who raised it, its client and level, SLA targets, time spent and how
  * it was rated. Agents who can edit the issue change the client and level here and log time.
+ *
+ * It sits above the item's Details, so it is kept short: the facts an agent acts on are always
+ * shown, two to a row; the due times and the "Log time" form open when asked for.
  */
 export function TicketPanel({
   issueKey,
@@ -42,113 +50,143 @@ export function TicketPanel({
   const update = useMutation({
     mutationFn: (changes: { client_id?: string | null; level?: SupportLevel }) =>
       apiPatch<Ticket>(`/issues/${encodeURIComponent(issueKey)}/ticket`, changes),
-    onSuccess: (next) => {
+    onSuccess: (next, changes) => {
       onChanged(next);
+      notify.success(changes.level ? `Level changed to ${next.level}.` : `Client changed to ${clientName(next.client)}.`, { id: "ticket-panel" });
       void queryClient.invalidateQueries({ queryKey: ["queue", projectKey] });
       void queryClient.invalidateQueries({ queryKey: ["support"] });
       void queryClient.invalidateQueries({ queryKey: ["history", issueKey] });
     },
   });
 
+  const [more, setMore] = useState(false);
+  const [logging, setLogging] = useState(false);
+
   return (
-    <section aria-labelledby="ticket-heading" className="flex flex-col gap-3 rounded-lg border border-t-2 border-t-primary bg-card p-4 text-sm">
+    <section aria-labelledby="ticket-heading" className="flex min-w-0 flex-col gap-3 rounded-lg border border-t-2 border-t-primary bg-card p-4 text-sm shadow-xs">
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-        <h2 id="ticket-heading" className="whitespace-nowrap font-semibold">
+        <h2 id="ticket-heading" className="text-sm font-semibold whitespace-nowrap">
           Help desk ticket
         </h2>
         {category !== "done" ? <WaitingOnBadge waitingOn={ticket.waiting_on} audience="agent" /> : null}
       </div>
-      <Row label="Requester">
-        <span className="font-medium">{ticket.requester.display_name}</span>{" "}
-        <a href={`mailto:${ticket.requester.email}`} className="block truncate text-muted-foreground hover:underline">
-          {ticket.requester.email}
-        </a>
-      </Row>
-      <Row label="Request type">{ticket.request_type?.name ?? <span className="text-muted-foreground">None</span>}</Row>
-      {canWrite ? (
-        <>
-          <ControlRow label="Client">
-            <NativeSelect
-              className="h-9 py-1"
-              value={ticket.client?.id ?? ""}
-              disabled={update.isPending || clients.isPending}
-              onChange={(e) => update.mutate({ client_id: e.target.value || null })}
-            >
-              <option value="">No client</option>
-              {clientOptions(clients.data, ticket.client).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </ControlRow>
-          <ControlRow label="Level">
-            <NativeSelect
-              className="h-9 py-1"
-              value={ticket.level}
-              disabled={update.isPending}
-              onChange={(e) => update.mutate({ level: e.target.value as SupportLevel })}
-            >
-              {SUPPORT_LEVELS.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </NativeSelect>
-          </ControlRow>
-          {update.error ? <Alert variant="destructive">{errorText(update.error)}</Alert> : null}
-        </>
-      ) : (
-        <>
-          <Row label="Client">
-            {ticket.client ? ticket.client.name : <span className="text-muted-foreground">{clientName(null)}</span>}
-          </Row>
-          <Row label="Level">{ticket.level}</Row>
-        </>
-      )}
-      <Row label="First response">
-        <div className="flex flex-col items-start gap-1">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-3">
+        <Detail label="Requester">
+          <span className="font-medium">{ticket.requester.display_name}</span>
+        </Detail>
+        <Detail label="Request type">{ticket.request_type?.name ?? <span className="text-muted-foreground">None</span>}</Detail>
+        {canWrite ? (
+          <div className="col-span-2 grid grid-cols-[minmax(0,1fr)_5rem] gap-x-3">
+            <Detail label="Client">
+              {(props) => (
+                <NativeSelect
+                  {...props}
+                  size="sm"
+                  value={ticket.client?.id ?? ""}
+                  disabled={update.isPending || clients.isPending}
+                  onChange={(e) => update.mutate({ client_id: e.target.value || null })}
+                >
+                  <option value="">No client</option>
+                  {clientOptions(clients.data, ticket.client).map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+            </Detail>
+            <Detail label="Level">
+              {(props) => <LevelSelect {...props} size="sm" value={ticket.level} disabled={update.isPending} onChange={(level) => update.mutate({ level })} />}
+            </Detail>
+          </div>
+        ) : (
+          <>
+            <Detail label="Client">
+              {ticket.client ? ticket.client.name : <span className="text-muted-foreground">{clientName(null)}</span>}
+            </Detail>
+            <Detail label="Level">{ticket.level}</Detail>
+          </>
+        )}
+        {update.error ? (
+          <Alert variant="destructive" className="col-span-2">
+            {errorText(update.error)}
+          </Alert>
+        ) : null}
+        <Detail label="First response">
           <SlaBadge name="first_response" target={ticket.first_response} compact />
-          {ticket.first_responded_at ? (
-            <span className="text-muted-foreground">Answered {formatDateTime(ticket.first_responded_at)}</span>
-          ) : ticket.first_response.due_at ? (
-            <span className="text-muted-foreground">Due {formatDateTime(ticket.first_response.due_at)}</span>
-          ) : null}
-        </div>
-      </Row>
-      <Row label="Resolution">
-        <div className="flex flex-col items-start gap-1">
+        </Detail>
+        <Detail label="Resolution">
           <SlaBadge name="resolution" target={ticket.resolution} compact />
-          {ticket.resolution.due_at ? <span className="text-muted-foreground">Due {formatDateTime(ticket.resolution.due_at)}</span> : null}
-        </div>
-      </Row>
-      <div className="grid grid-cols-2 gap-3">
-        <Row label={category === "done" ? "Time to resolve" : "Open for"}>
+        </Detail>
+        <Detail label={category === "done" ? "Time to resolve" : "Open for"}>
           <span className="tabular-nums">{hours(ticket.elapsed_hours)}</span>
-        </Row>
-        <Row label="Time logged">
+        </Detail>
+        <Detail label="Time logged">
           <span className="tabular-nums">{hours(ticket.logged_hours)}</span>
-        </Row>
+        </Detail>
+        {ticket.satisfaction !== null ? (
+          <div className="col-span-2">
+            <Detail label="Satisfaction">
+              <Stars value={ticket.satisfaction} />
+              {ticket.satisfaction_comment ? <p className="mt-1 whitespace-pre-wrap text-muted-foreground">“{ticket.satisfaction_comment}”</p> : null}
+            </Detail>
+          </div>
+        ) : null}
       </div>
-      {canWrite ? <QuickTimeLog issueKey={issueKey} onLogged={onTimeLogged} /> : null}
-      {ticket.satisfaction !== null ? (
-        <Row label="Satisfaction">
-          <Stars value={ticket.satisfaction} />
-          {ticket.satisfaction_comment ? <p className="mt-1 whitespace-pre-wrap text-muted-foreground">“{ticket.satisfaction_comment}”</p> : null}
-        </Row>
+      {canWrite ? (
+        <Collapsible open={logging} onOpenChange={setLogging} className="flex flex-col gap-2">
+          <CollapsibleTrigger asChild>
+            <Button variant="outline" size="sm" className="justify-between">
+              <span className="inline-flex items-center gap-2">
+                <ClockIcon aria-hidden />
+                Log time
+              </span>
+              <ChevronDownIcon aria-hidden className={logging ? "rotate-180" : undefined} />
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <QuickTimeLog issueKey={issueKey} onLogged={onTimeLogged} onCancel={() => setLogging(false)} />
+          </CollapsibleContent>
+        </Collapsible>
       ) : null}
-      <p className="text-xs text-muted-foreground">
-        Replies reach the requester by notification. Internal notes and logged time stay inside the team.
-      </p>
+      <Collapsible open={more} onOpenChange={setMore} className="flex flex-col gap-2">
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" size="sm" className="-mx-2 justify-between text-muted-foreground">
+            {more ? "Hide due times and contact" : "Show due times and contact"}
+            <ChevronDownIcon aria-hidden className={more ? "rotate-180" : undefined} />
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-3">
+          <Detail label="Requester's email">
+            <a href={`mailto:${ticket.requester.email}`} className="block truncate text-primary hover:underline">
+              {ticket.requester.email}
+            </a>
+          </Detail>
+          <Detail label="First response target">
+            {ticket.first_responded_at ? (
+              <>Answered {formatDateTime(ticket.first_responded_at)}</>
+            ) : ticket.first_response.due_at ? (
+              <>Due {formatDateTime(ticket.first_response.due_at)}</>
+            ) : (
+              <span className="text-muted-foreground">No target</span>
+            )}
+          </Detail>
+          <Detail label="Resolution target">
+            {ticket.resolution.due_at ? <>Due {formatDateTime(ticket.resolution.due_at)}</> : <span className="text-muted-foreground">No target</span>}
+          </Detail>
+          <p className="text-xs text-muted-foreground">
+            Replies reach the requester by notification. Internal notes and logged time stay inside the team.
+          </p>
+        </CollapsibleContent>
+      </Collapsible>
     </section>
   );
 }
 
 /** A small form for the existing time-log route; the Time tab below lists and edits every entry. */
-function QuickTimeLog({ issueKey, onLogged }: { issueKey: string; onLogged: () => void }) {
+function QuickTimeLog({ issueKey, onLogged, onCancel }: { issueKey: string; onLogged: () => void; onCancel: () => void }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState({ hours: "", log_date: todayIso(), start_time: "", end_time: "", note: "" });
-  const [logged, setLogged] = useState<string | null>(null);
   const span = spanHours(form.start_time, form.end_time);
   const badSpan = Boolean(form.start_time && form.end_time && span <= 0);
   const add = useMutation({
@@ -162,7 +200,7 @@ function QuickTimeLog({ issueKey, onLogged }: { issueKey: string; onLogged: () =
         is_billable: true,
       }),
     onSuccess: () => {
-      setLogged(`${hours(form.hours ? Number(form.hours) : span)} logged.`);
+      notify.success(`${hours(form.hours ? Number(form.hours) : span)} logged.`);
       setForm({ ...form, hours: "", start_time: "", end_time: "", note: "" });
       void queryClient.invalidateQueries({ queryKey: ["time-logs", issueKey] });
       void queryClient.invalidateQueries({ queryKey: ["timesheet"] });
@@ -175,93 +213,73 @@ function QuickTimeLog({ issueKey, onLogged }: { issueKey: string; onLogged: () =
   return (
     <form
       aria-label="Log time on this ticket"
-      className="flex flex-col gap-2 rounded-md border bg-muted/40 p-3"
+      className="flex flex-col gap-3 rounded-md border bg-muted/40 p-3"
       onSubmit={(e) => {
         e.preventDefault();
-        setLogged(null);
         add.mutate();
       }}
     >
-      <span className="text-xs font-medium text-muted-foreground">Log time</span>
-      <div className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2">
-        <label className="flex flex-col gap-1 text-xs font-medium">
-          Hours
-          <Input
-            type="number"
-            min={0.25}
-            max={24}
-            step={0.25}
-            required={!(span > 0)}
-            placeholder={span > 0 ? String(span) : undefined}
-            className="h-9 px-2"
-            value={form.hours}
-            onChange={(e) => setForm({ ...form, hours: e.target.value })}
-          />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium">
-          Day
-          <Input
-            type="date"
-            max={todayIso()}
-            required
-            className="h-9 px-2"
-            value={form.log_date}
-            onChange={(e) => setForm({ ...form, log_date: e.target.value })}
-          />
-        </label>
+      <p className="text-xs text-muted-foreground">Give the hours, or a start and end time.</p>
+      <div className="grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2">
+        <Field compact label="Hours">
+          {(props) => (
+            <Input
+              {...props}
+              type="number"
+              min={0.25}
+              max={24}
+              step={0.25}
+              required={!(span > 0)}
+              placeholder={span > 0 ? String(span) : undefined}
+              className="px-2"
+              value={form.hours}
+              onChange={(e) => setForm({ ...form, hours: e.target.value })}
+            />
+          )}
+        </Field>
+        <Field compact label="Day">
+          {(props) => (
+            <Input
+              {...props}
+              type="date"
+              max={todayIso()}
+              required
+              className="px-2"
+              value={form.log_date}
+              onChange={(e) => setForm({ ...form, log_date: e.target.value })}
+            />
+          )}
+        </Field>
       </div>
       <div className="grid grid-cols-2 gap-2">
-        <label className="flex flex-col gap-1 text-xs font-medium">
-          <span>
-            From <span className="font-normal text-muted-foreground">(optional)</span>
-          </span>
-          <Input type="time" className="h-9 px-2" value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} />
-        </label>
-        <label className="flex flex-col gap-1 text-xs font-medium">
-          To
-          <Input
-            type="time"
-            className="h-9 px-2"
-            disabled={!form.start_time}
-            aria-invalid={badSpan || undefined}
-            value={form.start_time ? form.end_time : ""}
-            onChange={(e) => setForm({ ...form, end_time: e.target.value })}
-          />
-        </label>
+        <Field compact label="From" optional>
+          {(props) => <Input {...props} type="time" className="px-2" value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} />}
+        </Field>
+        <Field compact label="To" error={badSpan ? "Must be after the start time." : undefined}>
+          {(props) => (
+            <Input
+              {...props}
+              type="time"
+              className="px-2"
+              disabled={!form.start_time}
+              value={form.start_time ? form.end_time : ""}
+              onChange={(e) => setForm({ ...form, end_time: e.target.value })}
+            />
+          )}
+        </Field>
       </div>
-      <label className="flex flex-col gap-1 text-xs font-medium">
-        Note (optional)
-        <Input className="h-9 px-2" value={form.note} maxLength={500} onChange={(e) => setForm({ ...form, note: e.target.value })} />
-      </label>
-      {badSpan ? <p className="text-xs text-danger">The end time must be after the start time.</p> : null}
+      <Field compact label="Note" optional>
+        {(props) => <Input {...props} className="px-2" value={form.note} maxLength={500} onChange={(e) => setForm({ ...form, note: e.target.value })} />}
+      </Field>
       {add.error ? <Alert variant="destructive">{errorText(add.error)}</Alert> : null}
-      {logged ? (
-        <p role="status" className="text-xs text-muted-foreground">
-          {logged}
-        </p>
-      ) : null}
-      <Button type="submit" size="sm" variant="outline" disabled={add.isPending || badSpan || !(form.hours || span > 0)}>
-        {add.isPending ? "Logging…" : "Log time"}
-      </Button>
+      <FormActions>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+        <Button type="submit" size="sm" disabled={add.isPending || badSpan || !(form.hours || span > 0)}>
+          {add.isPending ? "Saving…" : "Save time"}
+        </Button>
+      </FormActions>
     </form>
-  );
-}
-
-function Row({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-0.5">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <div>{children}</div>
-    </div>
-  );
-}
-
-/** A row whose content is a single form control, labelled by the caption. */
-function ControlRow({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <label className="flex flex-col gap-0.5">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      {children}
-    </label>
   );
 }

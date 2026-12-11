@@ -1,32 +1,36 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { InboxIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
-import { IssueLink, Person, PriorityIcon, StatusBadge } from "@/components/issue/bits";
-import { EmptyState, ErrorState, Loading } from "@/components/page";
+import { DataTable } from "@/components/data-table";
+import { FilterBar, FilterSelect } from "@/components/filter-bar";
+import { IssueLink, PriorityIcon, StatusBadge } from "@/components/issue/bits";
+import { EmptyState, ErrorState, TableSkeleton } from "@/components/page";
 import { useProject } from "@/components/project/context";
-import { SlaBadge, WaitingOnBadge } from "@/components/tickets/bits";
+import { LevelBadge, SlaBadge, WaitingOnBadge } from "@/components/tickets/bits";
 import { useClients } from "@/components/tickets/client-data";
 import { useServiceDesk } from "@/components/tickets/desk-data";
 import { Alert } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UserAvatar } from "@/components/user-avatar";
 import { apiGet } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
 import { NO_CLIENT, QUEUE_VIEWS, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
-import type { ClientRef, QueueItem, QueuePage, QueueView, SupportLevel } from "@/lib/types";
+import type { Assignee, ClientRef, QueueItem, QueuePage, QueueView, SupportLevel } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const EMPTY: Record<QueueView, string> = {
-  open: "No open tickets. Nice work.",
-  unassigned: "Every open ticket has someone on it.",
-  mine: "No open tickets are assigned to you.",
-  breached: "No ticket has missed its SLA target.",
-  waiting_on_requester: "No ticket is waiting on a requester.",
-  resolved: "No resolved tickets yet.",
+const EMPTY: Record<QueueView, { title: string; text: string }> = {
+  open: { title: "No open tickets", text: "Nothing is waiting. New requests from the help portal show up here." },
+  unassigned: { title: "Nothing unassigned", text: "Every open ticket has someone on it." },
+  mine: { title: "Nothing assigned to you", text: "Take one from “Unassigned”, or ask a colleague to assign you a ticket." },
+  breached: { title: "No SLA breached", text: "No open ticket has missed its first response or resolution target." },
+  waiting_on_requester: { title: "Nothing waiting on a requester", text: "Tickets move here after the team replies and until the requester answers." },
+  resolved: { title: "No resolved tickets yet", text: "Tickets show here once their status is a “done” status." },
 };
 
 export default function QueuePage() {
@@ -77,8 +81,10 @@ export default function QueuePage() {
     clientChoices.push({ id: clientId, name: linkedClient?.name ?? "Chosen client" });
   }
 
+  const clearFilters = () => setParam({ request_type_id: "", client_id: "", level: "" });
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4">
       {!project.service_desk_enabled ? (
         <Alert variant="info">
           The help portal is off for this project, so no new tickets arrive.
@@ -92,199 +98,196 @@ export default function QueuePage() {
           ) : null}
         </Alert>
       ) : null}
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <nav aria-label="Queue views" className="-mx-1 flex flex-wrap gap-1">
-          {QUEUE_VIEWS.map((item) => {
-            const count = item.value === "resolved" ? undefined : counts?.[item.value];
-            const active = item.value === view;
-            return (
-              <button
-                key={item.value}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setParam({ view: item.value === "open" ? "" : item.value })}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground",
-                  active && "bg-accent font-medium text-foreground",
-                )}
-              >
-                {item.label}
-                {count !== undefined ? (
-                  <span
-                    className={cn(
-                      "rounded-full bg-muted px-1.5 text-xs tabular-nums",
-                      item.value === "breached" && count > 0 && "bg-danger/15 font-medium text-danger",
-                    )}
-                  >
-                    {count}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
-        </nav>
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Request type
-            <NativeSelect className="h-9 w-48 text-foreground" value={requestType} onChange={(e) => setParam({ request_type_id: e.target.value })}>
-              <option value="">All types</option>
-              {types.map((type) => (
-                <option key={type.id} value={type.id}>
-                  {type.name}
-                  {type.is_active ? "" : " (inactive)"}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Client
-            <NativeSelect className="h-9 w-44 text-foreground" value={clientId} onChange={(e) => setParam({ client_id: e.target.value })}>
-              <option value="">All clients</option>
-              <option value={NO_CLIENT}>No client</option>
-              {clientChoices.map((client) => (
-                <option key={client.id} value={client.id}>
-                  {client.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
-          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-            Level
-            <NativeSelect className="h-9 w-32 text-foreground" value={level} onChange={(e) => setParam({ level: e.target.value })}>
-              <option value="">All levels</option>
-              {SUPPORT_LEVELS.map((value) => (
-                <option key={value} value={value}>
-                  {value}
-                </option>
-              ))}
-            </NativeSelect>
-          </label>
-          {filtered ? (
-            <Button variant="ghost" size="sm" onClick={() => setParam({ request_type_id: "", client_id: "", level: "" })}>
-              Clear filters
-            </Button>
-          ) : null}
+      {/* The views are tabs of this one page; which one is open is kept in the address (?view=). */}
+      <Tabs value={view} onValueChange={(next) => setParam({ view: next === "open" ? "" : next })} className="min-w-0 gap-4">
+        <div className="-mx-1 overflow-x-auto px-1 pb-px [scrollbar-width:thin]">
+          <TabsList variant="line" aria-label="Queue views" className="w-max min-w-full justify-start border-b">
+            {QUEUE_VIEWS.map((item) => {
+              const count = item.value === "resolved" ? undefined : counts?.[item.value];
+              return (
+                <TabsTrigger key={item.value} value={item.value} className="flex-none px-3">
+                  {item.label}
+                  {count !== undefined ? (
+                    <span
+                      className={cn(
+                        "rounded-full bg-muted px-1.5 text-xs font-normal text-muted-foreground tabular-nums",
+                        item.value === "breached" && count > 0 && "bg-destructive/10 font-semibold text-destructive",
+                      )}
+                    >
+                      {count}
+                      <span className="sr-only"> tickets</span>
+                    </span>
+                  ) : null}
+                </TabsTrigger>
+              );
+            })}
+          </TabsList>
         </div>
-      </div>
-      {query.isPending ? (
-        <Loading />
-      ) : query.error ? (
-        <ErrorState error={query.error} />
-      ) : items.length === 0 ? (
-        <EmptyState title={filtered ? "Nothing matches these filters" : "Nothing here"}>{EMPTY[view]}</EmptyState>
-      ) : (
-        <>
-          <QueueTable items={items} />
-          {query.hasNextPage ? (
-            <Button variant="outline" className="self-center" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
-              {query.isFetchingNextPage ? "Loading…" : "Load more"}
-            </Button>
-          ) : null}
-        </>
-      )}
+        <FilterBar label="Filter tickets" active={filtered} onClear={clearFilters} className="mb-0">
+          <FilterSelect
+            label="Request type"
+            allLabel="All types"
+            value={requestType || null}
+            onValueChange={(value) => setParam({ request_type_id: value ?? "" })}
+            options={types.map((type) => ({ value: type.id, label: `${type.name}${type.is_active ? "" : " (inactive)"}` }))}
+          />
+          <NativeSelect
+            aria-label="Client"
+            size="sm"
+            wrapperClassName="w-44"
+            className={cn(clientId && "border-primary")}
+            value={clientId}
+            onChange={(e) => setParam({ client_id: e.target.value })}
+          >
+            <option value="">All clients</option>
+            <option value={NO_CLIENT}>No client</option>
+            {clientChoices.map((client) => (
+              <option key={client.id} value={client.id}>
+                {client.name}
+              </option>
+            ))}
+          </NativeSelect>
+          <FilterSelect
+            label="Level"
+            allLabel="All levels"
+            className="min-w-32"
+            value={level || null}
+            onValueChange={(value) => setParam({ level: value ?? "" })}
+            options={SUPPORT_LEVELS.map((value) => ({ value, label: value }))}
+          />
+        </FilterBar>
+        <TabsContent value={view} className="flex min-w-0 flex-col gap-4">
+          {query.isPending ? (
+            <TableSkeleton rows={6} columns={5} />
+          ) : query.error ? (
+            <ErrorState error={query.error} onRetry={() => void query.refetch()} />
+          ) : items.length === 0 ? (
+            filtered ? (
+              <EmptyState
+                compact
+                title="No tickets match these filters"
+                action={
+                  <Button variant="outline" size="sm" onClick={clearFilters}>
+                    <XIcon aria-hidden />
+                    Clear filters
+                  </Button>
+                }
+              >
+                Try another request type, client or level.
+              </EmptyState>
+            ) : (
+              <EmptyState icon={<InboxIcon />} title={EMPTY[view].title}>
+                {EMPTY[view].text}
+              </EmptyState>
+            )
+          ) : (
+            <>
+              <QueueTable items={items} />
+              {query.hasNextPage ? (
+                <Button variant="outline" className="self-center" disabled={query.isFetchingNextPage} onClick={() => void query.fetchNextPage()}>
+                  {query.isFetchingNextPage ? "Loading more…" : "Load more"}
+                </Button>
+              ) : null}
+            </>
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
 
-function QueueTable({ items }: { items: QueueItem[] }) {
+/** Who has the ticket: a small avatar and the name, or "Unassigned" in grey. */
+function Agent({ person }: { person: Assignee | null }) {
+  if (!person) return <span className="text-muted-foreground">Unassigned</span>;
   return (
-    <>
-      <div className="relative hidden overflow-x-auto rounded-lg border md:block">
-        <table className="w-full text-left text-sm">
-          <caption className="sr-only">Tickets, most urgent first</caption>
-          <thead className="bg-muted/50 text-muted-foreground">
-            <tr>
-              <th scope="col" className="w-24 px-3 py-2 font-medium">Key</th>
-              <th scope="col" className="px-3 py-2 font-medium">Request</th>
-              <th scope="col" className="w-40 px-3 py-2 font-medium">Requester and client</th>
-              <th scope="col" className="w-16 px-3 py-2 font-medium">Level</th>
-              <th scope="col" className="w-40 px-3 py-2 font-medium">Assignee</th>
-              <th scope="col" className="w-36 px-3 py-2 font-medium">Status</th>
-              <th scope="col" className="w-48 px-3 py-2 font-medium">SLA</th>
-            </tr>
-          </thead>
-          <tbody>
-            {items.map(({ issue, ticket }) => (
-              <tr key={issue.id} className="border-t align-top hover:bg-accent/50">
-                <td className="whitespace-nowrap px-3 py-2 font-mono text-muted-foreground">
-                  <PriorityIcon priority={issue.priority} /> <IssueLink issueKey={issue.key} />
-                </td>
-                <td className="px-3 py-2">
-                  <IssueLink issueKey={issue.key} className="font-medium">
-                    {issue.title}
-                  </IssueLink>
-                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    {ticket.request_type ? <span>{ticket.request_type.name}</span> : <span>No request type</span>}
-                    <span aria-hidden>·</span>
-                    <span>raised {relativeTime(ticket.created_at)}</span>
-                  </div>
-                </td>
-                <td className="px-3 py-2">
-                  {ticket.requester.display_name}
-                  <div className="text-xs text-muted-foreground">{clientName(ticket.client)}</div>
-                </td>
-                <td className="px-3 py-2">
-                  <LevelBadge level={ticket.level} />
-                </td>
-                <td className="px-3 py-2">
-                  <Person person={issue.assignee} />
-                </td>
-                <td className="px-3 py-2">
-                  <div className="flex flex-col items-start gap-1">
-                    <StatusBadge status={issue.status} />
-                    {issue.status.category !== "done" ? <WaitingOnBadge waitingOn={ticket.waiting_on} audience="agent" /> : null}
-                  </div>
-                </td>
-                <td className="px-3 py-2">
-                  <div className="flex flex-col items-start gap-1">
-                    <SlaBadge name="first_response" target={ticket.first_response} />
-                    <SlaBadge name="resolution" target={ticket.resolution} />
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      <ul className="flex flex-col gap-2 md:hidden">
-        {items.map(({ issue, ticket }) => (
-          <li key={issue.id} className="flex flex-col gap-2 rounded-lg border p-3">
-            <div className="flex items-center justify-between gap-2 text-sm">
-              <span className="font-mono text-muted-foreground">
-                <PriorityIcon priority={issue.priority} /> {issue.key}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <LevelBadge level={ticket.level} />
-                <StatusBadge status={issue.status} />
-              </span>
-            </div>
-            <IssueLink issueKey={issue.key} className="font-medium">
-              {issue.title}
-            </IssueLink>
-            <div className="text-sm text-muted-foreground">
-              {ticket.requester.display_name} · {clientName(ticket.client)}
-              {ticket.request_type ? ` · ${ticket.request_type.name}` : ""}
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {issue.status.category !== "done" ? <WaitingOnBadge waitingOn={ticket.waiting_on} audience="agent" /> : null}
-              <SlaBadge name="first_response" target={ticket.first_response} />
-              <SlaBadge name="resolution" target={ticket.resolution} />
-            </div>
-            <div className="text-sm">
-              <Person person={issue.assignee} />
-            </div>
-          </li>
-        ))}
-      </ul>
-    </>
+    <span className="inline-flex min-w-0 items-center gap-1.5">
+      <UserAvatar name={person.display_name} />
+      <span className="min-w-0 break-words whitespace-normal">
+        {person.display_name}
+        {person.is_member === false || person.is_active === false ? <span className="text-muted-foreground"> (no longer a member)</span> : null}
+      </span>
+    </span>
   );
 }
 
-function LevelBadge({ level }: { level: SupportLevel }) {
+/**
+ * One table for every width. On a phone it keeps what the ticket is and its status; the
+ * requester, level, assignee and SLA move under the title, so nothing is lost.
+ */
+function QueueTable({ items }: { items: QueueItem[] }) {
   return (
-    <Badge title={`Support level ${level}`}>
-      <span className="sr-only">Level </span>
-      {level}
-    </Badge>
+    <DataTable
+      caption="Tickets, most urgent first"
+      rows={items}
+      rowKey={({ issue }) => issue.id}
+      columns={[
+        {
+          key: "request",
+          header: "Request",
+          rowHeader: true,
+          cell: ({ issue, ticket }) => (
+            <div className="flex min-w-0 flex-col gap-1">
+              <span className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-muted-foreground">
+                <PriorityIcon priority={issue.priority} />
+                {issue.key}
+                <LevelBadge level={ticket.level} className="font-sans md:hidden" />
+              </span>
+              <IssueLink issueKey={issue.key} className="font-medium break-words">
+                {issue.title}
+              </IssueLink>
+              <span className="text-xs text-muted-foreground">
+                {ticket.request_type ? ticket.request_type.name : "No request type"} · raised {relativeTime(ticket.created_at)}
+              </span>
+              <span className="text-xs text-muted-foreground md:hidden">
+                {ticket.requester.display_name} · {clientName(ticket.client)}
+              </span>
+              <span className="flex flex-wrap items-center gap-1.5 md:hidden">
+                {issue.status.category !== "done" ? <WaitingOnBadge waitingOn={ticket.waiting_on} audience="agent" /> : null}
+                <SlaBadge name="first_response" target={ticket.first_response} />
+                <SlaBadge name="resolution" target={ticket.resolution} />
+              </span>
+              <span className="text-sm lg:hidden">
+                <Agent person={issue.assignee} />
+              </span>
+            </div>
+          ),
+        },
+        {
+          key: "requester",
+          header: "Requester and client",
+          hideBelow: "md",
+          className: "whitespace-normal",
+          cell: ({ ticket }) => (
+            <>
+              {ticket.requester.display_name}
+              <div className="text-xs text-muted-foreground">{clientName(ticket.client)}</div>
+            </>
+          ),
+        },
+        { key: "level", header: "Level", hideBelow: "md", cell: ({ ticket }) => <LevelBadge level={ticket.level} /> },
+        { key: "assignee", header: "Assignee", hideBelow: "lg", cell: ({ issue }) => <Agent person={issue.assignee} /> },
+        {
+          key: "status",
+          header: "Status",
+          cell: ({ issue, ticket }) => (
+            <div className="flex flex-col items-start gap-1">
+              <StatusBadge status={issue.status} />
+              {issue.status.category !== "done" ? <WaitingOnBadge waitingOn={ticket.waiting_on} audience="agent" className="max-md:hidden" /> : null}
+            </div>
+          ),
+        },
+        {
+          key: "sla",
+          header: "SLA",
+          hideBelow: "md",
+          cell: ({ ticket }) => (
+            <div className="flex flex-col items-start gap-1">
+              <SlaBadge name="first_response" target={ticket.first_response} />
+              <SlaBadge name="resolution" target={ticket.resolution} />
+            </div>
+          ),
+        },
+      ]}
+    />
   );
 }

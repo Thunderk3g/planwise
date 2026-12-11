@@ -1,7 +1,8 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { LockIcon, MessageSquareReplyIcon, SendIcon } from "lucide-react";
+import { useId, useState } from "react";
 
 import { useConfirm } from "@/components/confirm-dialog";
 import { FormActions } from "@/components/form";
@@ -14,6 +15,7 @@ import { UserAvatar } from "@/components/user-avatar";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/format";
@@ -69,45 +71,18 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
   const label = !isTicket ? "Add a comment" : internal ? "Add an internal note" : `Reply to ${issue.ticket!.requester.display_name}`;
   return (
     <form
-      className={cn("flex flex-col gap-2", isTicket && internal && "rounded-lg border border-warning/60 bg-warning/10 p-3")}
+      className={cn(
+        "flex flex-col gap-2",
+        // On a ticket the composer is a box, and the box turns amber for an internal note.
+        isTicket && "rounded-lg border p-3",
+        isTicket && (internal ? "border-warning/60 bg-warning/10" : "bg-card"),
+      )}
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate();
       }}
     >
-      {isTicket ? (
-        <fieldset className="flex flex-col gap-1.5">
-          <legend className="sr-only">Who sees this</legend>
-          <div className="inline-flex self-start rounded-md border bg-card p-0.5 shadow-xs">
-            {[
-              { value: false, label: "Reply to requester" },
-              { value: true, label: "Internal note" },
-            ].map((option) => (
-              <label
-                key={option.label}
-                className={cn(
-                  "cursor-pointer rounded-sm px-3 py-1.5 text-sm has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/50",
-                  internal === option.value ? "bg-selected font-medium text-selected-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <input
-                  type="radio"
-                  name={`comment-visibility-${issue.id}`}
-                  className="sr-only"
-                  checked={internal === option.value}
-                  onChange={() => setInternal(option.value)}
-                />
-                {option.label}
-              </label>
-            ))}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {internal
-              ? "Only people in this project see internal notes. The requester isn't told."
-              : `${issue.ticket!.requester.display_name} sees this reply in the help portal and gets a notification.`}
-          </p>
-        </fieldset>
-      ) : null}
+      {isTicket ? <AudienceSwitch internal={internal} onChange={setInternal} requester={issue.ticket!.requester.display_name} /> : null}
       <MarkdownEditor
         label={label}
         value={draft.value}
@@ -119,11 +94,71 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
       />
       {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
       <FormActions className="sm:justify-start">
-        <Button type="submit" disabled={save.isPending || !draft.value.trim()}>
+        <Button
+          type="submit"
+          disabled={save.isPending || !draft.value.trim()}
+          className={cn(isTicket && internal && "bg-warning text-background hover:bg-warning/90")}
+        >
+          {!isTicket ? null : internal ? <LockIcon aria-hidden /> : <SendIcon aria-hidden />}
           {save.isPending ? "Posting…" : !isTicket ? "Comment" : internal ? "Add internal note" : "Send reply"}
         </Button>
       </FormActions>
     </form>
+  );
+}
+
+/**
+ * On a ticket: who the comment is for. Two cards, one chosen; each says in a line who will see
+ * it. The internal one turns amber, like the composer around it and the note once posted.
+ */
+function AudienceSwitch({ internal, onChange, requester }: { internal: boolean; onChange: (internal: boolean) => void; requester: string }) {
+  const id = useId();
+  const options = [
+    {
+      value: "reply",
+      label: "Reply to requester",
+      description: `${requester} sees it in the help portal and gets a notification.`,
+      icon: MessageSquareReplyIcon,
+      checked: "has-data-[state=checked]:border-primary has-data-[state=checked]:bg-selected",
+    },
+    {
+      value: "internal",
+      label: "Internal note",
+      description: "Only people in this project see it. The requester isn't told.",
+      icon: LockIcon,
+      checked: "has-data-[state=checked]:border-warning has-data-[state=checked]:bg-warning/15",
+    },
+  ];
+  return (
+    <RadioGroup
+      aria-label="Who sees this"
+      value={internal ? "internal" : "reply"}
+      onValueChange={(value) => onChange(value === "internal")}
+      className="grid gap-2 sm:grid-cols-2"
+    >
+      {options.map((option) => {
+        const Icon = option.icon;
+        return (
+          <label
+            key={option.value}
+            htmlFor={`${id}-${option.value}`}
+            className={cn(
+              "flex cursor-pointer items-start gap-2.5 rounded-lg border bg-card p-3 hover:border-ring has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
+              option.checked,
+            )}
+          >
+            <RadioGroupItem id={`${id}-${option.value}`} value={option.value} className="mt-0.5" />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="flex items-center gap-1.5 text-sm leading-snug font-semibold">
+                <Icon aria-hidden className="size-4 shrink-0" />
+                {option.label}
+              </span>
+              <span className="text-xs text-muted-foreground">{option.description}</span>
+            </span>
+          </label>
+        );
+      })}
+    </RadioGroup>
   );
 }
 

@@ -36,13 +36,38 @@ test("a requester lands in the portal, raises a ticket, follows it and resolves 
   await page.getByRole("link", { name: title }).click();
   await expect(page).toHaveURL(ticketUrl);
   await page.getByRole("button", { name: "Mark as resolved" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Mark as resolved" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Mark as resolved" }).click();
   await expect(page.getByText("How did we do?")).toBeVisible();
   await page.goto("/portal/tickets?state=closed");
   await expect(page.getByRole("link", { name: title })).toBeVisible();
   await page.goto("/portal/tickets?state=open");
   await expect(page.getByRole("link", { name: OLD_TICKET })).toBeVisible();
   await expect(page.getByRole("link", { name: title })).toHaveCount(0);
+});
+
+test("a requester has their own settings page in the portal", async ({ page }) => {
+  await signIn(page, "requester");
+  await page.getByRole("button", { name: /^Account:/ }).click();
+  await page.getByRole("menuitem", { name: "Your settings" }).click();
+  await expect(page).toHaveURL(/\/portal\/settings$/);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Your settings");
+  // It is a portal page: no way into the projects from it.
+  await expect(page.getByRole("link", { name: "Projects" })).toHaveCount(0);
+  await expect(page.getByLabel("Current password")).toBeVisible();
+  await expect(page.getByLabel("New password")).toBeVisible();
+
+  // A choice saves at once, with no Save button. Then put it back. (The desktop and phone runs
+  // share this account, so the check is on what was sent and answered, not on a reload.)
+  const emailMe = page.getByLabel("Email me");
+  const saved = (mode: string) =>
+    page.waitForResponse((r) => r.url().endsWith("/api/v1/me/preferences") && r.request().method() === "PUT" && r.request().postDataJSON().email_mode === mode);
+  const daily = saved("daily");
+  await choose(page, emailMe, "Once a day, as a summary at 08:00");
+  expect((await daily).ok()).toBe(true);
+  await expect(page.getByText("Notification settings saved.").first()).toBeVisible();
+  const immediate = saved("immediate");
+  await choose(page, emailMe, "Right away, for each update");
+  expect((await immediate).ok()).toBe(true);
 });
 
 test("an agent answers from the queue; the requester sees the reply, not the internal note", async ({ browser }) => {
@@ -108,11 +133,16 @@ test("an admin adds a client and assigns it to a ticket", async ({ browser, page
 
   await signIn(page, "admin", "/admin/clients");
   const client = unique("Everest Trading");
-  await page.getByLabel("Client name").fill(client);
   await page.getByRole("button", { name: "Add client" }).click();
+  const dialog = page.getByRole("dialog", { name: "Add a client" });
+  await dialog.getByLabel("Client name").fill(client);
+  await dialog.getByRole("button", { name: "Add client" }).click();
+  await expect(dialog).toBeHidden();
+  // The name is the row's header cell; the cells after it are People, Projects, Open tickets
+  // (a phone hides the first two, so count the cells in the markup, not the visible ones).
   const row = page.getByRole("row", { name: new RegExp(client) });
   await expect(row).toBeVisible();
-  await expect(row.getByRole("cell").nth(3)).toHaveText("0");
+  await expect(row.locator("td").nth(2)).toHaveText("0");
 
   await page.goto(`/i/${key}`);
   const panel = page.getByRole("region", { name: "Help desk ticket" });
@@ -121,7 +151,7 @@ test("an admin adds a client and assigns it to a ticket", async ({ browser, page
   await expect(page.getByText(`changed the client from none to ${client}`)).toBeVisible();
 
   await page.goto("/admin/clients");
-  await expect(page.getByRole("row", { name: new RegExp(client) }).getByRole("cell").nth(3)).toHaveText("1");
+  await expect(page.getByRole("row", { name: new RegExp(client) }).locator("td").nth(2)).toHaveText("1");
   // The client picker for people offers it too.
   await page.goto("/admin");
   await page.getByRole("button", { name: "Invite someone" }).click();

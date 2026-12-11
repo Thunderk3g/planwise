@@ -1,22 +1,25 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { SendIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 import { Markdown } from "@/components/issue/bits";
 import { MarkdownEditor } from "@/components/markdown-editor";
-import { ErrorState, Loading, PageHeader } from "@/components/page";
+import { CardSkeleton, ErrorState, PageHeader, PageSkeleton } from "@/components/page";
 import { useMe } from "@/components/session";
+import { RequestTypeCards } from "@/components/tickets/portal-bits";
 import { portalKeys, useDesks, useRenderedMarkdown } from "@/components/tickets/portal-data";
 import { useDeskUploader } from "@/components/tickets/uploads";
-import { Alert } from "@/components/ui/alert";
+import { Alert, AlertActions } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { Field } from "@/components/form";
+import { Field, FormActions } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { apiPost, errorText, fieldErrors } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
+import { notify } from "@/lib/notify";
 import { ticketPath } from "@/lib/tickets";
 import type { PortalDesk, PortalRequestType, PortalTicket } from "@/lib/types";
 
@@ -26,16 +29,24 @@ export default function NewRequestPage() {
   const typeId = params.get("type") ?? "";
   const desks = useDesks();
 
-  if (desks.isPending) return <Loading />;
-  if (desks.error) return <ErrorState error={desks.error} />;
+  if (desks.isPending) {
+    return (
+      <PageSkeleton>
+        <CardSkeleton lines={6} className="max-w-3xl" />
+      </PageSkeleton>
+    );
+  }
+  if (desks.error) return <ErrorState error={desks.error} onRetry={() => void desks.refetch()} />;
   const desk = desks.data.find((d) => d.key === deskKey);
   if (!desk) {
     return (
       <Alert variant="destructive">
-        We can&apos;t find that help desk. It may have stopped taking requests.{" "}
-        <Link href="/portal" className="font-medium underline">
-          Choose a desk
-        </Link>
+        We can&apos;t find that help desk. It may have stopped taking requests.
+        <AlertActions>
+          <Button asChild size="sm" variant="outline">
+            <Link href="/portal">Choose a desk</Link>
+          </Button>
+        </AlertActions>
       </Alert>
     );
   }
@@ -47,20 +58,12 @@ export default function NewRequestPage() {
 function ChooseType({ desk }: { desk: PortalDesk }) {
   return (
     <>
-      <PageHeader title={desk.name} description="What do you need help with?" />
-      <ul className="flex flex-col divide-y rounded-lg border bg-card">
-        {desk.request_types.map((type) => (
-          <li key={type.id}>
-            <Link
-              href={`/portal/new?desk=${encodeURIComponent(desk.key)}&type=${encodeURIComponent(type.id)}`}
-              className="flex flex-col gap-0.5 px-4 py-3 hover:bg-accent"
-            >
-              <span className="font-medium">{type.name}</span>
-              {type.description ? <span className="text-sm text-muted-foreground">{type.description}</span> : null}
-            </Link>
-          </li>
-        ))}
-      </ul>
+      <PageHeader
+        breadcrumbs={[{ label: "Get help", href: "/portal" }, { label: desk.name }]}
+        title={desk.name}
+        description="What do you need help with? Choose the closest match."
+      />
+      <RequestTypeCards desk={desk} />
     </>
   );
 }
@@ -83,6 +86,7 @@ function RequestForm({ desk, type }: { desk: PortalDesk; type: PortalRequestType
       }),
     onSuccess: (ticket) => {
       draft.clear();
+      notify.success(`Request ${ticket.key} sent.`);
       queryClient.setQueryData(portalKeys.ticket(ticket.key), ticket);
       void queryClient.invalidateQueries({ queryKey: portalKeys.allTickets });
       router.push(ticketPath(ticket.key));
@@ -93,20 +97,19 @@ function RequestForm({ desk, type }: { desk: PortalDesk; type: PortalRequestType
 
   return (
     <>
-      <nav aria-label="Breadcrumb" className="mb-2 text-sm text-muted-foreground">
-        <Link href="/portal" className="hover:underline">
-          Get help
-        </Link>
-        {" / "}
-        <Link href={`/portal/new?desk=${encodeURIComponent(desk.key)}`} className="hover:underline">
-          {desk.name}
-        </Link>
-      </nav>
-      <PageHeader title={type.name} description={type.description || undefined} />
-      <Card>
-        <CardContent className="pt-6">
+      <PageHeader
+        breadcrumbs={[
+          { label: "Get help", href: "/portal" },
+          { label: desk.name, href: `/portal/new?desk=${encodeURIComponent(desk.key)}` },
+          { label: type.name },
+        ]}
+        title={type.name}
+        description={type.description || "Tell us what you need. The team answers here and we let you know."}
+      />
+      <Card className="max-w-3xl">
+        <CardContent>
           <form
-            className="flex flex-col gap-4"
+            className="flex flex-col gap-5"
             onSubmit={(e) => {
               e.preventDefault();
               submit.mutate();
@@ -127,7 +130,7 @@ function RequestForm({ desk, type }: { desk: PortalDesk; type: PortalRequestType
               )}
             </Field>
             <div className="flex flex-col gap-1.5">
-              <span aria-hidden className="text-sm font-medium">
+              <span aria-hidden className="text-sm leading-snug font-medium">
                 Details
               </span>
               {type.form_hint ? (
@@ -140,21 +143,26 @@ function RequestForm({ desk, type }: { desk: PortalDesk; type: PortalRequestType
                 value={draft.value.description}
                 onChange={(description) => draft.setValue({ ...draft.value, description })}
                 onUpload={uploader}
-                rows={10}
+                rows={8}
                 describedBy={type.form_hint ? "description-hint" : undefined}
                 placeholder="What happened, what you expected, and anything you've tried. You can attach screenshots."
               />
-              {errors.description ? <p className="text-sm text-danger">{errors.description}</p> : null}
+              {errors.description ? (
+                <p role="alert" className="text-sm text-destructive">
+                  {errors.description}
+                </p>
+              ) : null}
             </div>
             {otherError ? <Alert variant="destructive">{errorText(submit.error)}</Alert> : null}
-            <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={submit.isPending || !draft.value.title.trim()}>
-                {submit.isPending ? "Sending…" : "Send request"}
-              </Button>
+            <FormActions>
               <Button variant="ghost" onClick={() => router.push("/portal")}>
                 Cancel
               </Button>
-            </div>
+              <Button type="submit" disabled={submit.isPending || !draft.value.title.trim()}>
+                <SendIcon aria-hidden />
+                {submit.isPending ? "Sending…" : "Send request"}
+              </Button>
+            </FormActions>
           </form>
         </CardContent>
       </Card>
