@@ -16,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
+import { pollEvery } from "@/lib/polling";
 import { NO_CLIENT, QUEUE_VIEWS, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
 import type { ClientRef, QueueItem, QueuePage, QueueView, SupportLevel } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -65,7 +66,8 @@ export default function QueuePage() {
     },
     initialPageParam: "",
     getNextPageParam: (last) => last.next_cursor ?? undefined,
-    refetchInterval: 60_000,
+    // A failed refresh slows the polling down; it never stops it.
+    refetchInterval: pollEvery(60_000),
   });
   const counts = query.data?.pages[0]?.counts;
   const items = query.data?.pages.flatMap((p) => p.items) ?? [];
@@ -166,9 +168,15 @@ export default function QueuePage() {
           ) : null}
         </div>
       </div>
+      {query.error && query.data ? (
+        <Alert tone="warn">
+          Can&apos;t refresh the queue right now. Planwise keeps trying; what you see may be out of date.
+        </Alert>
+      ) : null}
       {query.isPending ? (
         <Loading />
-      ) : query.error ? (
+      ) : !query.data ? (
+        // A failed refresh must not take a loaded queue away: only a queue that never loaded shows the error.
         <ErrorState error={query.error} />
       ) : items.length === 0 ? (
         <EmptyState title={filtered ? "Nothing matches these filters" : "Nothing here"}>{EMPTY[view]}</EmptyState>
