@@ -5,13 +5,16 @@
  * to due date coloured by status, a line for today and arrows for "waits for" links.
  * Dates are changed on the task page.
  */
+import { ChartGanttIcon } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useRef, useState } from "react";
 
-import { EmptyState, ErrorState, Loading } from "@/components/page";
+import { SwitchField } from "@/components/form";
+import { EmptyState, ErrorState } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { useOutline } from "@/components/project/planning";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
 import { isOverdue } from "@/lib/issues";
 import type { Issue, Outline } from "@/lib/types";
@@ -68,7 +71,15 @@ function buildRows(data: Outline, hideDone: boolean): Row[] {
   return rows;
 }
 
-const BAR = { todo: "bg-slate-400", in_progress: "bg-blue-500", done: "bg-green-600" } as const;
+// The chart tokens, so the bars read in light and in dark: grey = not started, blue = in
+// progress, green = done; red (the token for problems) = overdue. Each sets its own text
+// colour, because white is too faint on the grey and on the dark theme's brighter colours.
+const BAR = {
+  todo: "bg-chart-3 text-foreground dark:text-background",
+  in_progress: "bg-chart-1 text-white dark:text-background",
+  done: "bg-chart-2 text-white dark:text-background",
+} as const;
+const LATE = "bg-destructive text-white dark:text-background";
 
 export default function GanttPage() {
   const { project } = useProject();
@@ -85,14 +96,45 @@ export default function GanttPage() {
     observer.current.observe(node);
   }, []);
 
-  if (outline.isPending) return <Loading />;
-  if (outline.error) return <ErrorState error={outline.error} />;
+  if (outline.isPending) {
+    return (
+      <div role="status" aria-busy="true" className="flex flex-col gap-3">
+        <span className="sr-only">Loading the Gantt chart</span>
+        <Skeleton className="h-8 w-72 max-w-full" />
+        <Skeleton className="h-80 w-full rounded-lg" />
+      </div>
+    );
+  }
+  if (outline.error) return <ErrorState error={outline.error} onRetry={() => void outline.refetch()} />;
   const data = outline.data;
   const rows = buildRows(data, hideDone);
   const dated = rows.filter((r) => r.start && r.end);
   if (!dated.length) {
-    return (
-      <EmptyState title="Nothing to draw yet">
+    // With "Hide done" on, everything that has dates may be done: offer the way back.
+    return hideDone ? (
+      <EmptyState
+        icon={<ChartGanttIcon />}
+        title="Everything with dates is done"
+        action={
+          <Button variant="outline" onClick={() => setHideDone(false)}>
+            Show done tasks
+          </Button>
+        }
+      >
+        “Hide done” is on, and no open task has a start date or a due date.
+      </EmptyState>
+    ) : (
+      <EmptyState
+        icon={<ChartGanttIcon />}
+        title="Nothing to draw yet"
+        action={
+          project.modules?.tasks !== false ? (
+            <Button asChild variant="outline">
+              <Link href={`/p/${project.key}/tasks`}>Open the Tasks tab</Link>
+            </Button>
+          ) : null
+        }
+      >
         The Gantt chart shows tasks that have a start date or a due date. Add dates on a task, or give a phase its dates
         on the Tasks tab.
       </EmptyState>
@@ -130,27 +172,32 @@ export default function GanttPage() {
     .filter((a) => a !== null);
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <div role="group" aria-label="Zoom" className="flex gap-1">
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+        <div role="group" aria-label="Zoom" className="inline-flex items-center gap-0.5 rounded-lg bg-muted p-[3px]">
           {(Object.keys(ZOOMS) as Zoom[]).map((key) => (
-            <Button key={key} size="sm" variant={zoom === key ? "default" : "outline"} aria-pressed={zoom === key} onClick={() => setZoom(key)}>
+            <Button
+              key={key}
+              size="sm"
+              variant="ghost"
+              aria-pressed={zoom === key}
+              className={cn("h-7 px-3", zoom === key ? "bg-background shadow-xs hover:bg-background dark:bg-input/50 dark:hover:bg-input/50" : "text-muted-foreground hover:bg-transparent hover:text-foreground dark:hover:bg-transparent")}
+              onClick={() => setZoom(key)}
+            >
               {ZOOMS[key].label}
             </Button>
           ))}
         </div>
-        <label className="flex items-center gap-2">
-          <input type="checkbox" checked={hideDone} onChange={(e) => setHideDone(e.target.checked)} /> Hide done
-        </label>
-        <span className="ml-auto flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-          <Legend className="bg-slate-400" label="To do" />
-          <Legend className="bg-blue-500" label="In progress" />
-          <Legend className="bg-green-600" label="Done" />
-          <Legend className="bg-red-500" label="Overdue" />
-          <span className="flex items-center gap-1">
-            <span className="inline-block h-3 w-0.5 bg-red-500" /> Today
-          </span>
-        </span>
+        <SwitchField label="Hide done" checked={hideDone} onCheckedChange={setHideDone} className="items-center" />
+        <ul aria-label="What the colours mean" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:ml-auto">
+          <Legend className="bg-chart-3" label="To do" />
+          <Legend className="bg-chart-1" label="In progress" />
+          <Legend className="bg-chart-2" label="Done" />
+          <Legend className="bg-destructive" label="Overdue" />
+          <li className="flex items-center gap-1.5">
+            <span aria-hidden className="inline-block h-3 w-0.5 bg-destructive" /> Today
+          </li>
+        </ul>
       </div>
       <div ref={frameRef} className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: "70vh" }}>
         <div className="relative" style={{ width: left + total * width, minWidth: "100%" }}>
@@ -193,7 +240,7 @@ export default function GanttPage() {
                   title={row.label}
                 >
                   {row.href ? (
-                    <Link href={row.href} className="truncate hover:underline">
+                    <Link href={row.href} className="truncate rounded-sm outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50">
                       {row.label}
                     </Link>
                   ) : (
@@ -219,8 +266,8 @@ export default function GanttPage() {
                 const title = `${row.label}: ${formatDueDate(row.start)} to ${formatDueDate(row.end)} (${row.percent}% complete)`;
                 if (row.kind === "phase" || row.kind === "list") {
                   return (
-                    <div key={row.id} title={title} className={cn("absolute overflow-hidden rounded-sm", row.kind === "phase" ? "bg-slate-700 dark:bg-slate-300" : "bg-slate-400")} style={{ left, width: span, top: i * ROW + (row.kind === "phase" ? 10 : 13), height: row.kind === "phase" ? 12 : 8 }}>
-                      <div className="h-full bg-green-500" style={{ width: `${row.percent}%` }} />
+                    <div key={row.id} title={title} className={cn("absolute overflow-hidden rounded-sm", row.kind === "phase" ? "bg-foreground/75" : "bg-muted-foreground/50")} style={{ left, width: span, top: i * ROW + (row.kind === "phase" ? 10 : 13), height: row.kind === "phase" ? 12 : 8 }}>
+                      <div className="h-full bg-chart-2" style={{ width: `${row.percent}%` }} />
                     </div>
                   );
                 }
@@ -231,7 +278,7 @@ export default function GanttPage() {
                     key={row.id}
                     href={row.href!}
                     title={`${title} · ${task.status.name}${task.assignee ? ` · ${task.assignee.display_name}` : ""}`}
-                    className={cn("absolute flex items-center overflow-hidden rounded text-[11px] text-white hover:ring-2 hover:ring-ring", late ? "bg-red-500" : BAR[task.status.category], row.kind === "sub" && "opacity-80")}
+                    className={cn("absolute flex items-center overflow-hidden rounded text-[11px] font-medium outline-none hover:ring-2 hover:ring-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-card", late ? LATE : BAR[task.status.category], row.kind === "sub" && "opacity-80")}
                     style={{ left, width: span, top: i * ROW + (row.kind === "sub" ? 9 : 6), height: row.kind === "sub" ? 16 : 22 }}
                   >
                     <span className="truncate px-1.5">{span > 70 ? (task.assignee?.display_name ?? task.title) : ""}</span>
@@ -241,18 +288,18 @@ export default function GanttPage() {
               <svg className="pointer-events-none absolute left-0 top-0" width={total * width} height={height} aria-hidden>
                 <defs>
                   <marker id="gantt-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-                    <path d="M0,0 L7,3.5 L0,7 z" className="fill-slate-500" />
+                    <path d="M0,0 L7,3.5 L0,7 z" className="fill-muted-foreground" />
                   </marker>
                   <marker id="gantt-arrow-late" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto">
-                    <path d="M0,0 L7,3.5 L0,7 z" className="fill-red-500" />
+                    <path d="M0,0 L7,3.5 L0,7 z" className="fill-destructive" />
                   </marker>
                 </defs>
                 {arrows.map((arrow) => (
-                  <path key={arrow.id} d={arrow.d} fill="none" strokeWidth={1.5} className={arrow.late ? "stroke-red-500" : "stroke-slate-500"} markerEnd={`url(#${arrow.late ? "gantt-arrow-late" : "gantt-arrow"})`} />
+                  <path key={arrow.id} d={arrow.d} fill="none" strokeWidth={1.5} className={arrow.late ? "stroke-destructive" : "stroke-muted-foreground"} markerEnd={`url(#${arrow.late ? "gantt-arrow-late" : "gantt-arrow"})`} />
                 ))}
               </svg>
               {today >= first && today <= last ? (
-                <div className="absolute top-0 w-0.5 bg-red-500" style={{ left: x(today) + width / 2, height }} title="Today" />
+                <div className="absolute top-0 w-0.5 bg-destructive" style={{ left: x(today) + width / 2, height }} title="Today" />
               ) : null}
             </div>
           </div>
@@ -269,8 +316,8 @@ export default function GanttPage() {
 
 function Legend({ className, label }: { className: string; label: string }) {
   return (
-    <span className="flex items-center gap-1">
-      <span className={cn("inline-block h-3 w-5 rounded", className)} /> {label}
-    </span>
+    <li className="flex items-center gap-1.5">
+      <span aria-hidden className={cn("inline-block h-3 w-5 rounded-sm", className)} /> {label}
+    </li>
   );
 }
