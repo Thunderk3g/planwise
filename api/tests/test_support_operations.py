@@ -988,3 +988,29 @@ def test_inactive_clients_can_still_be_assigned(app: FastAPI, db: Session) -> No
     assert patched["client"] == {"id": str(old.id), "name": "Old Co"}
     assert ok(desk.agent_api.get("/clients")) == []
     assert uuid.UUID(patched["client"]["id"]) == old.id
+
+
+def test_support_reports_leave_the_long_texts_in_the_database(app: FastAPI, db: Session) -> None:
+    """Both reports read every ticket in range; the description is not part of either."""
+    from sqlalchemy import event
+
+    desk = set_up(app, db)
+    raise_ticket(desk.requester_api, desk.type_id, "Big one")
+    statements: list[str] = []
+
+    def note(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+        statements.append(statement)
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        overview = ok(desk.agent_api.get("/support/overview"))
+        report = ok(desk.agent_api.get("/support/sla-report"))
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+    assert overview["totals"]["open"] == 1 and report["items"] == []
+    read = [s for s in statements if "FROM tickets JOIN issues" in s]
+    assert len(read) == 2
+    for statement in read:
+        assert "issues.title" in statement
+        assert "description_md" not in statement and "search_" not in statement

@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import and_, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.authz.policy import visible_project_ids
 from app.config import Settings
@@ -44,9 +44,13 @@ def check_range(start: date | None, end: date | None) -> None:
 
 
 def _visible_tickets(actor: Actor) -> Any:
-    """Live tickets on the desks the person can see (project member, or global admin)."""
+    """Live tickets on the desks the person can see (project member, or global admin).
+
+    The reports read every matching ticket, so only the parts of the item they use are
+    loaded: its description and search text can be 100 KB each."""
     return (
         select(Ticket, Issue, Status, Project)
+        .options(load_only(Issue.project_id, Issue.number, Issue.title, Issue.resolved_at))
         .join(Issue, Issue.id == Ticket.issue_id)
         .join(Status, Status.id == Issue.status_id)
         .join(Project, Project.id == Ticket.project_id)
