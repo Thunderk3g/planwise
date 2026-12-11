@@ -6,6 +6,7 @@ import { useState } from "react";
 import { CopyLink } from "@/components/copy-link";
 import { ErrorState, Loading } from "@/components/page";
 import { useMe } from "@/components/session";
+import { clientOptions, useClients } from "@/components/tickets/client-data";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
-import type { AdminUser, Invite, Project, Role } from "@/lib/types";
+import type { AccountType, AdminUser, Invite, Project, Role } from "@/lib/types";
 
 type PeopleData = { users: AdminUser[]; invites: Invite[] };
 
@@ -45,13 +46,20 @@ function InviteCard() {
   const [projectKey, setProjectKey] = useState("");
   const [role, setRole] = useState<Role>("member");
   const [makeAdmin, setMakeAdmin] = useState(false);
+  const [accountType, setAccountType] = useState<AccountType>("staff");
+  const [clientId, setClientId] = useState("");
+  const clients = useClients();
+  const requester = accountType === "requester";
   const invite = useMutation({
     mutationFn: () =>
       apiPost<{ link: string; emailed: boolean; invite: Invite }>("/admin/invites", {
         email,
-        make_admin: makeAdmin,
-        project_key: projectKey || null,
-        project_role: projectKey ? role : null,
+        account_type: accountType,
+        // A portal-only account never joins a project or becomes an admin.
+        make_admin: requester ? false : makeAdmin,
+        project_key: requester ? null : projectKey || null,
+        project_role: !requester && projectKey ? role : null,
+        client_id: clientId || null,
       }),
     onSuccess: () => {
       setEmail("");
@@ -72,7 +80,11 @@ function InviteCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <form
-          className="grid gap-3 md:grid-cols-[2fr_1.5fr_1fr_auto] md:items-end"
+          className={
+            requester
+              ? "grid gap-3 md:grid-cols-[2fr_1.5fr_1.5fr_auto] md:items-end"
+              : "grid gap-3 md:grid-cols-[2fr_1.5fr_1.5fr_1fr_1.5fr_auto] md:items-end"
+          }
           onSubmit={(e) => {
             e.preventDefault();
             invite.mutate();
@@ -83,34 +95,64 @@ function InviteCard() {
               <Input {...props} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             )}
           </Field>
-          <Field label="Add to project (optional)" error={errors.project_key}>
+          <Field label="Account type" error={errors.account_type}>
             {(props) => (
-              <Select {...props} value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
-                <option value="">No project yet</option>
-                {projects.data?.map((p) => (
-                  <option key={p.id} value={p.key}>
-                    {p.name} ({p.key})
-                  </option>
-                ))}
+              <Select {...props} value={accountType} onChange={(e) => setAccountType(e.target.value as AccountType)}>
+                <option value="staff">Staff</option>
+                <option value="requester">Portal only (requester)</option>
               </Select>
             )}
           </Field>
-          <Field label="Role">
+          {requester ? null : (
+            <>
+              <Field label="Add to project (optional)" error={errors.project_key}>
+                {(props) => (
+                  <Select {...props} value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
+                    <option value="">No project yet</option>
+                    {projects.data?.map((p) => (
+                      <option key={p.id} value={p.key}>
+                        {p.name} ({p.key})
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Role">
+                {(props) => (
+                  <Select {...props} value={role} disabled={!projectKey} onChange={(e) => setRole(e.target.value as Role)}>
+                    <option value="viewer">View only</option>
+                    <option value="member">Member</option>
+                    <option value="admin">Project admin</option>
+                  </Select>
+                )}
+              </Field>
+            </>
+          )}
+          <Field label="Client (optional)" error={errors.client_id}>
             {(props) => (
-              <Select {...props} value={role} disabled={!projectKey} onChange={(e) => setRole(e.target.value as Role)}>
-                <option value="viewer">View only</option>
-                <option value="member">Member</option>
-                <option value="admin">Project admin</option>
+              <Select {...props} value={clientId} onChange={(e) => setClientId(e.target.value)}>
+                <option value="">No client</option>
+                {clients.data?.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
               </Select>
             )}
           </Field>
           <Button type="submit" disabled={invite.isPending}>
             Create invite
           </Button>
-          <label className="flex items-center gap-2 text-sm md:col-span-4">
-            <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
-            Make them a Planwise admin (they can see every project and manage people)
-          </label>
+          {requester ? (
+            <p className="text-sm text-muted-foreground md:col-span-4">
+              They can only raise and follow requests in the help portal. They can&apos;t see projects or join one.
+            </p>
+          ) : (
+            <label className="flex items-center gap-2 text-sm md:col-span-6">
+              <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
+              Make them a Planwise admin (they can see every project and manage people)
+            </label>
+          )}
         </form>
         {invite.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(invite.error)}</Alert> : null}
         {invite.data ? (
@@ -146,6 +188,8 @@ function PendingInvites({ invites }: { invites: Invite[] }) {
               <span>
                 {invite.email}
                 {invite.project ? <span className="text-muted-foreground"> to {invite.project.name}</span> : null}
+                {invite.client ? <span className="text-muted-foreground"> ({invite.client.name})</span> : null}
+                {invite.account_type === "requester" ? <Badge className="ml-2">Portal only</Badge> : null}
               </span>
               <span className="flex items-center gap-2">
                 {invite.state === "expired" ? (
@@ -170,8 +214,10 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
   const queryClient = useQueryClient();
   const [resetLink, setResetLink] = useState<{ name: string; link: string } | null>(null);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+  const clients = useClients();
   const update = useMutation({
-    mutationFn: ({ id, changes }: { id: string; changes: Partial<AdminUser> }) => apiPatch(`/admin/users/${id}`, changes),
+    mutationFn: ({ id, changes }: { id: string; changes: Partial<AdminUser> & { client_id?: string | null } }) =>
+      apiPatch(`/admin/users/${id}`, changes),
     onSuccess: refresh,
   });
   const reset = useMutation({
@@ -199,6 +245,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                 <th className="py-2 pr-3 font-medium">Name</th>
                 <th className="py-2 pr-3 font-medium">Last sign-in</th>
                 <th className="py-2 pr-3 font-medium">Projects</th>
+                <th className="py-2 pr-3 font-medium">Client</th>
                 <th className="py-2 font-medium">Actions</th>
               </tr>
             </thead>
@@ -209,6 +256,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                     <div className="font-medium">
                       {user.display_name}{" "}
                       {user.is_admin ? <Badge>Admin</Badge> : null}{" "}
+                      {user.account_type === "requester" ? <Badge tone="in_progress">Portal only</Badge> : null}{" "}
                       {user.ai_access && !user.is_admin ? <Badge tone="in_progress">Meetings and AI</Badge> : null}{" "}
                       {!user.is_active ? <Badge tone="warn">Deactivated</Badge> : null}{" "}
                       {user.sign_in_locked ? <Badge tone="danger">Sign-in locked</Badge> : null}
@@ -217,6 +265,22 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                   </td>
                   <td className="py-2 pr-3 whitespace-nowrap">{user.last_login_at ? formatDate(user.last_login_at) : "Never"}</td>
                   <td className="py-2 pr-3">{user.projects}</td>
+                  <td className="py-2 pr-3">
+                    <Select
+                      aria-label={`Client for ${user.display_name}`}
+                      className="h-9 w-44 py-1"
+                      value={user.client?.id ?? ""}
+                      disabled={update.isPending}
+                      onChange={(e) => update.mutate({ id: user.id, changes: { client_id: e.target.value || null } })}
+                    >
+                      <option value="">No client</option>
+                      {clientOptions(clients.data, user.client).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </td>
                   <td className="py-2">
                     <div className="flex flex-wrap gap-1">
                       {user.sign_in_locked ? (
@@ -231,14 +295,16 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                       ) : null}
                       {user.id !== me.user.id ? (
                         <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => update.mutate({ id: user.id, changes: { is_admin: !user.is_admin } })}
-                          >
-                            {user.is_admin ? "Remove admin" : "Make admin"}
-                          </Button>
-                          {user.is_admin || !user.is_active ? null : (
+                          {user.account_type === "requester" ? null : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => update.mutate({ id: user.id, changes: { is_admin: !user.is_admin } })}
+                            >
+                              {user.is_admin ? "Remove admin" : "Make admin"}
+                            </Button>
+                          )}
+                          {user.is_admin || !user.is_active || user.account_type === "requester" ? null : (
                             <Button
                               size="sm"
                               variant="ghost"

@@ -1,8 +1,18 @@
 /** Shapes returned by the Planwise API. */
 export type Role = "viewer" | "member" | "admin";
 
+/** "requester": a portal-only account that raises tickets and never sees the internal app. */
+export type AccountType = "staff" | "requester";
+
 export type Me = {
-  user: { id: string; email: string; display_name: string; is_admin: boolean };
+  user: {
+    id: string;
+    email: string;
+    display_name: string;
+    is_admin: boolean;
+    account_type?: AccountType;
+    client?: ClientRef | null;
+  };
   csrf_token: string;
   build: string;
   time_zone: string;
@@ -74,6 +84,9 @@ export type Project = {
   is_strict: boolean;
   modules: Record<ModuleKey, boolean>;
   template_key: string | null;
+  service_desk_enabled?: boolean;
+  portal_intro?: string;
+  client?: ClientRef | null;
   owner?: UserBrief | null;
   group?: { id: string; name: string } | null;
   task_count?: number;
@@ -111,14 +124,18 @@ export type AdminUser = {
   projects: number;
   sign_in_locked: boolean;
   ai_access: boolean;
+  account_type?: AccountType;
+  client?: ClientRef | null;
 };
 
 export type Invite = {
   id: string;
   email: string;
   make_admin: boolean;
+  account_type?: AccountType;
   project: { id: string; key: string; name: string } | null;
   project_role: Role | null;
+  client?: ClientRef | null;
   expires_at: string;
   created_at: string;
   state: "pending" | "accepted" | "revoked" | "expired";
@@ -203,6 +220,8 @@ export type IssueDetail = Issue & {
   blocks: LinkedIssue[];
   followers: UserBrief[];
   is_following: boolean;
+  /** Set when the item is a service desk ticket. */
+  ticket?: Ticket | null;
 };
 
 export type Rollup = {
@@ -376,6 +395,8 @@ export type Comment = {
   attachments: Attachment[];
   can_edit: boolean;
   can_delete: boolean;
+  /** Internal notes are never shown to the requester. */
+  is_internal?: boolean;
 };
 
 export type SavedFilter = {
@@ -501,3 +522,180 @@ export type Integrations = {
 
 /** One week of a project's or a person's projects' flow: items created and finished, hours logged. */
 export type WeekTrend = { week: string; created: number; finished: number; hours: number };
+// --- Service desk and help portal (docs/ticketing.md) -------------------------------------
+
+export type SlaState = "none" | "on_track" | "at_risk" | "breached" | "met" | "missed";
+export type SlaTarget = { due_at: string | null; state: SlaState };
+export type WaitingOn = "agent" | "requester";
+
+/** A ticket as agents see it: on the issue (`ticket`) and in the queue. */
+export type Ticket = {
+  requester: { id: string; display_name: string; email: string };
+  request_type: { id: string; name: string } | null;
+  waiting_on: WaitingOn;
+  first_responded_at: string | null;
+  first_response: SlaTarget;
+  resolution: SlaTarget;
+  satisfaction: number | null;
+  satisfaction_comment: string;
+  rated_at: string | null;
+  created_at: string;
+  client: ClientRef | null;
+  level: SupportLevel;
+  /** Hours from created_at to resolved_at, or to now while open (one decimal). */
+  elapsed_hours: number;
+  /** Sum of the issue's time logs (two decimals). */
+  logged_hours: number;
+};
+
+export type RequestType = {
+  id: string;
+  name: string;
+  description: string;
+  form_hint: string;
+  default_priority: number;
+  first_response_hours: number | null;
+  resolution_hours: number | null;
+  default_assignee: UserBrief | null;
+  position: number;
+  is_active: boolean;
+  open_tickets: number;
+  default_level: SupportLevel;
+};
+
+export type ServiceDesk = {
+  enabled: boolean;
+  portal_intro: string;
+  request_types: RequestType[];
+  /** Always L1, L2 and L3, with nulls where no target is set. */
+  levels: LevelSla[];
+  escalation_contacts: UserBrief[];
+};
+
+export type QueueView = "open" | "unassigned" | "mine" | "breached" | "waiting_on_requester" | "resolved";
+
+export type QueueItem = {
+  issue: { id: string; key: string; title: string; priority: number; status: StatusRef; assignee: Assignee | null };
+  ticket: Ticket;
+};
+
+export type QueuePage = {
+  items: QueueItem[];
+  counts: Record<Exclude<QueueView, "resolved">, number>;
+  next_cursor: string | null;
+};
+
+/** Portal (requester side). */
+export type PortalRequestType = { id: string; name: string; description: string; form_hint: string };
+
+export type PortalDesk = {
+  key: string;
+  name: string;
+  portal_intro: string;
+  portal_intro_html: string;
+  request_types: PortalRequestType[];
+};
+
+export type PortalTicketState = "open" | "closed" | "all";
+
+export type PortalTicketSummary = {
+  key: string;
+  title: string;
+  desk: { key: string; name: string };
+  request_type: { id: string; name: string } | null;
+  status: { name: string; category: Category };
+  waiting_on: WaitingOn;
+  created_at: string;
+  updated_at: string;
+  resolved: boolean;
+};
+
+export type PortalComment = {
+  id: string;
+  author: { id: string; display_name: string };
+  is_agent: boolean;
+  body: string;
+  body_html: string;
+  created_at: string;
+};
+
+export type PortalTicket = {
+  key: string;
+  title: string;
+  description: string;
+  description_html: string;
+  desk: { key: string; name: string };
+  request_type: { id: string; name: string } | null;
+  status: { name: string; category: Category };
+  assignee: { id: string; display_name: string } | null;
+  requester: { id: string; display_name: string };
+  waiting_on: WaitingOn;
+  resolved: boolean;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  satisfaction: number | null;
+  satisfaction_comment: string;
+  /** The normal attachment shape; `url` points at /api/v1/portal/attachments/{id}/content. */
+  attachments: Attachment[];
+  comments: PortalComment[];
+};
+
+// --- Support operations (docs/support-operations.md) --------------------------------------
+
+/** A company the team supports. */
+export type ClientRef = { id: string; name: string };
+
+export type AdminClient = ClientRef & {
+  is_active: boolean;
+  user_count: number;
+  project_count: number;
+  open_tickets: number;
+};
+
+export type SupportLevel = "L1" | "L2" | "L3";
+
+export type LevelSla = {
+  level: SupportLevel;
+  first_response_hours: number | null;
+  resolution_hours: number | null;
+};
+
+export type TicketCounts = { open: number; closed: number; breached: number };
+
+export type SupportOverview = {
+  totals: TicketCounts;
+  by_client: (TicketCounts & { client: ClientRef | null; by_level: Record<SupportLevel, TicketCounts> })[];
+  by_status: { category: Category; name: string; count: number }[];
+  by_desk: (TicketCounts & { project: { key: string; name: string } })[];
+};
+
+export type SlaReportItem = {
+  issue: { key: string; title: string; status: { name: string; category: Category } };
+  project: { key: string; name: string };
+  client: ClientRef | null;
+  level: SupportLevel;
+  target: "first_response" | "resolution";
+  state: "missed" | "breached";
+  due_at: string;
+  met_at: string | null;
+  overdue_hours: number;
+};
+
+export type SlaReport = { items: SlaReportItem[]; summary: Record<SupportLevel, number> };
+
+export type WorkKind = "support" | "implementation";
+
+export type KindHours = { support_hours: number; implementation_hours: number };
+
+export type TimeReport = {
+  rows: { date: string; user: UserBrief; client: ClientRef | null; kind: WorkKind; hours: number }[];
+  by_user_day: (KindHours & {
+    date: string;
+    user: UserBrief;
+    total_hours: number;
+    clients: (KindHours & { client: ClientRef | null })[];
+  })[];
+  by_client: (KindHours & { client: ClientRef | null; total_hours: number })[];
+  totals: KindHours & { total_hours: number };
+};

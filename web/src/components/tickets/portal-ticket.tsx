@@ -63,7 +63,7 @@ export function PortalTicketView({ issueKey }: { issueKey: string }) {
         <span>{data.key}</span>
       </nav>
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-bold tracking-tight break-words">
+        <h1 className="text-[1.375rem] leading-tight font-bold tracking-tight break-words sm:text-[1.625rem]">
           <span className="mr-2 font-mono text-base text-muted-foreground">{data.key}</span>
           {data.title}
         </h1>
@@ -85,7 +85,7 @@ export function PortalTicketView({ issueKey }: { issueKey: string }) {
               <h2 id="files-heading" className="text-lg font-semibold">
                 Files
               </h2>
-              <ul className="flex flex-col divide-y rounded-md border">
+              <ul className="flex flex-col divide-y rounded-md border bg-card">
                 {data.attachments.map((file) => (
                   <li key={file.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-sm">
                     <a href={file.url || portalAttachmentUrl(file.id)} className="min-w-0 truncate font-medium hover:underline" download={file.filename}>
@@ -100,7 +100,7 @@ export function PortalTicketView({ issueKey }: { issueKey: string }) {
           <Conversation ticket={data} onReplied={reload} />
         </div>
         <aside className="flex flex-col gap-4 lg:self-start" aria-label="Request details">
-          <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm">
+          <div className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-sm">
             <Detail label="Team">{data.desk.name}</Detail>
             <Detail label="Request type">{data.request_type?.name ?? <span className="text-muted-foreground">Not set</span>}</Detail>
             <Detail label="Handled by">
@@ -121,7 +121,7 @@ export function PortalTicketView({ issueKey }: { issueKey: string }) {
 function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-0.5">
-      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
       <span>{children}</span>
     </div>
   );
@@ -211,7 +211,7 @@ function ResolveButton({ ticket, onResolved }: { ticket: PortalTicket; onResolve
     },
   });
   return (
-    <div className="flex flex-col gap-2 rounded-lg border p-4 text-sm">
+    <div className="flex flex-col gap-2 rounded-lg border bg-card p-4 text-sm">
       <p className="text-muted-foreground">Sorted it out, or don&apos;t need help any more?</p>
       <Button variant="outline" onClick={() => setConfirming(true)}>
         Mark as resolved
@@ -254,7 +254,7 @@ function Rating({ ticket, onSaved }: { ticket: PortalTicket; onSaved: (t: Portal
 
   if (!editing && ticket.satisfaction !== null) {
     return (
-      <div className="flex flex-col gap-2 rounded-lg border p-4 text-sm">
+      <div className="flex flex-col gap-2 rounded-lg border bg-card p-4 text-sm">
         <span className="font-medium">Your rating</span>
         <Stars value={ticket.satisfaction} />
         {ticket.satisfaction_comment ? <p className="whitespace-pre-wrap text-muted-foreground">“{ticket.satisfaction_comment}”</p> : null}
@@ -267,7 +267,7 @@ function Rating({ ticket, onSaved }: { ticket: PortalTicket; onSaved: (t: Portal
 
   return (
     <form
-      className="flex flex-col gap-3 rounded-lg border p-4 text-sm"
+      className="flex flex-col gap-3 rounded-lg border bg-card p-4 text-sm"
       onSubmit={(e) => {
         e.preventDefault();
         if (value !== null) save.mutate();

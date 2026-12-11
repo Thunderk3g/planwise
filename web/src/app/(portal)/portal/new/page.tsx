@@ -47,7 +47,7 @@ function ChooseType({ desk }: { desk: PortalDesk }) {
   return (
     <>
       <PageHeader title={desk.name} description="What do you need help with?" />
-      <ul className="flex flex-col divide-y rounded-lg border">
+      <ul className="flex flex-col divide-y rounded-lg border bg-card">
         {desk.request_types.map((type) => (
           <li key={type.id}>
             <Link

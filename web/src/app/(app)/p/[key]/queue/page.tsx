@@ -113,7 +113,7 @@ export default function QueuePage() {
                   <span
                     className={cn(
                       "rounded-full bg-muted px-1.5 text-xs tabular-nums",
-                      item.value === "breached" && count > 0 && "bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100",
+                      item.value === "breached" && count > 0 && "bg-danger/15 font-medium text-danger",
                     )}
                   >
                     {count}
@@ -150,7 +150,7 @@ export default function QueuePage() {
           </label>
           <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             Level
-            <Select className="h-9 w-28 text-foreground" value={level} onChange={(e) => setParam({ level: e.target.value })}>
+            <Select className="h-9 w-32 text-foreground" value={level} onChange={(e) => setParam({ level: e.target.value })}>
               <option value="">All levels</option>
               {SUPPORT_LEVELS.map((value) => (
                 <option key={value} value={value}>
@@ -189,7 +189,7 @@ export default function QueuePage() {
 function QueueTable({ items }: { items: QueueItem[] }) {
   return (
     <>
-      <div className="hidden overflow-x-auto rounded-lg border md:block">
+      <div className="relative hidden overflow-x-auto rounded-lg border md:block">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Tickets, most urgent first</caption>
           <thead className="bg-muted/50 text-muted-foreground">

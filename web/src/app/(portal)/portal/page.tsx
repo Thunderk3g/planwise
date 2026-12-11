@@ -6,6 +6,7 @@ import { Markdown } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
 import { useDesks, useMyTickets } from "@/components/tickets/portal-data";
 import { useMe } from "@/components/session";
+import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { PortalDesk } from "@/lib/types";
 
@@ -22,7 +23,7 @@ export default function PortalHomePage() {
         description="Choose the team and the kind of request. You can follow every request you raise under My tickets."
         actions={
           openCount ? (
-            <Link href="/portal/tickets" className="rounded-md border px-4 py-2 text-sm hover:bg-accent">
+            <Link href="/portal/tickets" className={buttonVariants({ variant: "outline" })}>
               {openCount} open request{openCount > 1 ? "s" : ""}
             </Link>
           ) : null
@@ -34,7 +35,7 @@ export default function PortalHomePage() {
         <ErrorState error={desks.error} />
       ) : desks.data.length === 0 ? (
         <EmptyState title="No help desks yet">
-          No team takes requests through the portal yet. Ask your TaskHub admin which team to contact.
+          No team takes requests through the portal yet. Ask your Planwise admin which team to contact.
         </EmptyState>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">

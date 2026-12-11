@@ -15,7 +15,8 @@ import { apiGet } from "@/lib/api";
 import type { Project, StatusCheck } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export type NavItem = { href: string; label: string; adminOnly?: boolean };
+/** `staffOnly` items are never shown to portal-only (requester) accounts. */
+export type NavItem = { href: string; label: string; adminOnly?: boolean; staffOnly?: boolean };
 
 export const NAV: NavItem[] = [
   { href: "/", label: "Home" },
@@ -24,7 +25,9 @@ export const NAV: NavItem[] = [
   { href: "/timesheet", label: "Timesheet" },
   { href: "/calendar", label: "Calendar" },
   { href: "/reports", label: "Reports" },
+  { href: "/support", label: "Support", staffOnly: true },
   { href: "/search", label: "Search" },
+  { href: "/portal", label: "Help portal" },
   { href: "/admin", label: "Admin", adminOnly: true },
 ];
 
@@ -64,6 +67,28 @@ const ICONS: Record<string, ReactNode> = {
       <circle cx="7" cy="14" r="2" />
     </>
   ),
+  // The help desk: a headset for the support team's reports, a speech bubble for the portal
+  // where requests are raised, and a list for "My tickets" inside the portal.
+  "/support": (
+    <>
+      <path d="M4.5 11V9.5a5.5 5.5 0 0 1 11 0V11" />
+      <rect x="3" y="10.5" width="3" height="4.5" rx="1" />
+      <rect x="14" y="10.5" width="3" height="4.5" rx="1" />
+      <path d="M15.5 15v.3a2 2 0 0 1-2 2H11" />
+    </>
+  ),
+  "/portal": (
+    <>
+      <path d="M4 4h12a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H9.5L6 16.5v-3H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
+      <path d="M7 7.7h6M7 10.2h3.5" />
+    </>
+  ),
+  "/portal/tickets": (
+    <>
+      <rect x="3.5" y="3.5" width="13" height="13" rx="1.5" />
+      <path d="M6.5 7.5h7M6.5 10h7M6.5 12.5h4" />
+    </>
+  ),
 };
 
 function NavIcon({ href }: { href: string }) {
@@ -79,11 +104,22 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function NavLinks({ items, pathname, roomy = false }: { items: NavItem[]; pathname: string; roomy?: boolean }) {
+/** The menu's links. `current` overrides which link counts as the current place (the help portal). */
+export function NavLinks({
+  items,
+  pathname,
+  roomy = false,
+  current = isActive,
+}: {
+  items: NavItem[];
+  pathname: string;
+  roomy?: boolean;
+  current?: (pathname: string, href: string) => boolean;
+}) {
   return (
     <>
       {items.map((item) => {
-        const active = isActive(pathname, item.href);
+        const active = current(pathname, item.href);
         return (
           <Link
             key={item.href}
@@ -156,7 +192,8 @@ export function AppShell({
   const me = useMe();
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
-  const items = nav.filter((item) => !item.adminOnly || me.user.is_admin);
+  const requester = me.user.account_type === "requester";
+  const items = nav.filter((item) => (!item.adminOnly || me.user.is_admin) && (!item.staffOnly || !requester));
 
   // Close the phone menu after navigating.
   const lastPath = useRef(pathname);
@@ -229,7 +266,8 @@ export function AppShell({
   );
 }
 
-function UserMenu() {
+/** The account menu. `links` replaces "Your settings" (the help portal shows its own links). */
+export function UserMenu({ links = [{ href: "/settings", label: "Your settings" }] }: { links?: { href: string; label: string }[] }) {
   const me = useMe();
   const signOut = useSignOut();
   const [open, setOpen] = useState(false);
@@ -274,14 +312,17 @@ function UserMenu() {
             <div className="font-medium">{me.user.display_name}</div>
             <div className="truncate text-muted-foreground">{me.user.email}</div>
           </div>
-          <Link
-            href="/settings"
-            role="menuitem"
-            className="block rounded px-3 py-2 text-sm hover:bg-accent"
-            onClick={() => setOpen(false)}
-          >
-            Your settings
-          </Link>
+          {links.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              role="menuitem"
+              className="block rounded px-3 py-2 text-sm hover:bg-accent"
+              onClick={() => setOpen(false)}
+            >
+              {link.label}
+            </Link>
+          ))}
           <button
             type="button"
             role="menuitem"

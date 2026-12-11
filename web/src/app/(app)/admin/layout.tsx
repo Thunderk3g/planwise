@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 const TABS = [
   { href: "/admin", label: "People" },
   { href: "/admin/teams", label: "Teams" },
+  { href: "/admin/clients", label: "Clients" },
   { href: "/admin/ai", label: "Meetings and AI" },
   { href: "/admin/adoption", label: "Adoption" },
   { href: "/admin/status", label: "Status" },

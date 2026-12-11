@@ -6,6 +6,9 @@ export const PEOPLE = {
   member: "e2e-member@example.com",
   viewer: "e2e-viewer@example.com",
   outsider: "e2e-outsider@example.com",
+  // The help desk (project DESK): one agent, and one requester who only uses the portal.
+  agent: "e2e-agent@example.com",
+  requester: "e2e-requester@example.com",
 } as const;
 
 export async function signIn(page: Page, who: keyof typeof PEOPLE, next = "/") {
@@ -33,6 +36,24 @@ export async function createIssue(page: Page, title: string, project = "E2E"): P
   const csrf = (await me.json()).csrf_token as string;
   const response = await page.request.post(`/api/v1/projects/${project}/issues`, {
     data: { title },
+    headers: { "X-CSRF-Token": csrf },
+  });
+  expect(response.status()).toBe(201);
+  return (await response.json()).key as string;
+}
+
+/** Raise a ticket on the E2E help desk through the portal API as the signed-in requester; returns its key. */
+export async function raiseTicket(page: Page, title: string, description = ""): Promise<string> {
+  const me = await page.request.get("/api/v1/auth/me");
+  const csrf = (await me.json()).csrf_token as string;
+  const desks = (await (await page.request.get("/api/v1/portal/desks")).json()) as {
+    key: string;
+    request_types: { id: string; name: string }[];
+  }[];
+  const type = desks.find((d) => d.key === "DESK")?.request_types.find((t) => t.name === "IT problem");
+  expect(type, "seed-e2e sets up the DESK help desk with the IT problem request type").toBeTruthy();
+  const response = await page.request.post("/api/v1/portal/desks/DESK/tickets", {
+    data: { request_type_id: type!.id, title, description },
     headers: { "X-CSRF-Token": csrf },
   });
   expect(response.status()).toBe(201);
