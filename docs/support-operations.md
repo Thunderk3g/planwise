@@ -111,9 +111,12 @@ It is sent once per person, ticket and target (dedupe key `sla:{issue_id}:{targe
 * Each item is `{issue: {key, title, status: {name, category}}, project: {key, name}, client, level, target, state, due_at, met_at, overdue_hours}`.
   * `target` is `first_response` or `resolution`.
   * `overdue_hours` is `met_at - due_at` for a missed target, or `now - due_at` for a breached one, to one decimal place.
-* Items are sorted by level, then by `overdue_hours`, most first.
-* The response is `{items, summary: {L1: n, L2: n, L3: n}}`.
-* `from` and `to` filter by `due_at` date.
+* Items are sorted by level, then by how long they are overdue, most first (then by desk key, ticket number and target, so the order is fixed).
+* The response is `{items, summary: {L1: n, L2: n, L3: n}, total, next_cursor}`.
+  * `summary` and `total` count every target that matches the filters, not only the ones in `items`.
+  * `items` holds at most `limit` targets (query parameter, 1 to 1000, default 500). When there are more, `next_cursor` is a string: send it back as `cursor` with the same filters for the next ones. It is `null` on the last page. A `cursor` that is not one of these is a 422 on `cursor`.
+* `from` and `to` filter by `due_at` date, in the app's time zone.
+* The tickets are found, filtered, counted and sorted in the database; the overview is counted there too (one row per desk, client, level and status).
 
 ## 7. Time report
 

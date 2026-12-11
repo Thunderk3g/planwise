@@ -17,7 +17,7 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import Select, and_, case, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.authz import Ctx
@@ -570,24 +570,26 @@ def deactivate_request_type(ctx: Ctx) -> None:
 
 
 # --- agent side: the queue ------------------------------------------------------------------
-def _view(query: Select[Any], view: str, actor_id: uuid.UUID, now: datetime) -> Select[Any]:
+def _view_conditions(view: str, actor_id: uuid.UUID, now: datetime) -> list[Any]:
+    """What puts a ticket in a queue view, as conditions on Ticket, Issue and Status."""
     if view == "resolved":
-        return query.where(Status.category == "done")
-    query = query.where(Status.category != "done")
+        return [Status.category == "done"]
+    not_done = Status.category != "done"
     if view == "unassigned":
-        return query.where(Issue.assignee_id.is_(None))
+        return [not_done, Issue.assignee_id.is_(None)]
     if view == "mine":
-        return query.where(Issue.assignee_id == actor_id)
+        return [not_done, Issue.assignee_id == actor_id]
     if view == "breached":
-        return query.where(
+        return [
+            not_done,
             or_(
                 and_(Ticket.first_responded_at.is_(None), Ticket.first_response_due_at < now),
                 Ticket.resolution_due_at < now,
-            )
-        )
+            ),
+        ]
     if view == "waiting_on_requester":
-        return query.where(Ticket.waiting_on == "requester")
-    return query
+        return [not_done, Ticket.waiting_on == "requester"]
+    return [not_done]
 
 
 def _encode_offset(offset: int) -> str:
@@ -639,14 +641,19 @@ def queue(
         base = base.where(client.condition(Ticket.client_id))
     if level is not None:
         base = base.where(Ticket.level == level)
-    counts = {}
-    for name in QUEUE_VIEWS:
-        if name == "resolved":
-            continue
-        counted = _view(base, name, ctx.actor.user_id, now).subquery()
-        counts[name] = int(db.scalar(select(func.count()).select_from(counted)) or 0)
+    # The badge of every view but "resolved", counted in one pass over the desk's tickets.
+    counted = [name for name in QUEUE_VIEWS if name != "resolved"]
+    row = db.execute(
+        base.with_only_columns(
+            *[
+                func.count().filter(*_view_conditions(name, ctx.actor.user_id, now))
+                for name in counted
+            ]
+        )
+    ).one()
+    counts = {name: int(value) for name, value in zip(counted, row, strict=True)}
 
-    selected = _view(base, view, ctx.actor.user_id, now)
+    selected = base.where(*_view_conditions(view, ctx.actor.user_id, now))
     if view == "resolved":
         ordered = selected.order_by(Issue.resolved_at.desc(), Issue.id.desc())
     else:
