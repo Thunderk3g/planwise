@@ -49,7 +49,7 @@ They must also be a member (not a viewer) of the project. Everyone else never se
 
 Nothing else is sent: no other tasks, comments, files, email addresses or passwords. The AI service is never given tools, so it cannot read or change anything in Planwise; text goes out and text comes back.
 
-The addresses of the services are fixed in the code (`api/app/integrations/`). An admin chooses from that list and cannot type an address, so the server cannot be pointed at an arbitrary host.
+The addresses of the services are fixed in the code (`api/src/Planwise.Api/Outside/`). An admin chooses from that list and cannot type an address, so the server cannot be pointed at an arbitrary host.
 
 What each service does with the sound and text (how long it keeps them, whether it uses them to train models, which country they are processed in) is set by **your agreement with that service**, not by Planwise. Check this before recording anything confidential.
 
@@ -86,8 +86,8 @@ The services bill you directly. Planwise does not know their prices; it counts w
 
 | Limit | Default | Where |
 |---|---|---|
-| Length of one meeting | 3 hours | Fixed (`api/app/config.py`) |
-| Size of one upload | 600 MB | Fixed (`api/app/config.py`) |
+| Length of one meeting | 3 hours | Fixed (`api/src/Planwise.Api/Config/Settings.cs`) |
+| Size of one upload | 600 MB | Fixed (`api/src/Planwise.Api/Config/Settings.cs`) |
 | Audio per month, whole server | 40 hours | Admin, Meetings and AI |
 | AI drafts per person per day | 30 | Admin, Meetings and AI |
 
@@ -148,8 +148,10 @@ Recording needs HTTPS, which Planwise always uses.
 ## How it was checked
 
 * Automated tests cover the whole path with stand-ins for the outside services and real `ffmpeg`: upload in parts, conversion, text, correction, minutes, proposals, creating a task, retry after each kind of failure, deletion, and the permission rules.
-* Claude is called through Anthropic's own Python SDK. OpenAI, Gemini, Grok and Sarvam are called in the chat format they all accept.
-* Run against the live Sarvam services on 4 December 2026, with Sarvam for both speech to text (`saaras:v4`) and AI writing (`sarvam-105b`), through the normal screens and API:
+* Claude is called through Anthropic's Messages API, with the request, the retry rules and the reading of errors that Anthropic's own client library uses. OpenAI, Gemini, Grok and Sarvam are called in the chat format they all accept.
+* This backend was run side by side with the Python backend it was ported from (branch `python-ticketing`), on the same demo data, with a local stand-in for the outside services and both workers running. Every route of the feature was called on both, including the refusals (feature off, no AI access, limits reached, bad uploads, each kind of failure from a service) and a recording going through to minutes and tasks. The answers were the same apart from the differences that hold for the whole C# backend (wording of some validation messages, stricter JSON types in request bodies, no line break at the end of rendered HTML). What each backend sent to the outside services was the same request for request: address, headers that matter, body and audio.
+* A key saved by one backend is read by the other: the stored keys of the two databases were swapped and each backend used the other's. A database can move between the two.
+* The live run below was made with the Python backend on 4 December 2026. This backend has not been run against a live service. It used Sarvam for both speech to text (`saaras:v4`) and AI writing (`sarvam-105b`), through the normal screens and API:
   * **Test** accepted the key for both services.
   * A 24-second English meeting and a 33-second Nepali meeting, both made with a computer voice, were uploaded and written down. The Nepali text came back in Devanagari with English terms kept in English. Each gave the three tasks that were spoken, with the right owner and due date, and one was accepted and became a task.
   * A recording from the browser's microphone was saved in parts and processed; with no speech in it, it ended with "No speech was heard in this recording".
