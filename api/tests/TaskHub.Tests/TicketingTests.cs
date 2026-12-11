@@ -271,4 +271,47 @@ public class TicketingTests(TestEnv env) : ApiTest(env)
         var stranger = await As(await MakeUser("stranger@example.com", accountType: "requester"));
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.Get($"/portal/attachments/{id}/content")).StatusCode);
     }
+
+    [Fact]
+    public async Task OverdueTargetsAlertTheDeskOnce()
+    {
+        var desk = await SetUp();
+        await Raise(desk);
+        await using (var db = Env.Db())
+        {
+            var ticket = await db.Tickets.SingleAsync(Ct);
+            ticket.FirstResponseDueAt = DateTime.UtcNow.AddMinutes(-5);
+            await db.SaveChangesAsync(Ct);
+        }
+        await using (var db = Env.Db())
+        {
+            var first = await Tickets.SlaBreachAlertsAsync(db, Env.Settings);
+            Assert.Equal(1, first["notified"]!.GetValue<int>());
+        }
+        await using (var db = Env.Db())
+        {
+            var again = await Tickets.SlaBreachAlertsAsync(db, Env.Settings);
+            Assert.Equal(0, again["notified"]!.GetValue<int>());
+            var note = await db.Notifications.SingleAsync(n => n.Kind == "sla_breached", Ct);
+            Assert.Equal(desk.Admin.Id, note.UserId);
+            Assert.Equal("first_response", note.Payload["target"]!.GetValue<string>());
+        }
+        var bell = await desk.AdminApi.Get("/notifications").Ok();
+        Assert.Contains(bell["items"]!.AsArray(), n => n!["text"]!.GetValue<string>() == "IT-1 missed its first response target: Screen flickers");
+    }
+
+    [Fact]
+    public async Task RequestersSeeTicketNotificationsInThePortal()
+    {
+        var desk = await SetUp();
+        await Raise(desk);
+        var statuses = await Factories.Statuses(Env, desk.Project);
+        await desk.AgentApi.Patch("/issues/IT-1", new { status_id = statuses["In Progress"].Id }).Ok();
+        var count = await desk.RequesterApi.Get("/notifications/unread-count").Ok();
+        Assert.Equal(1, count["unread"]!.GetValue<int>());
+        var bell = await desk.RequesterApi.Get("/notifications").Ok();
+        Assert.Equal("/portal/t/IT-1", bell["items"]![0]!["link"]!.GetValue<string>());
+        var me = await desk.RequesterApi.Get("/auth/me").Ok();
+        Assert.Equal("requester", me["user"]!["account_type"]!.GetValue<string>());
+    }
 }

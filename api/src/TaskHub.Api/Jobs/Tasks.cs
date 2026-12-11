@@ -63,8 +63,6 @@ public static class Tasks
         new("due_soon", DailyAt(7, 0), EmailJobs.DueSoonAsync),
         new("email_digest", DailyAt(8, 0), EmailJobs.SendDigestsAsync),
         new("status_alerts", Hourly, EmailJobs.WatchStatusAsync),
-        // Ticketing portal: the hourly `sla_breach_alerts` task (notify the assignee, or the
-        // desk admins, once per breached SLA target) goes here:
-        //   new("sla_breach_alerts", Hourly, <Tickets service>.SlaBreachAlertsAsync),
+        new("sla_breach_alerts", Hourly, Tickets.SlaBreachAlertsAsync),
     ];
 }
