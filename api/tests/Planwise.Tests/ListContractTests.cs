@@ -137,7 +137,8 @@ public class ListContractTests(TestEnv env) : ApiTest(env)
         {
             ["updated"] = [Cursor("updated", "2026-12-01T00:00:00+00:00", 5), Cursor("updated", 5, someId), Cursor("updated", "yesterday", someId)],
             ["created"] = [Cursor("created", null, someId), Cursor("created", true, someId)],
-            ["priority"] = [Cursor("priority", new { a = 1 }, someId), Cursor("priority", 1L << 40, someId), Cursor("priority", "2", someId), Cursor("priority", 1.5, someId)],
+            ["priority"] = [Cursor("priority", new { a = 1 }, someId), Cursor("priority", 1L << 40, someId), Cursor("priority", "2", someId), Cursor("priority", 1.5, someId),
+                Cursor("priority", int.MaxValue, someId), Cursor("priority", short.MinValue - 1, someId)],
             ["key"] = [Cursor("key", "1; --", someId), Cursor("key", true, someId), Cursor("key", 1L << 31, someId)],
             ["status"] = [Cursor("status", "0", someId), Cursor("status", -(1L << 31) - 1, someId)],
             ["due"] = [Cursor("due", 20261201, someId), Cursor("due", "2026-13-01", someId), Cursor("due", "soon", someId)],
@@ -157,7 +158,7 @@ public class ListContractTests(TestEnv env) : ApiTest(env)
             }
         }
         // Values at the edge of what the lists can produce are read, and find nothing.
-        foreach (var (sort, value) in new (string, object)[] { ("key", int.MaxValue), ("priority", int.MinValue), ("status", 0), ("title", new string('x', 1000)), ("due", "9999-12-31") })
+        foreach (var (sort, value) in new (string, object)[] { ("key", int.MaxValue), ("priority", (int)short.MaxValue), ("priority", (int)short.MinValue), ("status", 0), ("title", new string('x', 1000)), ("due", "9999-12-31") })
         {
             var edge = await api.Get($"/projects/MKT/issues?sort={sort}&cursor={Cursor(sort, value, someId)}");
             Assert.True(edge.StatusCode == HttpStatusCode.OK, $"{sort} {value}: {(int)edge.StatusCode}");

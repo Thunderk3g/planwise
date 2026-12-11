@@ -137,8 +137,9 @@ public static partial class Issues
             // A whole number that fits the database's integer (true, 1.5 and "1" are not numbers here).
             if (raw.ValueKind != JsonValueKind.Number || !raw.TryGetInt32(out var number)) throw new FormatException("wrong type");
             if (type == typeof(int)) return number;
-            // No stored value is outside the column's range: the nearest end compares the same way.
-            return (short)Math.Clamp(number, short.MinValue, short.MaxValue);
+            // Priority is a smallint: a number past its range is not one this list produced.
+            if (number is < short.MinValue or > short.MaxValue) throw new FormatException("out of range");
+            return (short)number;
         }
         if (raw.ValueKind != JsonValueKind.String) throw new FormatException("wrong type");
         var text = raw.GetString()!;
