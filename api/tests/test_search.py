@@ -6,8 +6,10 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.models import Issue, User
 from tests.helpers import Api, make_project, make_user, signed_in
 
 
@@ -73,6 +75,47 @@ def test_search_only_covers_visible_projects(api: Api, app: FastAPI, db: Session
     _new(api, "Secret plan")
     assert [i["title"] for i in other.get("/search", params={"q": "secret"}).json()["items"]] == []
     assert api.get("/search", params={"q": "x", "project": "OPS"}).status_code == 404
+
+
+def test_search_answers_the_same_for_few_and_for_many_matches(
+    api: Api, app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Few text matches are looked up by id, many by one statement over what the person may
+    see. Both give the same items in the same order, and neither shows a hidden project."""
+    from app.services import search
+
+    other = signed_in(app, db.scalars(select(User).where(User.email == "other@example.com")).one())
+    hidden = other.post("/projects/OPS/issues", json={"title": "Budget for the server room"})
+    assert hidden.status_code == 201, hidden.text
+    _new(api, "Budget review", priority=1)
+    _new(api, "Plan the budget", description_md="Budget, budget and more budget")
+    _new(api, "Team lunch", description_md="Nothing about money")
+    _new(api, "Yearly budgets")
+    _new(api, "Old budget")  # deleted: in neither answer
+    db.execute(
+        update(Issue).where(Issue.title == "Old budget").values(deleted_at=datetime.now(UTC))
+    )
+    db.commit()
+
+    def answers() -> list[tuple[list[str], list[str]]]:
+        return [
+            (_titles(api, q, **params), _titles(other, q))
+            for q, params in (
+                ("budget", {}),
+                ("budget", {"priority": 1}),
+                ("bud", {}),
+                ("lunch", {}),
+                ("no such thing", {}),
+            )
+        ]
+
+    by_id = answers()
+    assert sorted(by_id[0][0]) == ["Budget review", "Plan the budget", "Yearly budgets"]
+    assert by_id[0][1] == ["Budget for the server room"]
+    assert by_id[1][0] == ["Budget review"]
+    assert by_id[4] == ([], [])
+    monkeypatch.setattr(search, "FEW_MATCHES", 1)  # four items match "budget": the other way
+    assert answers() == by_id
 
 
 def test_filters_without_text_page_with_a_cursor(api: Api) -> None:
