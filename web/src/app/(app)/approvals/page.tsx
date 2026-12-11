@@ -10,6 +10,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiGet, apiPost, errorText, sleep } from "@/lib/api";
+import { CAPS, cutNote } from "@/lib/caps";
 import { formatDueDate } from "@/lib/format";
 import type { TimeLog } from "@/lib/types";
 
@@ -83,6 +84,7 @@ export default function ApprovalsPage() {
     },
   });
   const error = decide.error ?? approveAll.error;
+  const cut = cutNote(logs.data?.items.length ?? 0, CAPS.approvals, "entries", "Older ones appear once these are decided.");
 
   return (
     <>
@@ -107,6 +109,7 @@ export default function ApprovalsPage() {
         ) : null}
       </div>
       {error ? <Alert tone="danger" className="mb-3">{errorText(error)}</Alert> : null}
+      {cut ? <Alert tone="warn" className="mb-3">{cut}</Alert> : null}
       {logs.isPending ? (
         <Loading />
       ) : logs.error ? (

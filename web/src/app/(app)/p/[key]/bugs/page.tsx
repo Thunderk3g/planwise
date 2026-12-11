@@ -7,6 +7,7 @@ import { IssueList, NoIssues, type SortKey } from "@/components/issue/issue-list
 import { useProject } from "@/components/project/context";
 import { Card, CardContent } from "@/components/ui/card";
 import { apiGet } from "@/lib/api";
+import { CAPS, cappedCount } from "@/lib/caps";
 import type { IssuePage } from "@/lib/types";
 
 /** Every bug in the project: the items whose type is Bug. */
@@ -15,16 +16,20 @@ export default function BugsPage() {
   const [sort, setSort] = useState<SortKey>("priority");
   const [openOnly, setOpenOnly] = useState(true);
   const base = `/projects/${project.key}/issues`;
-  const count = (extra: string) => apiGet<IssuePage>(`${base}?type=bug&limit=200${extra}`).then((page) => page.items.length);
+  const count = (extra: string) => apiGet<IssuePage>(`${base}?type=bug&limit=${CAPS.issues}${extra}`).then((page) => page.items.length);
   const open = useQuery({ queryKey: ["issues", project.key, "bugs", "open"], queryFn: () => count("&open_only=true") });
   const all = useQuery({ queryKey: ["issues", project.key, "bugs", "all"], queryFn: () => count("") });
   const urgent = useQuery({ queryKey: ["issues", project.key, "bugs", "urgent"], queryFn: () => count("&open_only=true&priority=1&priority=2") });
   const params = new URLSearchParams({ type: "bug", sort, limit: "50" });
   if (openOnly) params.set("open_only", "true");
   const tiles = [
-    { label: "Open bugs", value: open.data },
-    { label: "High priority and open", value: urgent.data },
-    { label: "Fixed", value: all.data !== undefined && open.data !== undefined ? all.data - open.data : undefined },
+    // Counted from lists the server cuts at CAPS.issues: say "200+" instead of a wrong number.
+    { label: "Open bugs", value: cappedCount(open.data, CAPS.issues) },
+    { label: "High priority and open", value: cappedCount(urgent.data, CAPS.issues) },
+    {
+      label: "Fixed",
+      value: all.data === undefined || open.data === undefined ? undefined : `${all.data - open.data}${all.data >= CAPS.issues ? "+" : ""}`,
+    },
   ];
   return (
     <div className="flex flex-col gap-4">
