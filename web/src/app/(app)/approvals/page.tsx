@@ -2,15 +2,21 @@
 
 /** Time waiting for a decision in the projects the signed-in person administers. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCheckIcon, CheckIcon, ClockIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { useConfirm } from "@/components/confirm-dialog";
+import { DataTable } from "@/components/data-table";
 import { IssueLink } from "@/components/issue/bits";
-import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
+import { EmptyState, ErrorState, PageHeader } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { UserAvatar } from "@/components/user-avatar";
 import { apiGet, apiPost, errorText } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
+import { notify } from "@/lib/notify";
 import type { TimeLog } from "@/lib/types";
 
 type State = TimeLog["approval"];
@@ -22,6 +28,7 @@ const STATES: { id: State; label: string }[] = [
 
 export default function ApprovalsPage() {
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const [state, setState] = useState<State>("pending");
   const logs = useQuery({
     queryKey: ["approvals", state],
@@ -44,91 +51,170 @@ export default function ApprovalsPage() {
   });
   const error = decide.error ?? approveAll.error;
 
+  const items = logs.data?.items ?? [];
+  const when = (log: TimeLog) => (
+    <>
+      {formatDueDate(log.log_date)}
+      {log.start_time ? (
+        <span className="block text-xs tabular-nums text-muted-foreground">
+          {log.end_time ? `${log.start_time}–${log.end_time}` : `from ${log.start_time}`}
+        </span>
+      ) : null}
+    </>
+  );
+
   return (
     <>
-      <PageHeader title="Approvals" description="Time logged in the projects you administer. Approved time can no longer be changed by the person who logged it." />
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <div role="tablist" className="flex gap-1">
-          {STATES.map((item) => (
-            <Button key={item.id} role="tab" aria-selected={state === item.id} size="sm" variant={state === item.id ? "default" : "outline"} onClick={() => setState(item.id)}>
-              {item.label}
+      <PageHeader
+        title="Approvals"
+        description="Time logged in the projects you administer. Approved time can no longer be changed by the person who logged it."
+        actions={
+          state === "pending" && items.length ? (
+            <Button
+              disabled={approveAll.isPending}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: items.length === 1 ? "Approve this entry?" : `Approve all ${items.length} entries?`,
+                  description: `${logs.data?.total_hours ?? 0} h in total. Approved time can no longer be changed by the person who logged it.`,
+                  confirmLabel: "Approve all",
+                });
+                if (ok) approveAll.mutate(items, { onSuccess: () => notify.success(items.length === 1 ? "1 entry approved." : `${items.length} entries approved.`) });
+              }}
+            >
+              <CheckCheckIcon aria-hidden />
+              {approveAll.isPending ? "Approving…" : "Approve all"}
             </Button>
+          ) : null
+        }
+      />
+      <Tabs value={state} onValueChange={(value) => setState(value as State)} className="gap-4">
+        <TabsList variant="line" aria-label="Which time entries to show" className="w-full justify-start border-b">
+          {STATES.map((item) => (
+            <TabsTrigger key={item.id} value={item.id} className="flex-none px-3">
+              {item.label}
+            </TabsTrigger>
           ))}
-        </div>
-        {logs.data?.items.length ? (
-          <span className="ml-auto flex items-center gap-3 text-sm">
-            {logs.data.items.length} entries · <strong className="tabular-nums">{logs.data.total_hours} h</strong>
-            {state === "pending" ? (
-              <Button size="sm" disabled={approveAll.isPending} onClick={() => approveAll.mutate(logs.data.items)}>
-                {approveAll.isPending ? "Approving…" : "Approve all"}
-              </Button>
-            ) : null}
-          </span>
-        ) : null}
-      </div>
-      {error ? <Alert variant="destructive" className="mb-3">{errorText(error)}</Alert> : null}
-      {logs.isPending ? (
-        <Loading />
-      ) : logs.error ? (
-        <ErrorState error={logs.error} />
-      ) : logs.data.items.length === 0 ? (
-        <EmptyState title={state === "pending" ? "Nothing is waiting for you" : "Nothing here"}>
-          Time appears here when someone logs hours in a project where you are a project admin.
-        </EmptyState>
-      ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-muted/50 text-muted-foreground">
-              <tr>
-                <th scope="col" className="px-3 py-2 font-medium">Person</th>
-                <th scope="col" className="px-3 py-2 font-medium">Task</th>
-                <th scope="col" className="px-3 py-2 font-medium">Day</th>
-                <th scope="col" className="px-3 py-2 text-right font-medium">Hours</th>
-                <th scope="col" className="px-3 py-2 font-medium">Note</th>
-                <th scope="col" className="px-3 py-2 font-medium"><span className="sr-only">Decision</span></th>
-              </tr>
-            </thead>
-            <tbody>
-              {logs.data.items.map((log) => (
-                <tr key={log.id} className="border-t">
-                  <td className="px-3 py-2 whitespace-nowrap">{log.user.display_name}</td>
-                  <td className="px-3 py-2">
-                    <IssueLink issueKey={log.issue!.key} className="font-mono text-xs text-muted-foreground" />{" "}
-                    <IssueLink issueKey={log.issue!.key}>{log.issue!.title}</IssueLink>
-                    <div className="text-xs text-muted-foreground">{log.issue!.project.name}</div>
-                  </td>
-                  <td className="px-3 py-2 whitespace-nowrap">
-                    {formatDueDate(log.log_date)}
-                    {log.start_time ? (
-                      <span className="block text-xs tabular-nums text-muted-foreground">
-                        {log.end_time ? `${log.start_time}–${log.end_time}` : `from ${log.start_time}`}
+        </TabsList>
+        <TabsContent value={state} className="flex min-w-0 flex-col gap-3">
+          {items.length ? (
+            <p className="text-sm text-muted-foreground">
+              {items.length} {items.length === 1 ? "entry" : "entries"} · <strong className="font-semibold text-foreground tabular-nums">{logs.data?.total_hours} h</strong>
+            </p>
+          ) : null}
+          {error ? <Alert variant="destructive">{errorText(error)}</Alert> : null}
+          {logs.error ? (
+            <ErrorState error={logs.error} onRetry={() => void logs.refetch()} />
+          ) : (
+            <DataTable
+              caption="Time entries: who logged them, on which task, on which day, how many hours, and their note"
+              loading={logs.isPending}
+              columns={[
+                {
+                  key: "person",
+                  header: "Person",
+                  hideBelow: "md",
+                  sortValue: (log) => log.user.display_name,
+                  cell: (log) => (
+                    <span className="flex items-center gap-2">
+                      <UserAvatar name={log.user.display_name} />
+                      {log.user.display_name}
+                    </span>
+                  ),
+                },
+                {
+                  key: "task",
+                  header: "Task",
+                  rowHeader: true,
+                  cell: (log) => (
+                    <div className="flex min-w-0 flex-col gap-0.5">
+                      {/* On a phone the person and the day move in here. */}
+                      <span className="flex items-center gap-1.5 text-xs text-muted-foreground md:hidden">
+                        <UserAvatar name={log.user.display_name} />
+                        <span className="font-medium text-foreground">{log.user.display_name}</span>
                       </span>
-                    ) : null}
-                  </td>
-                  <td className="px-3 py-2 text-right tabular-nums">
-                    {log.hours} {log.is_billable ? null : <Badge>Not billable</Badge>}
-                  </td>
-                  <td className="px-3 py-2 text-muted-foreground">{log.note}</td>
-                  <td className="px-3 py-2">
+                      <span className="break-words">
+                        <IssueLink issueKey={log.issue!.key} className="font-mono text-xs text-muted-foreground" />{" "}
+                        <IssueLink issueKey={log.issue!.key}>{log.issue!.title}</IssueLink>
+                      </span>
+                      <span className="text-xs text-muted-foreground">{log.issue!.project.name}</span>
+                      <span className="text-xs text-muted-foreground md:hidden">{when(log)}</span>
+                      {log.is_billable ? null : <Badge className="md:hidden">Not billable</Badge>}
+                      {log.note ? <span className="text-xs break-words text-muted-foreground lg:hidden">“{log.note}”</span> : null}
+                    </div>
+                  ),
+                },
+                { key: "day", header: "Day", hideBelow: "md", sortValue: (log) => log.log_date, cell: when },
+                {
+                  key: "hours",
+                  header: "Hours",
+                  align: "right",
+                  className: "max-sm:px-1.5",
+                  sortValue: (log) => log.hours,
+                  cell: (log) => (
+                    <span className="inline-flex flex-col items-end gap-0.5">
+                      <span>
+                        {log.hours}
+                        <span className="md:hidden"> h</span>
+                      </span>
+                      {log.is_billable ? null : <Badge className="max-md:hidden">Not billable</Badge>}
+                    </span>
+                  ),
+                },
+                {
+                  key: "note",
+                  header: "Note",
+                  hideBelow: "lg",
+                  className: "max-w-xs whitespace-normal break-words text-muted-foreground",
+                  cell: (log) => log.note,
+                },
+                {
+                  key: "decision",
+                  header: "Decision",
+                  align: "right",
+                  className: "w-px max-sm:px-1.5",
+                  cell: (log) => (
                     <span className="flex justify-end gap-1">
                       {log.approval !== "approved" ? (
-                        <Button size="sm" disabled={decide.isPending} onClick={() => decide.mutate({ log, approve: true })}>
-                          Approve
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={decide.isPending}
+                          aria-label={`Approve ${log.hours} h from ${log.user.display_name} on ${log.issue!.key}`}
+                          title="Approve"
+                          onClick={() => decide.mutate({ log, approve: true }, { onSuccess: () => notify.success("Time approved.", { id: "approval" }) })}
+                        >
+                          <CheckIcon aria-hidden />
+                          <span className="max-sm:sr-only">Approve</span>
                         </Button>
                       ) : null}
                       {log.approval !== "rejected" ? (
-                        <Button size="sm" variant="outline" disabled={decide.isPending} onClick={() => decide.mutate({ log, approve: false })}>
-                          Reject
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          disabled={decide.isPending}
+                          aria-label={`Reject ${log.hours} h from ${log.user.display_name} on ${log.issue!.key}`}
+                          title="Reject"
+                          onClick={() => decide.mutate({ log, approve: false }, { onSuccess: () => notify.success("Time rejected.", { id: "approval" }) })}
+                        >
+                          <XIcon aria-hidden />
+                          <span className="max-sm:sr-only">Reject</span>
                         </Button>
                       ) : null}
                     </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+                  ),
+                },
+              ]}
+              rows={items}
+              rowKey={(log) => log.id}
+              empty={
+                <EmptyState icon={<ClockIcon />} title={state === "pending" ? "Nothing is waiting for you" : state === "approved" ? "No approved time yet" : "No rejected time"}>
+                  Time appears here when someone logs hours in a project where you are a project admin.
+                </EmptyState>
+              }
+            />
+          )}
+        </TabsContent>
+      </Tabs>
     </>
   );
 }
