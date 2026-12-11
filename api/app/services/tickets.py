@@ -64,6 +64,7 @@ MAX_INTRO = 5000
 MAX_PORTAL_TITLE = 200
 MAX_PORTAL_DESCRIPTION = 50_000
 SLA_ALERT_DAYS = 7  # how far back the hourly alert task looks for a missed target
+MAX_QUEUE_OFFSET = 1_000_000  # no real page is further in; larger numbers break the query
 QUEUE_VIEWS = ("open", "unassigned", "mine", "breached", "waiting_on_requester", "resolved")
 PORTAL_STATES = ("open", "closed", "all")
 
@@ -604,7 +605,7 @@ def _decode_offset(cursor: str) -> int:
             or value[0] != "queue"
             or not isinstance(value[1], int)
             or isinstance(value[1], bool)
-            or value[1] < 0
+            or not 0 <= value[1] <= MAX_QUEUE_OFFSET
         ):
             raise ValueError("bad cursor")
         return value[1]

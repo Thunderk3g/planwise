@@ -425,3 +425,20 @@ def test_internal_work_does_not_show_in_the_requester_times(app: FastAPI, db: Se
     reply = desk.agent_api.post("/issues/IT-1/comments", json={"body_md": "On it."})
     assert reply.status_code == 201, reply.text
     assert desk.requester_api.get("/portal/tickets/IT-1").json()["updated_at"] > before
+
+
+def test_a_made_up_queue_cursor_is_refused(app: FastAPI, db: Session) -> None:
+    import base64
+    import json
+
+    desk = set_up(app, db)
+    raise_ticket(desk)
+
+    def cursor(value: object) -> str:
+        return base64.urlsafe_b64encode(json.dumps(["queue", value]).encode()).decode().rstrip("=")
+
+    for value in (10**30, -1, "5", True, None):
+        response = desk.agent_api.get("/projects/IT/queue", params={"cursor": cursor(value)})
+        assert response.status_code == 422, (value, response.text)
+    far = desk.agent_api.get("/projects/IT/queue", params={"cursor": cursor(50)})
+    assert far.status_code == 200 and far.json()["items"] == []
