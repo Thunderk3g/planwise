@@ -54,6 +54,9 @@ public sealed class TaskHubDb(DbContextOptions<TaskHubDb> options) : DbContext(o
     public DbSet<TimeLog> TimeLogs => Set<TimeLog>();
     public DbSet<RequestType> RequestTypes => Set<RequestType>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
+    public DbSet<Client> Clients => Set<Client>();
+    public DbSet<SupportLevel> SupportLevels => Set<SupportLevel>();
+    public DbSet<EscalationContact> EscalationContacts => Set<EscalationContact>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -65,6 +68,8 @@ public sealed class TaskHubDb(DbContextOptions<TaskHubDb> options) : DbContext(o
         b.Entity<IssueFollower>().HasKey(x => new { x.IssueId, x.UserId });
         b.Entity<IssueDependency>().HasKey(x => new { x.PredecessorId, x.SuccessorId });
         b.Entity<Ticket>().HasKey(x => x.IssueId);
+        b.Entity<SupportLevel>().HasKey(x => new { x.ProjectId, x.Level });
+        b.Entity<EscalationContact>().HasKey(x => new { x.ProjectId, x.UserId });
         // Ranks sort byte-wise (architecture.md 8, B1).
         b.Entity<Issue>().Property(x => x.Rank).UseCollation("C");
 

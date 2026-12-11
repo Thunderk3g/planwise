@@ -44,7 +44,7 @@ public static partial class Tickets
             ["name"] = d.Name,
             ["portal_intro"] = d.PortalIntro,
             ["portal_intro_html"] = Markdown.Render(d.PortalIntro, portal: true),
-            ["request_types"] = types[d.Id].Select(t => new { id = t.Id, name = t.Name, description = t.Description, form_hint = t.FormHint }).ToList(),
+            ["request_types"] = types[d.Id].Select(t => new { id = t.Id, name = t.Name, description = t.Description, form_hint = t.FormHint, default_level = t.DefaultLevel }).ToList(),
         }).ToList();
     }
 
@@ -80,14 +80,19 @@ public static partial class Tickets
             ReporterId = ctx.Actor.UserId,
         });
         var now = issue.CreatedAt;
+        // The ticket's client: the requester's, else the desk project's (docs/support-operations.md, 1).
+        var requesterClient = await db.Users.Where(u => u.Id == ctx.Actor.UserId).Select(u => u.ClientId).FirstOrDefaultAsync();
+        var (firstResponseDue, resolutionDue) = await DueTimesAsync(db, project.Id, type, type.DefaultLevel, now);
         db.Tickets.Add(new Ticket
         {
             IssueId = issue.Id,
             ProjectId = project.Id,
             RequestTypeId = type.Id,
             RequesterId = ctx.Actor.UserId,
-            FirstResponseDueAt = type.FirstResponseHours is { } fr ? now.AddHours(fr) : null,
-            ResolutionDueAt = type.ResolutionHours is { } rh ? now.AddHours(rh) : null,
+            ClientId = requesterClient ?? project.ClientId,
+            Level = type.DefaultLevel,
+            FirstResponseDueAt = firstResponseDue,
+            ResolutionDueAt = resolutionDue,
             WaitingOn = "agent",
             LastPublicActivityAt = now,
             CreatedAt = now,

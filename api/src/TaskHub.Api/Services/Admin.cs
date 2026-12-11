@@ -21,6 +21,9 @@ public static partial class Admin
         var projectCounts = await db.ProjectMembers.GroupBy(m => m.UserId)
             .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count);
         var rows = await db.Users.OrderByDescending(u => u.IsActive).ThenBy(u => u.DisplayName.ToLower()).ToListAsync();
+        var invites = await db.Invites.Where(i => i.AcceptedAt == null && i.RevokedAt == null)
+            .OrderByDescending(i => i.CreatedAt).Take(200).ToListAsync();
+        var clients = await Clients.ByIdAsync(db, rows.Select(u => u.ClientId).Concat(invites.Select(i => i.ClientId)));
         var users = new List<Dictionary<string, object?>>();
         foreach (var u in rows)
         {
@@ -32,6 +35,7 @@ public static partial class Admin
                 ["is_admin"] = u.IsAdmin,
                 ["is_active"] = u.IsActive,
                 ["account_type"] = u.AccountType,
+                ["client"] = Clients.Brief(u.ClientId is { } cid ? clients.GetValueOrDefault(cid) : null),
                 ["last_login_at"] = u.LastLoginAt,
                 ["created_at"] = u.CreatedAt,
                 ["deactivated_at"] = u.DeactivatedAt,
@@ -40,11 +44,11 @@ public static partial class Admin
             });
         }
         var projects = await db.Projects.ToDictionaryAsync(p => p.Id);
-        var invites = (await db.Invites.Where(i => i.AcceptedAt == null && i.RevokedAt == null)
-                .OrderByDescending(i => i.CreatedAt).Take(200).ToListAsync())
-            .Select(i => Auth.InviteOut(i, i.ProjectId is { } pid ? projects.GetValueOrDefault(pid) : null))
+        var inviteRows = invites
+            .Select(i => Auth.InviteOut(i, i.ProjectId is { } pid ? projects.GetValueOrDefault(pid) : null,
+                i.ClientId is { } cid ? clients.GetValueOrDefault(cid) : null))
             .ToList();
-        return new Dictionary<string, object?> { ["users"] = users, ["invites"] = invites };
+        return new Dictionary<string, object?> { ["users"] = users, ["invites"] = inviteRows };
     }
 
     public sealed class UserPatch
@@ -53,6 +57,7 @@ public static partial class Admin
         public bool? IsAdmin { get; set; }
         public bool? IsActive { get; set; }
         [System.ComponentModel.DataAnnotations.RegularExpression("^(staff|requester)$")] public string? AccountType { get; set; }
+        public Guid? ClientId { get; set; }
     }
 
     public static async Task<Dictionary<string, object?>> UpdateUserAsync(
@@ -110,6 +115,16 @@ public static partial class Admin
             if (!user.IsActive) await Auth.RevokeSessionsAsync(db, user.Id, "deactivated");
             Common.Audit(db, actor.UserId, user.IsActive ? "user.reactivated" : "user.deactivated", "user", user.Id, ip);
         }
+        if (patch.Has("client_id"))
+        {
+            var clientId = await Clients.CheckAsync(db, changes.ClientId);
+            if (clientId != user.ClientId)
+            {
+                Common.Audit(db, actor.UserId, "user.client_changed", "user", user.Id, ip,
+                    new Dictionary<string, object?> { ["from"] = user.ClientId, ["to"] = clientId });
+                user.ClientId = clientId;
+            }
+        }
         await db.SaveChangesAsync();
         return new Dictionary<string, object?>
         {
@@ -119,6 +134,7 @@ public static partial class Admin
             ["is_admin"] = user.IsAdmin,
             ["is_active"] = user.IsActive,
             ["account_type"] = user.AccountType,
+            ["client"] = await Clients.BriefAsync(db, user.ClientId),
         };
     }
 

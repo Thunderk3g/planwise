@@ -297,7 +297,7 @@ public class TicketingTests(TestEnv env) : ApiTest(env)
             Assert.Equal("first_response", note.Payload["target"]!.GetValue<string>());
         }
         var bell = await desk.AdminApi.Get("/notifications").Ok();
-        Assert.Contains(bell["items"]!.AsArray(), n => n!["text"]!.GetValue<string>() == "IT-1 missed its first response target: Screen flickers");
+        Assert.Contains(bell["items"]!.AsArray(), n => n!["text"]!.GetValue<string>() == "IT-1 (L1) missed its first response target: Screen flickers");
     }
 
     [Fact]

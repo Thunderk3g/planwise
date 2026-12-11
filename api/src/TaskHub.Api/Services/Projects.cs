@@ -21,6 +21,7 @@ public sealed class ProjectPatchIn
     public DateOnly? EndDate { get; set; }
     public bool? IsStrict { get; set; }
     [System.ComponentModel.DataAnnotations.MaxLength(20)] public Dictionary<string, bool>? Modules { get; set; }
+    public Guid? ClientId { get; set; }
 }
 
 /// <summary>Projects, members, the directory and project groups (rest of services/projects.py).</summary>
@@ -33,7 +34,7 @@ public static partial class Projects
     private static readonly string[] PatchFields =
     [
         "name", "description", "sprints_enabled", "story_points_enabled", "done_window_days", "owner_id",
-        "group_id", "start_date", "end_date", "is_strict", "modules",
+        "group_id", "start_date", "end_date", "is_strict", "modules", "client_id",
     ];
 
     private static bool Truthy(JsonNode? node) => node switch
@@ -107,6 +108,7 @@ public static partial class Projects
             ? await db.ProjectGroups.Where(g => groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id)
             : [];
         var progress = await ProjectProgressAsync(db, ids);
+        var clients = await Clients.ByIdAsync(db, projects.Select(p => p.ClientId));
         var phases = await db.Phases.Where(p => ids.Contains(p.ProjectId))
             .GroupBy(p => p.ProjectId).Select(g => new { g.Key, Count = g.Count() })
             .ToDictionaryAsync(x => x.Key, x => x.Count);
@@ -119,6 +121,7 @@ public static partial class Projects
             {
                 ["owner"] = project.OwnerId is { } oid ? Common.UserBrief(owners.GetValueOrDefault(oid)) : null,
                 ["group"] = group is null ? null : new { id = group.Id, name = group.Name },
+                ["client"] = Clients.Brief(project.ClientId is { } cid ? clients.GetValueOrDefault(cid) : null),
                 ["task_count"] = total,
                 ["done_count"] = done,
                 ["percent_complete"] = total > 0 ? (int)Math.Round(100.0 * done / total, MidpointRounding.ToEven) : 0,
@@ -183,6 +186,7 @@ public static partial class Projects
         if (patch.Has("end_date")) project.EndDate = data.EndDate;
         CheckProjectDates(project.StartDate, project.EndDate);
         if (patch.Has("is_strict") && data.IsStrict is not null) project.IsStrict = data.IsStrict.Value;
+        if (patch.Has("client_id")) project.ClientId = await Clients.CheckAsync(ctx.Db, data.ClientId);
         if (data.Modules is { Count: > 0 } modules)
         {
             var unknown = modules.Keys.Where(k => !Modules.Contains(k)).Order(StringComparer.Ordinal).ToList();

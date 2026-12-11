@@ -72,6 +72,11 @@ public static class Registry
         User("project_groups.list"),
         User("project_templates.list"),
         User("teams.list"),
+        // Support operations (docs/support-operations.md): staff only, never requesters.
+        User("clients.list"),
+        User("support.overview"),
+        User("support.sla_report"),
+        User("reports.time"),
         // Global admin
         Admin("projects.create", write: true),
         Admin("admin.users.list"),
@@ -90,6 +95,9 @@ public static class Registry
         Admin("teams.create", write: true),
         Admin("teams.update", write: true),
         Admin("teams.delete", write: true),
+        Admin("admin.clients.list"),
+        Admin("admin.clients.create", write: true),
+        Admin("admin.clients.update", write: true),
         // Project
         Read("project.read", "project"),
         ProjectAdmin("project.update", "project"),
@@ -171,6 +179,7 @@ public static class Registry
         Member("issue.time_logs.set_day", "issue"),
         Member("issue.follow", "issue"),
         Member("issue.unfollow", "issue"),
+        Member("ticket.update", "issue"),
         // Comment (owner rules in services: authors edit their own; admins may delete any)
         Member("comment.update", "comment"),
         Member("comment.delete", "comment"),

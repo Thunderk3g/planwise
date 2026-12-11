@@ -25,13 +25,20 @@ public static partial class Tickets
         return window > 0 && left <= window * AtRiskShare ? "at_risk" : "on_track";
     }
 
-    public static Dictionary<string, object?> TicketOut(Ticket ticket, Issue issue, User? requester, RequestType? requestType, DateTime? now = null)
+    /// <summary>Hours from the ticket's creation to its resolution (or now), to one decimal place.</summary>
+    public static double ElapsedHours(Ticket ticket, Issue issue, DateTime now) =>
+        Math.Round(((issue.ResolvedAt ?? now) - ticket.CreatedAt).TotalHours, 1, MidpointRounding.ToEven);
+
+    public static Dictionary<string, object?> TicketOut(Ticket ticket, Issue issue, User? requester, RequestType? requestType,
+        Client? client = null, decimal loggedHours = 0, DateTime? now = null)
     {
         var at = now ?? DateTime.UtcNow;
         return new Dictionary<string, object?>
         {
             ["requester"] = requester is null ? null : new { id = requester.Id, display_name = requester.DisplayName, email = requester.Email },
             ["request_type"] = requestType is null ? null : new { id = requestType.Id, name = requestType.Name },
+            ["client"] = Clients.Brief(client),
+            ["level"] = ticket.Level,
             ["waiting_on"] = ticket.WaitingOn,
             ["first_responded_at"] = ticket.FirstRespondedAt,
             ["first_response"] = new
@@ -44,6 +51,8 @@ public static partial class Tickets
                 due_at = ticket.ResolutionDueAt,
                 state = SlaState(ticket.CreatedAt, ticket.ResolutionDueAt, issue.ResolvedAt, at),
             },
+            ["elapsed_hours"] = ElapsedHours(ticket, issue, at),
+            ["logged_hours"] = (double)Math.Round(loggedHours, 2, MidpointRounding.ToEven),
             ["satisfaction"] = ticket.Satisfaction,
             ["satisfaction_comment"] = ticket.SatisfactionComment,
             ["rated_at"] = ticket.RatedAt,
@@ -56,9 +65,7 @@ public static partial class Tickets
     {
         var ticket = await db.Tickets.FindAsync(issue.Id);
         if (ticket is null) return null;
-        var requester = await db.Users.FindAsync(ticket.RequesterId);
-        var requestType = ticket.RequestTypeId is { } rt ? await db.RequestTypes.FindAsync(rt) : null;
-        return TicketOut(ticket, issue, requester, requestType);
+        return (await TicketsOutAsync(db, [(ticket, issue)]))[issue.Id];
     }
 
     /// <summary>Called from Issues.ApplyStatusAsync: tell the requester when the category changes.</summary>
