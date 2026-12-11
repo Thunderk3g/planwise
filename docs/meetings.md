@@ -135,7 +135,12 @@ Other points:
 | Safari | Yes | No |
 | Phones | Microphone only; keep the screen on | No |
 
-Recording needs HTTPS, which Planwise always uses.
+Recording needs HTTPS. Planwise uses HTTPS unless it was installed with `CADDY_TLS=off` (plain HTTP, [`ops.md`](ops.md)). On plain HTTP:
+
+* **Recording does not work**, from the microphone or from a tab: browsers give a page no access to either without HTTPS. **Start recording** answers "This browser can't record. Use a current version of Chrome, Edge or Firefox." whichever browser it is. The one exception is a browser on the server itself that opens `http://localhost`.
+* **Uploading a recording works**, and so does everything after it: the minutes, the proposed tasks and listening to the recording.
+
+So with plain HTTP, record with another program (the phone's recorder, or the meeting software) and upload the file.
 
 ## What is not built
 

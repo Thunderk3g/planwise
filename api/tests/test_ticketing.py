@@ -317,6 +317,39 @@ def test_a_requester_reply_reopens_a_resolved_ticket(app: FastAPI, db: Session) 
     assert ticket["waiting_on"] == "agent"
 
 
+def test_a_requester_reply_tells_the_assignee_and_everyone_who_wrote_on_the_ticket(
+    app: FastAPI, db: Session
+) -> None:
+    """docs/ticketing.md, lifecycle 3. An internal note counts as writing on the ticket.
+    Someone who only follows it is not told, and a ticket with no assignee on which nobody
+    from the desk has written tells no one."""
+    desk = set_up(app, db)
+    raise_ticket(desk)
+
+    def told_by_a_reply() -> list[uuid.UUID]:
+        db.query(Notification).delete()
+        db.commit()
+        reply = desk.requester_api.post("/portal/tickets/IT-1/comments", json={"body": "Any news?"})
+        assert reply.status_code == 201, reply.text
+        notes = db.scalars(select(Notification)).all()
+        assert {note.kind for note in notes} <= {"commented"}
+        return sorted(note.user_id for note in notes)
+
+    assert told_by_a_reply() == []  # no assignee, and only the requester has written
+
+    assert desk.admin_api.post("/issues/IT-1/follow").status_code == 200
+    assert told_by_a_reply() == []  # following is for status changes
+
+    note = {"body_md": "Ask for the asset tag", "is_internal": True}
+    assert desk.agent_api.post("/issues/IT-1/comments", json=note).status_code == 201
+    assert told_by_a_reply() == [desk.agent.id]
+
+    issue = db.scalars(select(Issue)).one()
+    issue.assignee_id = desk.admin.id
+    db.commit()
+    assert told_by_a_reply() == sorted([desk.admin.id, desk.agent.id])
+
+
 def test_rating_needs_a_resolved_ticket_and_can_change(app: FastAPI, db: Session) -> None:
     desk = set_up(app, db)
     raise_ticket(desk)
