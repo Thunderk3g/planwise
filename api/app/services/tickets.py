@@ -13,7 +13,7 @@ import json
 import re
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -63,6 +63,7 @@ AT_RISK_SHARE = 0.25
 MAX_INTRO = 5000
 MAX_PORTAL_TITLE = 200
 MAX_PORTAL_DESCRIPTION = 50_000
+SLA_ALERT_DAYS = 7  # how far back the hourly alert task looks for a missed target
 QUEUE_VIEWS = ("open", "unassigned", "mine", "breached", "waiting_on_requester", "resolved")
 PORTAL_STATES = ("open", "closed", "all")
 
@@ -1109,8 +1110,13 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
     """Tell the assignee (or every desk admin when nobody is assigned) and the desk's
     escalation contacts once per SLA target a live ticket has passed without being met. The
     dedupe key keeps each alert to a single notification per person, however often the task
-    runs."""
+    runs.
+
+    Only targets missed in the last SLA_ALERT_DAYS are looked at. The alert for an older one
+    went out long ago; without this limit every open ticket that ever missed a target was
+    read and checked again each hour, for as long as it stayed open."""
     now = utcnow()
+    since = now - timedelta(days=SLA_ALERT_DAYS)
     rows = session.execute(
         select(Ticket, Issue, Project)
         .join(Issue, Issue.id == Ticket.issue_id)
@@ -1121,11 +1127,11 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
             Issue.resolved_at.is_(None),
             or_(
                 and_(
-                    Ticket.first_response_due_at.is_not(None),
                     Ticket.first_responded_at.is_(None),
                     Ticket.first_response_due_at < now,
+                    Ticket.first_response_due_at >= since,
                 ),
-                and_(Ticket.resolution_due_at.is_not(None), Ticket.resolution_due_at < now),
+                and_(Ticket.resolution_due_at < now, Ticket.resolution_due_at >= since),
             ),
         )
     ).all()
@@ -1138,9 +1144,12 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
         ):
             contacts.setdefault(contact.project_id, []).append(contact.user_id)
     sent = 0
+    admins: dict[uuid.UUID, list[uuid.UUID]] = {}
     for ticket, issue, project in rows:
+        if issue.assignee_id is None and project.id not in admins:
+            admins[project.id] = desk_admins(session, project.id)
         recipients: list[uuid.UUID | None] = (
-            [issue.assignee_id] if issue.assignee_id else list(desk_admins(session, project.id))
+            [issue.assignee_id] if issue.assignee_id else list(admins[project.id])
         )
         # Escalation contacts hear about every missed target on their desk. notify() sends once
         # per person, and the dedupe key keeps it to once per target.
@@ -1150,10 +1159,10 @@ def sla_breach_alerts(session: Session, settings: Settings) -> dict[str, Any]:
         if (
             ticket.first_response_due_at is not None
             and ticket.first_responded_at is None
-            and ticket.first_response_due_at < now
+            and since <= ticket.first_response_due_at < now
         ):
             targets.append(("first_response", ticket.first_response_due_at))
-        if ticket.resolution_due_at is not None and ticket.resolution_due_at < now:
+        if ticket.resolution_due_at is not None and since <= ticket.resolution_due_at < now:
             targets.append(("resolution", ticket.resolution_due_at))
         for name, due in targets:
             sent += notify(

@@ -384,3 +384,24 @@ def test_resolving_locks_the_project_before_the_ticket(app: FastAPI, db: Session
     assert response.status_code == 200, response.text
     assert response.json()["resolved"] is True
     assert locked[:2] == ["projects", "issues"]
+
+
+def test_sla_alerts_leave_long_missed_targets_alone(
+    app: FastAPI, db: Session, database: Database, settings: Settings
+) -> None:
+    """The hourly task must not read every stale ticket for ever: a target missed more than
+    a week ago was alerted then, one missed this week is alerted now."""
+    desk = set_up(app, db)
+    raise_ticket(desk, "Old")
+    raise_ticket(desk, "New")
+    old, new = db.scalars(select(Ticket).order_by(Ticket.created_at)).all()
+    now = datetime.now(UTC)
+    old.first_response_due_at = now - timedelta(days=30)
+    old.resolution_due_at = now - timedelta(days=29)
+    new.first_response_due_at = now - timedelta(days=30)  # long ago, already alerted
+    new.resolution_due_at = now - timedelta(hours=2)
+    db.commit()
+    with database.session() as session, session.begin():
+        assert sla_breach_alerts(session, settings) == {"tickets": 1, "notified": 1}
+    note = db.scalars(select(Notification).where(Notification.kind == "sla_breached")).one()
+    assert (note.payload["issue_title"], note.payload["target"]) == ("New", "resolution")
