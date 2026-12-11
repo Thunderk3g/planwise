@@ -1,6 +1,6 @@
 "use client";
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { type InfiniteData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
@@ -16,7 +16,22 @@ export function useMarkRead() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => apiPost(`/notifications/${id}/read`),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["notifications"] }),
+    // Mark the item in the lists already loaded instead of fetching every loaded page again;
+    // only the unread count is asked for. The lists are refreshed the next time they are opened.
+    onSuccess: (_data, id) => {
+      const at = new Date().toISOString();
+      const mark = (page: NotificationPage): NotificationPage => ({
+        ...page,
+        items: page.items.map((item) => (item.id === id && !item.read_at ? { ...item, read_at: at } : item)),
+      });
+      queryClient.setQueriesData<NotificationPage>({ queryKey: ["notifications", "latest"] }, (page) => page && mark(page));
+      queryClient.setQueriesData<InfiniteData<NotificationPage>>(
+        { queryKey: ["notifications", "all"] },
+        (data) => data && { ...data, pages: data.pages.map(mark) },
+      );
+      void queryClient.invalidateQueries({ queryKey: ["notifications"], refetchType: "none" });
+      void queryClient.invalidateQueries({ queryKey: ["notifications", "count"] });
+    },
   });
 }
 
