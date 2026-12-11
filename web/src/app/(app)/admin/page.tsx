@@ -14,6 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
 import { formatDate, formatDateTime } from "@/lib/format";
 import type { AccountType, AdminUser, Invite, Project, Role } from "@/lib/types";
 
@@ -299,7 +300,15 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                             <Button
                               size="sm"
                               variant="ghost"
-                              onClick={() => update.mutate({ id: user.id, changes: { is_admin: !user.is_admin } })}
+                              disabled={update.isPending}
+                              onClick={() =>
+                                confirmThen(
+                                  user.is_admin
+                                    ? `Remove admin rights from ${user.display_name}?`
+                                    : `Make ${user.display_name} an admin? Admins see every project and manage all accounts.`,
+                                  () => update.mutate({ id: user.id, changes: { is_admin: !user.is_admin } }),
+                                )
+                              }
                             >
                               {user.is_admin ? "Remove admin" : "Make admin"}
                             </Button>
@@ -309,7 +318,15 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                               size="sm"
                               variant="ghost"
                               title="Meetings and AI send recordings and text to outside services. Admins always have access."
-                              onClick={() => update.mutate({ id: user.id, changes: { ai_access: !user.ai_access } })}
+                              disabled={update.isPending}
+                              onClick={() =>
+                                user.ai_access
+                                  ? update.mutate({ id: user.id, changes: { ai_access: false } })
+                                  : confirmThen(
+                                      `Allow Meetings and AI for ${user.display_name}? Recordings and text they submit go to outside services.`,
+                                      () => update.mutate({ id: user.id, changes: { ai_access: true } }),
+                                    )
+                              }
                             >
                               {user.ai_access ? "Remove Meetings and AI" : "Allow Meetings and AI"}
                             </Button>
@@ -317,7 +334,14 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => update.mutate({ id: user.id, changes: { is_active: !user.is_active } })}
+                            disabled={update.isPending}
+                            onClick={() =>
+                              user.is_active
+                                ? confirmThen(`Deactivate ${user.display_name}? They are signed out and cannot sign in.`, () =>
+                                    update.mutate({ id: user.id, changes: { is_active: false } }),
+                                  )
+                                : update.mutate({ id: user.id, changes: { is_active: true } })
+                            }
                           >
                             {user.is_active ? "Deactivate" : "Reactivate"}
                           </Button>

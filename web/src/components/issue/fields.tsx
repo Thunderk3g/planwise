@@ -3,9 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
+import { ChoiceSelect } from "@/components/commit-inputs";
 import { LabelChip } from "@/components/issue/bits";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { outlineKey } from "@/components/project/planning";
 import { apiGet, apiPost, errorText } from "@/lib/api";
 import { PRIORITIES, TYPES } from "@/lib/issues";
@@ -20,13 +21,13 @@ export function StatusSelect({
   ...rest
 }: Common & { statuses: Status[]; value: string; onChange: (id: string) => void }) {
   return (
-    <Select {...rest} value={value} onChange={(e) => onChange(e.target.value)}>
+    <ChoiceSelect {...rest} value={value} onChoose={onChange}>
       {statuses.map((s) => (
         <option key={s.id} value={s.id}>
           {s.name}
         </option>
       ))}
-    </Select>
+    </ChoiceSelect>
   );
 }
 
@@ -47,41 +48,42 @@ export function PersonSelect({
     options.push({ id: current.id, display_name: `${current.display_name} (no longer a member)` });
   }
   return (
-    <Select {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <ChoiceSelect {...rest} value={value ?? ""} onChoose={(id) => onChange(id || null)}>
       <option value="">Unassigned</option>
       {options.map((p) => (
         <option key={p.id} value={p.id}>
           {p.display_name}
         </option>
       ))}
-    </Select>
+    </ChoiceSelect>
   );
 }
 
 export function PrioritySelect({ value, onChange, ...rest }: Common & { value: number; onChange: (v: number) => void }) {
   return (
-    <Select {...rest} value={String(value)} onChange={(e) => onChange(Number(e.target.value))}>
+    <ChoiceSelect {...rest} value={String(value)} onChoose={(priority) => onChange(Number(priority))}>
       {PRIORITIES.map((p) => (
         <option key={p.value} value={p.value}>
           {p.symbol} {p.label}
         </option>
       ))}
-    </Select>
+    </ChoiceSelect>
   );
 }
 
 export function TypeSelect({ value, onChange, ...rest }: Common & { value: IssueType; onChange: (v: IssueType) => void }) {
   return (
-    <Select {...rest} value={value} onChange={(e) => onChange(e.target.value as IssueType)}>
+    <ChoiceSelect {...rest} value={value} onChoose={(type) => onChange(type as IssueType)}>
       {TYPES.map((t) => (
         <option key={t.value} value={t.value}>
           {t.symbol} {t.label}
         </option>
       ))}
-    </Select>
+    </ChoiceSelect>
   );
 }
 
+/** A due date inside a form that has its own save button. A date that saves by itself is a SavedDateInput. */
 export function DueDateInput({ value, onChange, ...rest }: Common & { value: string | null; onChange: (v: string | null) => void }) {
   return <Input {...rest} type="date" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} />;
 }
@@ -182,12 +184,12 @@ export function TaskListSelect({
     );
   }
   return (
-    <Select
+    <ChoiceSelect
       {...rest}
       value={value ?? ""}
-      onChange={(e) => {
-        if (e.target.value === NEW) setAdding(true);
-        else onChange(e.target.value || null);
+      onChoose={(id) => {
+        if (id === NEW) setAdding(true);
+        else onChange(id || null);
       }}
     >
       <option value="">No task list</option>
@@ -201,7 +203,7 @@ export function TaskListSelect({
         );
       })}
       {canCreate ? <option value={NEW}>+ New task list…</option> : null}
-    </Select>
+    </ChoiceSelect>
   );
 }
 
@@ -244,12 +246,12 @@ export function EpicSelect({
     );
   }
   return (
-    <Select
+    <ChoiceSelect
       {...rest}
       value={value ?? ""}
-      onChange={(e) => {
-        if (e.target.value === NEW) setAdding(true);
-        else onChange(e.target.value || null);
+      onChoose={(id) => {
+        if (id === NEW) setAdding(true);
+        else onChange(id || null);
       }}
     >
       <option value="">No epic</option>
@@ -261,7 +263,7 @@ export function EpicSelect({
           </option>
         ))}
       {canCreate ? <option value={NEW}>+ Create epic…</option> : null}
-    </Select>
+    </ChoiceSelect>
   );
 }
 

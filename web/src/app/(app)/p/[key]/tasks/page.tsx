@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { apiDelete, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
 import { refreshProgress } from "@/lib/progress";
 import { formatDueDate } from "@/lib/format";
 import { isOverdue } from "@/lib/issues";
@@ -121,7 +122,7 @@ export default function TasksPage() {
                   <Button size="sm" variant="ghost" onClick={() => setEditing({ kind: "phase", phase })}>
                     Edit
                   </Button>
-                  <Button size="sm" variant="ghost" disabled={removePhase.isPending} onClick={() => removePhase.mutate(phase.id)}>
+                  <Button size="sm" variant="ghost" disabled={removePhase.isPending} onClick={() => confirmThen(`Delete the phase “${phase.name}”?`, () => removePhase.mutate(phase.id))}>
                     Delete
                   </Button>
                 </>
@@ -139,7 +140,7 @@ export default function TasksPage() {
                     data={data}
                     hideDone={hideDone}
                     onEdit={() => setEditing({ kind: "list", list })}
-                    onDelete={canManage ? () => removeList.mutate(list.id) : undefined}
+                    onDelete={canManage ? () => confirmThen(`Delete the task list “${list.name}”?`, () => removeList.mutate(list.id)) : undefined}
                     onChanged={refresh}
                   />
                 ))}
@@ -160,7 +161,7 @@ export default function TasksPage() {
               data={data}
               hideDone={hideDone}
               onEdit={() => setEditing({ kind: "list", list })}
-              onDelete={canManage ? () => removeList.mutate(list.id) : undefined}
+              onDelete={canManage ? () => confirmThen(`Delete the task list “${list.name}”?`, () => removeList.mutate(list.id)) : undefined}
               onChanged={refresh}
             />
           ))}

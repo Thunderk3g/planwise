@@ -21,6 +21,11 @@ ACCOUNT_WINDOW = 15 * 60  # ... within 15 minutes lock the account for 15 minute
 IP_FAILURES = 30  # failed sign-ins from one address in 15 minutes before it must wait
 IP_WAIT = 60
 WRITES_PER_MINUTE = 120  # per person; normal use never gets close
+# One part of a meeting recording is one request under 1 MB, and a long recording is
+# hundreds of them sent back to back. Counted against the limit above, an upload was held to
+# 120 parts a minute and every other change by the same person was refused meanwhile.
+# Parts therefore have their own, wider limit and do not use up the ordinary one.
+RECORDING_PARTS_PER_MINUTE = 1200
 
 
 @dataclass(frozen=True)
@@ -115,6 +120,9 @@ class RateLimiter:
 
     def check_write(self, user_id: str) -> int:
         return self.hit(f"write:{user_id}", WRITES_PER_MINUTE, 60, fail_open=True)
+
+    def check_recording_part(self, user_id: str) -> int:
+        return self.hit(f"part:{user_id}", RECORDING_PARTS_PER_MINUTE, 60, fail_open=True)
 
     def ping(self) -> bool:
         try:

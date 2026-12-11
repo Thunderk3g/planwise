@@ -13,6 +13,7 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { ApiError, apiGet } from "@/lib/api";
+import { CAPS, cutNote } from "@/lib/caps";
 import { formatDueDate } from "@/lib/format";
 import { clock } from "@/lib/meeting-upload";
 import type { MeetingList } from "@/lib/types";
@@ -37,6 +38,7 @@ export default function MeetingsPage() {
   }
   const list = query.data;
   const canAdd = canWrite && list.ready;
+  const cut = cutNote(list.meetings.length, CAPS.meetings, "meetings");
 
   return (
     <div className="flex flex-col gap-3">
@@ -72,6 +74,7 @@ export default function MeetingsPage() {
         </Alert>
       ) : null}
 
+      {cut ? <Alert tone="warn">{cut}</Alert> : null}
       {list.meetings.length === 0 ? (
         <EmptyState title="No meetings yet">
           Record the next project meeting here. When it ends, the minutes and a list of proposed tasks are ready in a few

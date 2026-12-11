@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 
+import { ChoiceSelect, SavedDateInput } from "@/components/commit-inputs";
 import { Attachments } from "@/components/issue/attachments";
 import { Comments } from "@/components/issue/comments";
 import { History } from "@/components/issue/history";
@@ -11,7 +12,6 @@ import { DependenciesPanel, FollowButton, PlanningDetails, SubtasksPanel, TimePa
 import { useUploader } from "@/components/issue/uploads";
 import { DueDate, IssueLink, LabelChip, Markdown, Person, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import {
-  DueDateInput,
   EpicSelect,
   LabelPicker,
   PersonSelect,
@@ -28,9 +28,9 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
-import { refreshProgress } from "@/lib/progress";
+import { markProjectStale, progressChanged, refreshProgress } from "@/lib/progress";
 import { useDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, formatDueDate } from "@/lib/format";
 import { PRIORITY_LABEL, TYPE_LABEL } from "@/lib/issues";
@@ -73,11 +73,16 @@ export function IssueView({ issueKey }: { issueKey: string }) {
     void queryClient.invalidateQueries({ queryKey: ["history", issueKey] });
     // Status, sprint, title, delete and restore all change what the board shows.
     void queryClient.invalidateQueries({ queryKey: ["board", next.project.key] });
-    // A new status changes the project's percentage complete wherever it is shown.
-    refreshProgress(queryClient, next.project.key);
+    // A new status (or list, epic, sprint, delete, restore) changes the project's percentage
+    // complete wherever it is shown. Any other field only makes those screens out of date.
+    if (progressChanged(issue, next)) refreshProgress(queryClient, next.project.key);
+    else markProjectStale(queryClient, next.project.key);
   };
 
   const patch = useMutation({
+    // One change to an item at a time, in the order they were made: two saves in flight
+    // could answer out of order and leave the older state on screen.
+    scope: { id: `issue:${issueKey}` },
     mutationFn: (changes: Record<string, unknown>) => apiPatch<IssueDetail>(`/issues/${issueKey}`, changes),
     onMutate: () => setError(null),
     onSuccess: setIssue,
@@ -194,7 +199,7 @@ export function IssueView({ issueKey }: { issueKey: string }) {
             </Detail>
             <Detail label="Due date">
               {canWrite ? (
-                <DueDateInput value={issue.due_date} onChange={(due) => patch.mutate({ due_date: due })} />
+                <SavedDateInput value={issue.due_date} onSave={(due) => patch.mutate({ due_date: due })} />
               ) : issue.due_date ? (
                 <DueDate due={issue.due_date} category={issue.status.category} />
               ) : (
@@ -650,7 +655,7 @@ function SprintSelect({ projectKey, value, onChange }: { projectKey: string; val
   const sprints = useSprints(projectKey);
   const current = sprints.data?.find((s) => s.id === value);
   return (
-    <Select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <ChoiceSelect value={value ?? ""} onChoose={(id) => onChange(id || null)}>
       <option value="">Backlog (no sprint)</option>
       {current?.state === "completed" ? <option value={current.id}>{current.name} (completed)</option> : null}
       {(sprints.data ?? [])
@@ -661,7 +666,7 @@ function SprintSelect({ projectKey, value, onChange }: { projectKey: string; val
             {s.state === "active" ? " (active)" : ""}
           </option>
         ))}
-    </Select>
+    </ChoiceSelect>
   );
 }
 

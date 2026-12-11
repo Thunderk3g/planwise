@@ -6,7 +6,7 @@ import uuid
 from datetime import date
 from typing import Any, Literal
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
@@ -148,8 +148,17 @@ def remove_member(key: str, user_id: uuid.UUID, ctx: Ctx = require("members.remo
 
 
 @router.get("/users")
-def user_directory(q: str | None = None, ctx: Ctx = require("users.list")) -> list[Any]:
-    return service.directory(ctx.db, q)
+def user_directory(
+    response: Response,
+    q: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    ctx: Ctx = require("users.list"),
+) -> list[Any]:
+    """Active people by name. X-Total-Count says how many match, whatever the page."""
+    people, total = service.directory(ctx.db, q, limit, offset)
+    response.headers["X-Total-Count"] = str(total)
+    return people
 
 
 def _prefs_out(pref: NotificationPref | None) -> dict[str, Any]:

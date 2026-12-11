@@ -208,6 +208,20 @@ def proposal_out(
     }
 
 
+def status(ctx: Ctx) -> dict[str, Any]:
+    """The meeting as the list shows it: status, stage and progress, without the transcript,
+    the minutes or the proposals. A page that waits for a meeting polls this every few
+    seconds; the full meeting is tens of kilobytes once there is a transcript."""
+    db, meeting = ctx.db, ctx.resource
+    waiting = db.scalar(
+        select(func.count())
+        .select_from(MeetingProposal)
+        .where(MeetingProposal.meeting_id == meeting.id, MeetingProposal.status == "proposed")
+    )
+    creator = db.get(User, meeting.created_by) if meeting.created_by else None
+    return meeting_out(meeting, creator, waiting or 0)
+
+
 def detail(ctx: Ctx) -> dict[str, Any]:
     assert ctx.project is not None
     db, meeting = ctx.db, ctx.resource

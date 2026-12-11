@@ -12,7 +12,7 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
-import { useDraft } from "@/lib/drafts";
+import { useDraft, useTextDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/format";
 import type { Comment, IssueDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -45,16 +45,17 @@ export function Comments({ issue, canWrite, people }: { issue: IssueDetail; canW
 
 function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: MentionPerson[]; onSaved: () => void }) {
   const me = useMe();
-  const draft = useDraft<string>(me.user.id, `issue:${issue.id}:comment`, "");
+  // Anything that decides where the text goes (a reply or an internal note, say) belongs in
+  // this draft's extra fields, so that it is restored together with the text.
+  const draft = useTextDraft(me.user.id, `issue:${issue.id}:comment`, {});
   const uploader = useUploader(issue.project.key);
   const isTicket = !!issue.ticket;
   const [internal, setInternal] = useState(false);
   const save = useMutation({
     mutationFn: () =>
-      apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: draft.value, is_internal: internal } : { body_md: draft.value }),
+      apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: draft.text, is_internal: internal } : { body_md: draft.text }),
     onSuccess: () => {
       draft.clear();
-      draft.reset("");
       onSaved();
     },
   });
@@ -102,8 +103,8 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
       ) : null}
       <MarkdownEditor
         label={label}
-        value={draft.value}
-        onChange={draft.setValue}
+        value={draft.text}
+        onChange={draft.setText}
         people={people}
         onUpload={uploader}
         rows={4}
@@ -111,7 +112,7 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
       />
       {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
       <div>
-        <Button type="submit" disabled={save.isPending || !draft.value.trim()}>
+        <Button type="submit" disabled={save.isPending || !draft.text.trim()}>
           {save.isPending ? "Posting…" : !isTicket ? "Comment" : internal ? "Add internal note" : "Send reply"}
         </Button>
       </div>
