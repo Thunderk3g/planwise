@@ -268,6 +268,50 @@ def test_no_database_connection_is_held_while_a_new_password_is_hashed(
     assert held == [0, 0, 0, 0, 0]  # and the sign-in just now
 
 
+def test_sign_in_gives_its_connection_back_before_the_answer_is_built(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """After the endpoint returns, the framework checks the answer in another worker thread
+    and only then ends the request. In a wave of sign-ins those threads are all waiting for a
+    password-hash slot, so a sign-in must not still hold a connection at that point."""
+    from fastapi import routing
+
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    user = make_user(db, "asha@example.com")
+    invited = signed_in(app, admin).post("/admin/invites", json={"email": "new@example.com"})
+    from app.services import auth as service
+
+    reset = service.create_reset(db, app.state.settings, user, None).split("#token=")[1]
+    db.commit()
+    held: list[int] = []
+    serialize = routing.serialize_response
+
+    async def checking(**kwargs: object) -> object:
+        held.append(app.state.db.engine.pool.checkedout())
+        return await serialize(**kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(routing, "serialize_response", checking)
+    assert Api(app).login(user.email).status_code == 200
+    accepted = Api(app).client.post(
+        "/api/v1/auth/invites/accept",
+        json={
+            "token": invited.json()["link"].split("#token=")[1],
+            "display_name": "New Person",
+            "password": "a long enough passphrase",
+        },
+    )
+    assert accepted.status_code == 200, accepted.text
+    finished = Api(app).client.post(
+        "/api/v1/auth/password-reset/complete",
+        json={"token": reset, "password": "yet another long passphrase"},
+    )
+    assert finished.status_code == 200, finished.text
+    assert held == [0, 0, 0]
+    # What they did was saved all the same.
+    assert Api(app).login(user.email, "yet another long passphrase").status_code == 200
+    assert Api(app).login("new@example.com", "a long enough passphrase").status_code == 200
+
+
 def test_a_slowed_down_address_still_signs_in_the_people_it_knows(
     valkey, monkeypatch: pytest.MonkeyPatch
 ) -> None:

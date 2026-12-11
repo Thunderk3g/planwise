@@ -71,7 +71,14 @@ def _signed_in(
             plain_http=settings.plain_http,
         ),
     )
-    return service.me(db, settings, service.actor_for(sign_in))
+    body = service.me(db, settings, service.actor_for(sign_in))
+    # Give the database connection back now, in the thread that did the work. Otherwise it is
+    # held until the answer has been checked and the request torn down, and each of those
+    # steps waits for a free worker thread. In a wave of sign-ins every thread is waiting for
+    # one of the two password-hash slots, so finished sign-ins kept all the connections and
+    # the next ones failed with "no free database connection".
+    db.commit()
+    return body
 
 
 @router.post("/login")
