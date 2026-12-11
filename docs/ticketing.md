@@ -127,8 +127,21 @@ download route. Use `attachment:{id}` in the description.
 Returns `201` with the ticket detail described below. Uploads referenced in the description
 are attached to the issue.
 
-`GET /portal/tickets?state=open|closed|all` (`portal.tickets.list`, default `open`). Lists
-the signed-in person's tickets, newest activity first.
+The body may carry `request_id`: 8 to 64 letters, digits, `-` or `_`, made up by the client
+for one filled-in form. A second request with the same `request_id` from the same person
+within 24 hours creates nothing: it answers `200` with the ticket the first one created (no
+second notification, no second run of the automation). The portal sends one id for as long
+as the form is unchanged, so "Send request" pressed again after a lost answer does not raise
+the ticket twice. The id is remembered in Valkey (`once:ticket:{user_id}:{request_id}`), not
+in the database; if Valkey cannot be reached the request is handled as if it had no id.
+
+`GET /portal/tickets?state=open|closed|all&limit=&offset=` (`portal.tickets.list`, default
+`open`). Lists the signed-in person's tickets: the one with the newest public activity
+first, then the newest ticket (and the item id last, so pages never overlap). Internal notes
+and agents' edits do not move a ticket. `limit` is 1 to 500 (default 500) and `offset`
+(0 to 1000000, default 0) skips that many; a value outside these ranges is a 422. The
+`X-Total-Count` header has the number of tickets in that state, so a client can say
+"50 of 63" and ask for the next page. `updated_at` is the time of the last public activity.
 
 ```json
 [{ "key": "IT-12", "title": "…", "desk": { "key": "IT", "name": "IT help" },
