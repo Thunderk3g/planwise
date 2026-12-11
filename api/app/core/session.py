@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -55,6 +56,8 @@ PUBLIC_PATHS = frozenset(
     }
 )
 DOCS_PATHS = frozenset({"/api/v1/docs", "/api/v1/docs/oauth2-redirect", "/api/v1/openapi.json"})
+# POST .../meetings/{id}/parts/{seq}: counted by its own limit (see ratelimit.py).
+RECORDING_PART_PATH = re.compile(r"/api/v1/projects/[^/]+/meetings/[^/]+/parts/[^/]+")
 
 
 @dataclass(frozen=True)
@@ -147,7 +150,9 @@ class SessionMiddleware:
             return
         actor = result
         if unsafe:
-            wait = await anyio.to_thread.run_sync(self.limiter.check_write, str(actor.user_id))
+            is_part = scope.get("method") == "POST" and RECORDING_PART_PATH.fullmatch(path)
+            check = self.limiter.check_recording_part if is_part else self.limiter.check_write
+            wait = await anyio.to_thread.run_sync(check, str(actor.user_id))
             if wait:
                 await send_error(send, "rate_limited", retry_after=wait)
                 return

@@ -404,6 +404,32 @@ def test_parts_arrive_in_order(team: dict[str, Any], settings: Settings, outside
     assert admin.post(f"{base}/finish").status_code == 409
 
 
+def test_parts_do_not_use_up_the_write_limit(
+    team: dict[str, Any], outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A long recording is hundreds of parts: they have their own limit, and other changes
+    by the same person still go through while it uploads."""
+    admin: Api = team["admin"]
+    set_up(admin)
+    meeting_id = new_meeting(admin)["id"]
+    # Three ordinary writes so far (two keys saved, the meeting created); allow two more.
+    monkeypatch.setattr("app.core.ratelimit.WRITES_PER_MINUTE", 5)
+    monkeypatch.setattr("app.core.ratelimit.RECORDING_PARTS_PER_MINUTE", 4)
+    audio = tone(2)
+    for seq in range(4):
+        assert send(admin, meeting_id, seq, audio[seq * 1000 : (seq + 1) * 1000]).status_code == 200
+    # Four parts later the ordinary limit is untouched ...
+    assert admin.post("/auth/activity").status_code == 200
+    assert admin.post("/auth/activity").status_code == 200
+    assert admin.post("/auth/activity").status_code == 429
+    # ... and the parts have a ceiling of their own, with the time to wait.
+    held = send(admin, meeting_id, 4, audio[4000:5000])
+    assert held.status_code == 429 and error_code(held) == "rate_limited"
+    assert int(held.headers["retry-after"]) >= 1
+    # Only POST .../parts/{seq} is counted apart: finishing is an ordinary write.
+    assert admin.post(f"/projects/MKT/meetings/{meeting_id}/finish").status_code == 429
+
+
 def test_size_and_monthly_limits(
     app: FastAPI, team: dict[str, Any], db: Session, outside: Outside
 ) -> None:

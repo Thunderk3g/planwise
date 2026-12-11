@@ -285,6 +285,7 @@ export function NewMeetingDialog({
             {total ? `${megabytes(upload.sentBytes)} of ${megabytes(total)} sent.` : "Sending the last part…"} Keep this tab open.
           </p>
         )}
+        {upload.held ? <Alert tone="warn">The server is busy and asked Planwise to wait a moment. Sending continues by itself; keep this tab open.</Alert> : null}
         {upload.retrying ? <Alert tone="warn">The connection dropped. Planwise keeps trying; nothing recorded is lost while this tab stays open.</Alert> : null}
         {failure ? <Alert tone="danger">{failure}</Alert> : null}
         <div className="flex flex-wrap justify-between gap-2">

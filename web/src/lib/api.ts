@@ -9,6 +9,8 @@
  * - When a write gets a 401, a sign-in dialog opens; after signing in as the same person,
  *   the write is sent again, so typed text is not lost.
  * - Every response's session deadlines are passed to the session watcher.
+ * - A 429 `rate_limited` that asks for a short wait is waited out and sent once more; a
+ *   longer wait is reported with `retryAfter`, so the caller can wait and say so.
  */
 export class ApiError extends Error {
   constructor(
@@ -17,6 +19,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly requestId: string | null,
     readonly details: Record<string, unknown> = {},
+    /** Seconds the server asked to wait (Retry-After), when it said. */
+    readonly retryAfter: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -31,6 +35,17 @@ export class ApiError extends Error {
 const FALLBACK_MESSAGE = "Planwise is having trouble right now. Try again in a minute.";
 const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const SIGNED_OUT = new Set(["unauthenticated", "session_expired_idle", "session_expired_absolute"]);
+/** A "too often" refusal that asks for at most this many seconds is waited out here. */
+const SHORT_WAIT_SECONDS = 10;
+
+function retryAfterOf(response: Response): number | null {
+  const seconds = Number(response.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 type Deadlines = { idle: string | null; absolute: string | null };
 /** The browser's session now belongs to `userId`, not to the person this tab was opened by. */
@@ -121,6 +136,7 @@ export function signInCancelled() {
 
 export async function toApiError(response: Response): Promise<ApiError> {
   const requestId = response.headers.get("x-request-id");
+  const retryAfter = retryAfterOf(response);
   try {
     const body = (await response.json()) as {
       error?: {
@@ -137,12 +153,13 @@ export async function toApiError(response: Response): Promise<ApiError> {
         response.status,
         body.error.request_id ?? requestId,
         body.error.details ?? {},
+        retryAfter,
       );
     }
   } catch {
     // Not JSON: Caddy's "restarting" page or a network error page.
   }
-  return new ApiError("unavailable", FALLBACK_MESSAGE, response.status, requestId);
+  return new ApiError("unavailable", FALLBACK_MESSAGE, response.status, requestId, {}, retryAfter);
 }
 
 export type RequestOptions = {
@@ -221,6 +238,15 @@ export async function request<T>(method: string, path: string, options: RequestO
   if (response.status === 403 && UNSAFE.has(method)) {
     const error = await toApiError(response.clone());
     if (error.code === "csrf_invalid" && (await refreshCsrf(userBefore))) {
+      response = await send(method, path, options);
+      publishDeadlines(response);
+    }
+  }
+
+  if (response.status === 429) {
+    const error = await toApiError(response.clone());
+    if (error.code === "rate_limited" && error.retryAfter !== null && error.retryAfter <= SHORT_WAIT_SECONDS) {
+      await sleep(error.retryAfter * 1000 + 250);
       response = await send(method, path, options);
       publishDeadlines(response);
     }
