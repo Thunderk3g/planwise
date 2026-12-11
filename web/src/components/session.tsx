@@ -34,7 +34,7 @@ import {
   signInCancelled,
 } from "@/lib/api";
 import { clearDrafts } from "@/lib/drafts";
-import { formatTime } from "@/lib/format";
+import { formatTime, setOfficeTimeZone } from "@/lib/format";
 import type { Me } from "@/lib/types";
 
 const SessionContext = createContext<{ me: Me; signOut: () => Promise<void> } | null>(null);
@@ -77,6 +77,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     queryKey: ["me"],
     queryFn: async () => {
       const fresh = await apiGet<Me>("/auth/me");
+      // Before anything is drawn: "today" on every screen is the office's day.
+      setOfficeTimeZone(fresh.time_zone);
       const before = currentUserId();
       if (before !== null && before !== fresh.user.id) {
         // Another tab signed in as someone else. Nothing fetched for the first person may be

@@ -16,7 +16,7 @@ import type { CalendarEntry } from "@/components/calendar-events";
 import { timeRange } from "@/components/calendar-events";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
-import { todayIso } from "@/lib/format";
+import { officeNow } from "@/lib/format";
 import { pollEvery } from "@/lib/polling";
 import { cn } from "@/lib/utils";
 
@@ -88,11 +88,10 @@ function desktopNotice(entry: CalendarEntry) {
 }
 
 export function ReminderAlerts() {
-  const [today, setToday] = useState(() => todayIso());
-  const [now, setNow] = useState(() => {
-    const d = new Date();
-    return d.getHours() * 60 + d.getMinutes();
-  });
+  // Reminder and event times are office wall-clock times, so the clock they are compared
+  // with is the office's too (not this computer's, which may be in another time zone).
+  const [today, setToday] = useState(() => officeNow().day);
+  const [now, setNow] = useState(() => officeNow().minutes);
   const [seen, setSeen] = useState<string[] | null>(null);
   const [sound, setSound] = useState(true);
   const [canAskDesktop, setCanAskDesktop] = useState(false);
@@ -105,9 +104,9 @@ export function ReminderAlerts() {
     setCanAskDesktop(typeof Notification !== "undefined" && Notification.permission === "default");
     /* eslint-enable react-hooks/set-state-in-effect */
     const tick = () => {
-      const d = new Date();
-      setNow(d.getHours() * 60 + d.getMinutes());
-      setToday(todayIso());
+      const clock = officeNow();
+      setNow(clock.minutes);
+      setToday(clock.day);
     };
     const timer = window.setInterval(tick, 20_000);
     // Wake the audio up on the first click, so the first chime is allowed to play.
