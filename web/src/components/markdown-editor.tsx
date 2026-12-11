@@ -8,6 +8,7 @@
  * - The preview is rendered by the server, exactly as it will be saved.
  */
 import { useMutation } from "@tanstack/react-query";
+import { BoldIcon, ItalicIcon, LinkIcon, ListIcon, ListOrderedIcon, PaperclipIcon } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
 
 import { Markdown } from "@/components/issue/bits";
@@ -130,7 +131,7 @@ export function MarkdownEditor({
   const toolsDisabled = disabled || tab === "preview";
 
   return (
-    <div className="flex flex-col rounded-md border">
+    <div className="flex flex-col rounded-md border border-input bg-card shadow-xs transition-[color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
       <div className="flex flex-wrap items-center gap-1 border-b px-1 py-1">
         <div role="tablist" aria-label={`${label} editor`} className="flex">
           {(["write", "preview"] as const).map((name) => (
@@ -140,7 +141,7 @@ export function MarkdownEditor({
               role="tab"
               aria-selected={tab === name}
               className={cn(
-                "rounded px-3 py-1 text-sm",
+                "rounded-sm px-3 py-1 text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
                 tab === name ? "bg-accent font-medium" : "text-muted-foreground hover:text-foreground",
               )}
               onClick={() => {
@@ -154,29 +155,30 @@ export function MarkdownEditor({
         </div>
         <div className="ml-auto flex flex-wrap items-center">
           <ToolButton label="Bold" disabled={toolsDisabled} onClick={() => wrap("**")}>
-            <strong>B</strong>
+            <BoldIcon aria-hidden />
           </ToolButton>
           <ToolButton label="Italic" disabled={toolsDisabled} onClick={() => wrap("_")}>
-            <em>I</em>
+            <ItalicIcon aria-hidden />
           </ToolButton>
           <ToolButton label="Bulleted list" disabled={toolsDisabled} onClick={() => prefixLines(() => "- ")}>
-            •
+            <ListIcon aria-hidden />
           </ToolButton>
           <ToolButton label="Numbered list" disabled={toolsDisabled} onClick={() => prefixLines((i) => `${i + 1}. `)}>
-            1.
+            <ListOrderedIcon aria-hidden />
           </ToolButton>
           <ToolButton label="Link" disabled={toolsDisabled} onClick={() => wrap("[", "](https://)", "link text")}>
-            🔗
+            <LinkIcon aria-hidden />
           </ToolButton>
           {onUpload ? (
             <label
               className={cn(
-                "inline-flex h-8 cursor-pointer items-center rounded px-2 text-sm hover:bg-accent",
+                "inline-flex size-8 cursor-pointer items-center justify-center rounded-md text-sm hover:bg-accent has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50",
                 (disabled || tab === "preview") && "pointer-events-none opacity-50",
               )}
               title="Attach files"
             >
-              📎<span className="sr-only">Attach files</span>
+              <PaperclipIcon aria-hidden className="size-4" />
+              <span className="sr-only">Attach files</span>
               <input
                 type="file"
                 multiple
@@ -205,7 +207,7 @@ export function MarkdownEditor({
             autoFocus={autoFocus}
             disabled={disabled}
             placeholder={placeholder ?? (people.length ? "Type @ to mention someone" : undefined)}
-            className="rounded-none border-0 shadow-none focus-visible:ring-0"
+            className="rounded-none rounded-b-md border-0 bg-transparent shadow-none focus-visible:ring-0 dark:bg-transparent"
             onChange={(e) => {
               onChange(e.target.value);
               updateMention(e.target.value, e.target.selectionStart);
@@ -243,13 +245,13 @@ export function MarkdownEditor({
             }}
           />
           {mention && suggestions.length ? (
-            <ul role="listbox" aria-label="People to mention" className="absolute left-2 z-20 mt-1 w-64 rounded-md border bg-card p-1 shadow-lg">
+            <ul role="listbox" aria-label="People to mention" className="absolute left-2 z-20 mt-1 w-64 rounded-md border bg-popover p-1 text-popover-foreground shadow-md">
               {suggestions.map((person, index) => (
                 <li
                   key={person.id}
                   role="option"
                   aria-selected={index === highlight}
-                  className={cn("cursor-pointer rounded px-2 py-1.5 text-sm", index === highlight && "bg-accent")}
+                  className={cn("cursor-pointer rounded-sm px-2 py-1.5 text-sm", index === highlight && "bg-accent")}
                   onMouseDown={(e) => {
                     e.preventDefault();
                     insertMention(person);
@@ -266,7 +268,7 @@ export function MarkdownEditor({
           {preview.isPending ? (
             <p className="text-muted-foreground">Preparing preview…</p>
           ) : preview.error ? (
-            <p className="text-danger">{errorText(preview.error)}</p>
+            <p className="text-destructive">{errorText(preview.error)}</p>
           ) : (
             <Markdown html={preview.data?.html ?? ""} />
           )}
@@ -275,7 +277,7 @@ export function MarkdownEditor({
       {uploading > 0 || uploadError ? (
         <div className="border-t px-3 py-1.5 text-sm" role="status">
           {uploading > 0 ? `Uploading ${uploading} file${uploading > 1 ? "s" : ""}…` : null}
-          {uploadError ? <span className="text-danger">{uploadError}</span> : null}
+          {uploadError ? <span className="text-destructive">{uploadError}</span> : null}
         </div>
       ) : null}
     </div>
@@ -284,7 +286,7 @@ export function MarkdownEditor({
 
 function ToolButton({ label, disabled, onClick, children }: { label: string; disabled?: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <Button variant="ghost" size="sm" className="h-8 px-2" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
+    <Button variant="ghost" size="icon-sm" aria-label={label} title={label} disabled={disabled} onClick={onClick}>
       {children}
     </Button>
   );

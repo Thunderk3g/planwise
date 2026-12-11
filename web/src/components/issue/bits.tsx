@@ -1,14 +1,40 @@
+/**
+ * The small pieces every list, card and page uses to show an item: its status, type,
+ * priority, labels, people and due date. One meaning, one look, everywhere (web/UI.md,
+ * "Status and priority").
+ */
+import { ChevronDownIcon, ChevronUpIcon, ChevronsDownIcon, ChevronsUpIcon, EqualIcon, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 
 import { colourFor } from "@/components/project/avatar";
+import { initials } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { formatDueDate } from "@/lib/format";
 import { LABEL_COLORS, PRIORITIES, TYPES, isOverdue } from "@/lib/issues";
 import type { Assignee, Category, IssueType, Label, Recurrence, StatusRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export function StatusBadge({ status }: { status: StatusRef }) {
-  return <Badge variant={status.category}>{status.name}</Badge>;
+/**
+ * A status as a lozenge. The colour comes from the status's category, never from its name:
+ * grey = not started, blue = in progress, green = done.
+ */
+export function StatusBadge({ status, className }: { status: StatusRef; className?: string }) {
+  return (
+    <Badge variant={status.category} className={className}>
+      {status.name}
+    </Badge>
+  );
+}
+
+const CATEGORY_DOT: Record<Category, string> = {
+  todo: "bg-[#8590a2]",
+  in_progress: "bg-info",
+  done: "bg-success",
+};
+
+/** The category colour as a dot, for a status inside a menu or select where a lozenge is too loud. */
+export function StatusDot({ category, className }: { category: Category; className?: string }) {
+  return <span aria-hidden className={cn("inline-block size-2.5 shrink-0 rounded-full", CATEGORY_DOT[category], className)} />;
 }
 
 const TYPE_ICON: Record<IssueType, { colour: string; mark: React.ReactNode }> = {
@@ -63,12 +89,18 @@ export function RepeatIcon({ recurrence, className }: { recurrence: Recurrence |
   );
 }
 
-/** A small coloured square per type: blue lines for a task, red dot for a bug, and so on. */
-export function TypeIcon({ type, className }: { type: IssueType; className?: string }) {
+/**
+ * A small coloured square per type: blue lines for a task, red dot for a bug, and so on.
+ * `decorative` hides it from screen readers, for when the type's name is written next to it.
+ */
+export function TypeIcon({ type, className, decorative = false }: { type: IssueType; className?: string; decorative?: boolean }) {
   const item = TYPES.find((t) => t.value === type) ?? TYPES[0];
   const icon = TYPE_ICON[item.value] ?? TYPE_ICON.task;
   return (
-    <span title={item.label} aria-label={item.label} role="img" className={cn("inline-flex w-5 shrink-0 justify-center align-middle", className)}>
+    <span
+      {...(decorative ? { "aria-hidden": true } : { title: item.label, "aria-label": item.label, role: "img" })}
+      className={cn("inline-flex w-5 shrink-0 justify-center align-middle", className)}
+    >
       <svg viewBox="0 0 16 16" className="size-4" aria-hidden>
         <rect width="16" height="16" rx="3" fill={icon.colour} />
         <g fill="none" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
@@ -79,19 +111,47 @@ export function TypeIcon({ type, className }: { type: IssueType; className?: str
   );
 }
 
-export function PriorityIcon({ priority }: { priority: number }) {
+/** Priority as an arrow: up and red is urgent, level and amber is normal, down and grey can wait. */
+const PRIORITY_ICON: Record<number, { icon: LucideIcon; colour: string }> = {
+  1: { icon: ChevronsUpIcon, colour: "text-destructive" },
+  2: { icon: ChevronUpIcon, colour: "text-destructive" },
+  3: { icon: EqualIcon, colour: "text-warning" },
+  4: { icon: ChevronDownIcon, colour: "text-muted-foreground" },
+  5: { icon: ChevronsDownIcon, colour: "text-muted-foreground" },
+};
+
+/** `decorative` hides it from screen readers, for when the priority is written next to it. */
+export function PriorityIcon({ priority, className, decorative = false }: { priority: number; className?: string; decorative?: boolean }) {
   const item = PRIORITIES.find((p) => p.value === priority) ?? PRIORITIES[2];
+  const { icon: Icon, colour } = PRIORITY_ICON[item.value] ?? PRIORITY_ICON[3];
   return (
     <span
-      title={`${item.label} priority`}
-      aria-label={`${item.label} priority`}
-      role="img"
-      className={cn(
-        "inline-block w-5 text-center font-bold",
-        priority <= 2 ? "text-danger" : priority >= 4 ? "text-muted-foreground" : "text-amber-600",
-      )}
+      {...(decorative ? { "aria-hidden": true } : { title: `${item.label} priority`, "aria-label": `${item.label} priority`, role: "img" })}
+      className={cn("inline-flex w-5 shrink-0 justify-center align-middle", colour, className)}
     >
-      {item.symbol}
+      <Icon aria-hidden className={cn("size-4 stroke-[2.5]", colour)} />
+    </span>
+  );
+}
+
+/** The arrow and the word: "↑ High". For a priority shown as a value rather than chosen. */
+export function PriorityLabel({ priority, className }: { priority: number; className?: string }) {
+  const item = PRIORITIES.find((p) => p.value === priority) ?? PRIORITIES[2];
+  return (
+    <span className={cn("inline-flex items-center gap-1", className)}>
+      <PriorityIcon priority={priority} decorative />
+      {item.label}
+    </span>
+  );
+}
+
+/** The type's square and its name: "Bug". */
+export function TypeLabel({ type, className }: { type: IssueType; className?: string }) {
+  const item = TYPES.find((t) => t.value === type) ?? TYPES[0];
+  return (
+    <span className={cn("inline-flex items-center gap-1", className)}>
+      <TypeIcon type={type} decorative />
+      {item.label}
     </span>
   );
 }
@@ -104,15 +164,12 @@ export function LabelChip({ label }: { label: Label }) {
   );
 }
 
-export function initials(name: string) {
-  return name
-    .split(/\s+/)
-    .map((part) => part[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-}
+export { initials };
 
+/**
+ * The older avatar, kept for pages not yet converted. New code uses UserAvatar from
+ * "@/components/user-avatar" (the shadcn Avatar, with sizes).
+ */
 export function Avatar({ name, className }: { name: string; className?: string }) {
   return (
     <span
@@ -147,7 +204,7 @@ export function DueDate({ due, category }: { due: string | null; category: Categ
   if (!due) return null;
   const overdue = isOverdue(due, category);
   return (
-    <span className={cn("whitespace-nowrap", overdue && "font-medium text-danger")}>
+    <span className={cn("whitespace-nowrap", overdue && "font-medium text-destructive")}>
       {overdue ? "Overdue · " : ""}
       {formatDueDate(due)}
     </span>

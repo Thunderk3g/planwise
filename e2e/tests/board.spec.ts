@@ -51,7 +51,7 @@ test("move a card with the Move to… menu (phones and keyboards)", async ({ pag
   await page.goto("/p/E2E");
   await page.getByLabel(`Move ${key} to…`).selectOption({ label: "Done" });
   await page.goto(`/i/${key}`);
-  await expect(page.getByLabel("Status")).toHaveValue(/.+/);
+  await expect(page.getByLabel("Status")).toContainText("Done");
   await page.getByRole("tab", { name: "History" }).click();
   await expect(page.getByText("changed the status from To Do to Done")).toBeVisible();
 });
