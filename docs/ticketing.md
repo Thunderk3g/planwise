@@ -58,8 +58,8 @@ nobody is assigned, once for each breached target. It uses the dedupe keys
 1. A requester submits the portal form. The API creates an issue in the desk's first `todo`
    status. It takes the request type's priority and assignee, labels the issue with no labels,
    and sets `waiting_on = 'agent'`. The ticket is added to the backlog, not a sprint. The
-   requester follows the issue. Desk admins and the default assignee get a `ticket_created`
-   notification.
+   requester is the issue's reporter. The default assignee gets a `ticket_created`
+   notification, or every desk admin does when the type has no default assignee.
 2. An agent's public reply sets `first_responded_at` if it is not set yet. It also sets
    `waiting_on = 'requester'` and notifies the requester (`ticket_reply`).
 3. A requester's reply sets `waiting_on = 'agent'` and notifies the assignee and followers
@@ -155,8 +155,9 @@ uploaded, or one on their own ticket that is not on an internal note.
 `{ "enabled"?: bool, "portal_intro"?: "markdown up to 5000 chars" }`
 
 `POST /projects/{key}/request-types` (`request_types.create`),
-`PATCH /request-types/{request_type_id}` (`request_types.update`) and
-`DELETE /request-types/{request_type_id}` (`request_types.delete`, which sets
+`PATCH /projects/{key}/request-types/{request_type_id}` (`request_types.update`, which also
+accepts `is_active` to reactivate a type) and
+`DELETE /projects/{key}/request-types/{request_type_id}` (`request_types.delete`, which sets
 `is_active = false` and returns `204`). A request type looks like this:
 
 ```json
@@ -191,8 +192,8 @@ A ticket looks like this:
   "created_at": "…" }
 ```
 
-`GET /issues/{issue_id}` returns `"ticket": ticket out | null`. A comment includes
-`is_internal`. `POST /issues/{issue_id}/comments` accepts `"is_internal": true` for internal
+`GET /issues/{issue_key}` returns `"ticket": ticket out | null`. A comment includes
+`is_internal`. `POST /issues/{issue_key}/comments` accepts `"is_internal": true` for internal
 notes. Only project members who can edit may post internal notes.
 
 ### Notifications

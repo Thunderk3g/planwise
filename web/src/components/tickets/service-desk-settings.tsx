@@ -146,11 +146,11 @@ function RequestTypesCard({ desk }: { desk: ServiceDesk }) {
   const refresh = useRefreshDesk();
   const [editing, setEditing] = useState<RequestType | "new" | null>(null);
   const deactivate = useMutation({
-    mutationFn: (type: RequestType) => apiDelete(`/request-types/${encodeURIComponent(type.id)}`),
+    mutationFn: (type: RequestType) => apiDelete(`/projects/${encodeURIComponent(project.key)}/request-types/${encodeURIComponent(type.id)}`),
     onSuccess: refresh,
   });
   const reactivate = useMutation({
-    mutationFn: (type: RequestType) => apiPatch(`/request-types/${encodeURIComponent(type.id)}`, { is_active: true }),
+    mutationFn: (type: RequestType) => apiPatch(`/projects/${encodeURIComponent(project.key)}/request-types/${encodeURIComponent(type.id)}`, { is_active: true }),
     onSuccess: refresh,
   });
   const busy = project.is_archived || deactivate.isPending || reactivate.isPending;
@@ -291,7 +291,7 @@ function RequestTypeDialog({
         default_assignee_id: form.default_assignee_id || null,
       };
       return existing
-        ? apiPatch<RequestType>(`/request-types/${encodeURIComponent(existing.id)}`, body)
+        ? apiPatch<RequestType>(`/projects/${encodeURIComponent(project.key)}/request-types/${encodeURIComponent(existing.id)}`, body)
         : apiPost<RequestType>(`/projects/${encodeURIComponent(project.key)}/request-types`, body);
     },
     onSuccess: onSaved,
