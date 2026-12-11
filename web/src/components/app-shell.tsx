@@ -67,6 +67,28 @@ const ICONS: Record<string, ReactNode> = {
       <circle cx="7" cy="14" r="2" />
     </>
   ),
+  // The help desk: a headset for the support team's reports, a speech bubble for the portal
+  // where requests are raised, and a list for "My tickets" inside the portal.
+  "/support": (
+    <>
+      <path d="M4.5 11V9.5a5.5 5.5 0 0 1 11 0V11" />
+      <rect x="3" y="10.5" width="3" height="4.5" rx="1" />
+      <rect x="14" y="10.5" width="3" height="4.5" rx="1" />
+      <path d="M15.5 15v.3a2 2 0 0 1-2 2H11" />
+    </>
+  ),
+  "/portal": (
+    <>
+      <path d="M4 4h12a1 1 0 0 1 1 1v7.5a1 1 0 0 1-1 1H9.5L6 16.5v-3H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z" />
+      <path d="M7 7.7h6M7 10.2h3.5" />
+    </>
+  ),
+  "/portal/tickets": (
+    <>
+      <rect x="3.5" y="3.5" width="13" height="13" rx="1.5" />
+      <path d="M6.5 7.5h7M6.5 10h7M6.5 12.5h4" />
+    </>
+  ),
 };
 
 function NavIcon({ href }: { href: string }) {
@@ -82,11 +104,22 @@ function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-function NavLinks({ items, pathname, roomy = false }: { items: NavItem[]; pathname: string; roomy?: boolean }) {
+/** The menu's links. `current` overrides which link counts as the current place (the help portal). */
+export function NavLinks({
+  items,
+  pathname,
+  roomy = false,
+  current = isActive,
+}: {
+  items: NavItem[];
+  pathname: string;
+  roomy?: boolean;
+  current?: (pathname: string, href: string) => boolean;
+}) {
   return (
     <>
       {items.map((item) => {
-        const active = isActive(pathname, item.href);
+        const active = current(pathname, item.href);
         return (
           <Link
             key={item.href}

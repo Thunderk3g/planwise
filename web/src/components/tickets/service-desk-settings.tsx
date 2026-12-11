@@ -197,7 +197,7 @@ function LevelsCard({ desk }: { desk: ServiceDesk }) {
             save.mutate();
           }}
         >
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full max-w-xl text-left text-sm">
               <caption className="sr-only">SLA targets per support level, in hours</caption>
               <thead className="text-muted-foreground">
@@ -394,7 +394,7 @@ function RequestTypesCard({ desk }: { desk: ServiceDesk }) {
         {types.length === 0 ? (
           <p className="text-sm text-muted-foreground">No request types yet. Add one, for example “Laptop problem” or “Access request”.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead className="text-muted-foreground">
                 <tr className="border-b">
@@ -424,7 +424,7 @@ function RequestTypesCard({ desk }: { desk: ServiceDesk }) {
                     <td className="py-2 pr-3">{type.default_assignee?.display_name ?? <span className="text-muted-foreground">Unassigned</span>}</td>
                     <td className="py-2 pr-3 tabular-nums">{type.open_tickets}</td>
                     <td className="py-2">
-                      <div className="flex flex-wrap justify-end gap-1">
+                      <div className="flex justify-end gap-1">
                         <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(type)}>
                           Edit
                         </Button>

@@ -99,7 +99,7 @@ function ClientsTable({ clients }: { clients: AdminClient[] }) {
         {clients.length === 0 ? (
           <EmptyState title="No clients yet">Add the companies you support, then choose a client for their people and projects.</EmptyState>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="relative overflow-x-auto">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">Clients, by name</caption>
               <thead className="text-muted-foreground">

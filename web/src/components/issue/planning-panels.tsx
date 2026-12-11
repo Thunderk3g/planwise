@@ -254,7 +254,7 @@ export function DependenciesPanel({ issue, canWrite, onSaved }: { issue: IssueDe
 const APPROVAL = { pending: { label: "Waiting", tone: "neutral" }, approved: { label: "Approved", tone: "done" }, rejected: { label: "Rejected", tone: "danger" } } as const;
 
 /** Hours between two "HH:MM" times, or 0 when either is missing. */
-function spanHours(start: string, end: string): number {
+export function spanHours(start: string, end: string): number {
   if (!start || !end) return 0;
   const minutes = (text: string) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3, 5));
   return Math.round(((minutes(end) - minutes(start)) / 60) * 100) / 100;

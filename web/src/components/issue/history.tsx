@@ -26,6 +26,9 @@ const FIELD_LABEL: Record<string, string> = {
   parent_task: "the parent task",
   repeat: "the repeat",
   dependency: "a dependency",
+  client: "the client",
+  level: "the support level",
+  satisfaction: "the satisfaction rating",
 };
 
 function show(field: string | null, value: unknown): string {

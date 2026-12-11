@@ -268,7 +268,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                   <td className="py-2 pr-3">
                     <Select
                       aria-label={`Client for ${user.display_name}`}
-                      className="h-9 min-w-40 py-1"
+                      className="h-9 w-44 py-1"
                       value={user.client?.id ?? ""}
                       disabled={update.isPending}
                       onChange={(e) => update.mutate({ id: user.id, changes: { client_id: e.target.value || null } })}

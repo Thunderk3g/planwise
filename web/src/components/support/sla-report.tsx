@@ -6,8 +6,8 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { IssueLink, StatusBadge } from "@/components/issue/bits";
-import { EmptyState, ErrorState, Loading } from "@/components/page";
-import { ClientFilter, DateFilter, FilterField, Stat, useDesks } from "@/components/support/shared";
+import { EmptyState, ErrorState, Loading, StatStrip } from "@/components/page";
+import { ClientFilter, DateFilter, FilterField, useDesks } from "@/components/support/shared";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,7 +45,7 @@ export function SlaReportTab() {
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <FilterField label="Level">
-          <Select className="h-9 w-28 text-foreground" value={filters.level} onChange={(e) => set({ level: e.target.value })}>
+          <Select className="h-9 w-32 text-foreground" value={filters.level} onChange={(e) => set({ level: e.target.value })}>
             <option value="">All levels</option>
             {SUPPORT_LEVELS.map((level) => (
               <option key={level} value={level}>
@@ -81,11 +81,12 @@ export function SlaReportTab() {
         <ErrorState error={report.error} />
       ) : (
         <>
-          <div className="flex flex-wrap gap-3" role="group" aria-label="Targets crossed per level">
-            {SUPPORT_LEVELS.map((level) => (
-              <Stat key={level} label={`${level} targets crossed`} value={report.data.summary?.[level] ?? 0} />
-            ))}
-          </div>
+          <StatStrip
+            stats={SUPPORT_LEVELS.map((level) => {
+              const crossed = report.data.summary?.[level] ?? 0;
+              return { label: `${level} targets crossed`, value: crossed, danger: crossed > 0 };
+            })}
+          />
           {report.data.items.length === 0 ? (
             <EmptyState title="No targets crossed">{filtered ? "Nothing matches these filters." : "Every ticket met its SLA targets on time."}</EmptyState>
           ) : (
@@ -99,7 +100,7 @@ export function SlaReportTab() {
 
 function SlaTable({ items }: { items: SlaReportItem[] }) {
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="relative overflow-x-auto rounded-lg border">
       <table className="w-full text-left text-sm">
         <caption className="sr-only">Targets that crossed their SLA, by level, most overdue first</caption>
         <thead className="bg-muted/50 text-muted-foreground">

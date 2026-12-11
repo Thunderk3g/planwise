@@ -4,9 +4,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
 
-import { EmptyState, ErrorState, Loading } from "@/components/page";
+import { EmptyState, ErrorState, Loading, StatStrip } from "@/components/page";
 import { hours } from "@/components/project/planning";
-import { ClientFilter, DateFilter, FilterField, NumberCell, Stat } from "@/components/support/shared";
+import { ClientFilter, DateFilter, FilterField, NumberCell } from "@/components/support/shared";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -129,11 +129,13 @@ function ReportBody({
 }) {
   return (
     <>
-      <div className="flex flex-wrap gap-3">
-        <Stat label="Support" value={hours(report.totals.support_hours)} />
-        <Stat label="Implementation" value={hours(report.totals.implementation_hours)} />
-        <Stat label="Total" value={hours(report.totals.total_hours)} />
-      </div>
+      <StatStrip
+        stats={[
+          { label: "Support", value: hours(report.totals.support_hours), detail: "Time on tickets" },
+          { label: "Implementation", value: hours(report.totals.implementation_hours), detail: "Time on other items" },
+          { label: "Total", value: hours(report.totals.total_hours) },
+        ]}
+      />
       {report.by_user_day.length === 0 ? (
         <EmptyState title="No time logged">Nobody logged time in these dates{clientFiltered ? " for this client" : ""}.</EmptyState>
       ) : (
@@ -161,7 +163,7 @@ function ByUserDay({ rows, showPerson }: { rows: TimeReport["by_user_day"]; show
         <CardTitle>By {showPerson ? "person and " : ""}day</CardTitle>
         <p className="text-sm text-muted-foreground">Open a day to see its hours by client.</p>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent className="relative overflow-x-auto">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Hours by {showPerson ? "person and " : ""}day, support and implementation</caption>
           <thead className="text-muted-foreground">
@@ -241,7 +243,7 @@ function ByClient({
       <CardHeader>
         <CardTitle>By client</CardTitle>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent className="relative overflow-x-auto">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Hours by client, support and implementation</caption>
           <thead className="text-muted-foreground">

@@ -6,8 +6,8 @@ import Link from "next/link";
 import { Fragment, useState } from "react";
 
 import { IssueLink, Person, StatusBadge } from "@/components/issue/bits";
-import { EmptyState, ErrorState, Loading } from "@/components/page";
-import { DateFilter, NumberCell, Stat, useDesks, useOverview, type Desk } from "@/components/support/shared";
+import { EmptyState, ErrorState, Loading, StatStrip } from "@/components/page";
+import { DateFilter, NumberCell, useDesks, useOverview, type Desk } from "@/components/support/shared";
 import { SlaBadge } from "@/components/tickets/bits";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -61,11 +61,13 @@ function OverviewBody({ data }: { data: SupportOverview }) {
   const total = data.totals.open + data.totals.closed;
   return (
     <>
-      <div className="flex flex-wrap gap-3">
-        <Stat label="Open" value={data.totals.open} />
-        <Stat label="Closed" value={data.totals.closed} />
-        <Stat label="Missed an SLA target" value={data.totals.breached} tone={data.totals.breached ? "danger" : undefined} />
-      </div>
+      <StatStrip
+        stats={[
+          { label: "Open", value: data.totals.open },
+          { label: "Closed", value: data.totals.closed },
+          { label: "Missed an SLA target", value: data.totals.breached, danger: data.totals.breached > 0 },
+        ]}
+      />
       {total === 0 ? (
         <EmptyState title="No tickets">No tickets were raised on the service desks you can see in these dates.</EmptyState>
       ) : (
@@ -106,7 +108,7 @@ function ByClient({ rows }: { rows: SupportOverview["by_client"] }) {
           Breached counts tickets that missed a target or are past due. Choose a client to see its open tickets.
         </p>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent className="relative overflow-x-auto">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Tickets by client, most open first</caption>
           <thead className="text-muted-foreground">
@@ -229,7 +231,7 @@ function DeskTickets({ desk, clientId, page, error }: { desk: Desk; clientId: st
       {error ? (
         <ErrorState error={error} />
       ) : (
-        <ul className="flex flex-col divide-y rounded-md border bg-background">
+        <ul className="flex flex-col divide-y rounded-md border bg-card">
           {page?.items.map(({ issue, ticket }) => (
             <li key={issue.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
               <span className="font-mono text-muted-foreground">{issue.key}</span>
@@ -288,7 +290,7 @@ function ByDesk({ rows }: { rows: SupportOverview["by_desk"] }) {
       <CardHeader>
         <CardTitle>By desk</CardTitle>
       </CardHeader>
-      <CardContent className="overflow-x-auto">
+      <CardContent className="relative overflow-x-auto">
         <table className="w-full text-left text-sm">
           <caption className="sr-only">Tickets by service desk</caption>
           <thead className="text-muted-foreground">

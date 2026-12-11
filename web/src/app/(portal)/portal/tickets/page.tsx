@@ -7,6 +7,7 @@ import { StatusBadge } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
 import { WaitingOnBadge } from "@/components/tickets/bits";
 import { useMyTickets } from "@/components/tickets/portal-data";
+import { buttonVariants } from "@/components/ui/button";
 import { relativeTime } from "@/lib/format";
 import { PORTAL_TICKET_STATES, ticketPath } from "@/lib/tickets";
 import type { PortalTicketState } from "@/lib/types";
@@ -22,11 +23,6 @@ export default function MyTicketsPage() {
       <PageHeader
         title="My tickets"
         description="Requests you raised, newest activity first."
-        actions={
-          <Link href="/portal" className="inline-flex h-10 items-center rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90">
-            New request
-          </Link>
-        }
       />
       <nav aria-label="Filter tickets" className="-mx-1 mb-4 flex gap-1 border-b">
         {PORTAL_TICKET_STATES.map((item) => (
@@ -52,7 +48,7 @@ export default function MyTicketsPage() {
           title={state === "closed" ? "No resolved requests" : state === "open" ? "No open requests" : "No requests yet"}
           action={
             state !== "closed" ? (
-              <Link href="/portal" className="font-medium underline">
+              <Link href="/portal" className={buttonVariants({ size: "sm" })}>
                 Raise a request
               </Link>
             ) : null
@@ -61,7 +57,7 @@ export default function MyTicketsPage() {
           {state === "open" ? "Everything you raised has been resolved." : null}
         </EmptyState>
       ) : (
-        <ul className="flex flex-col divide-y rounded-lg border">
+        <ul className="flex flex-col divide-y rounded-lg border bg-card">
           {tickets.data.map((ticket) => (
             <li key={ticket.key} className="flex flex-col gap-1.5 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
