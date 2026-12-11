@@ -121,6 +121,7 @@ public static class Auth
                 ["display_name"] = user.DisplayName,
                 ["is_admin"] = user.IsAdmin,
                 ["account_type"] = user.AccountType,
+                ["client"] = await Clients.BriefAsync(db, user.ClientId),
             },
             ["csrf_token"] = Security.CsrfToken(settings.SecretKey, actor.SessionId),
             ["build"] = settings.Version,
@@ -149,7 +150,7 @@ public static class Auth
     }
 
     // --- invites --------------------------------------------------------------------------
-    public static Dictionary<string, object?> InviteOut(Invite invite, Project? project = null)
+    public static Dictionary<string, object?> InviteOut(Invite invite, Project? project = null, Client? client = null)
     {
         var now = Common.UtcNow();
         var state = invite.AcceptedAt is not null ? "accepted"
@@ -164,6 +165,7 @@ public static class Auth
             ["account_type"] = invite.AccountType,
             ["project"] = project is null ? null : new { id = project.Id, key = project.Key, name = project.Name },
             ["project_role"] = invite.ProjectRole,
+            ["client"] = Clients.Brief(client),
             ["expires_at"] = invite.ExpiresAt,
             ["created_at"] = invite.CreatedAt,
             ["state"] = state,
@@ -179,7 +181,8 @@ public static class Auth
         string? projectKey = null,
         string? projectRole = null,
         IPAddress? ip = null,
-        string accountType = "staff")
+        string accountType = "staff",
+        Guid? clientId = null)
     {
         email = Common.CheckEmail(email);
         if (!AccountTypes.Contains(accountType))
@@ -189,6 +192,7 @@ public static class Auth
                 "A requester account only uses the help portal, so it can't join projects or be an admin.");
         if (await Common.FindUserByEmailAsync(db, email) is not null)
             throw new AppError("conflict", "Someone with this email already has an account. Add them to projects instead.");
+        clientId = await Clients.CheckAsync(db, clientId);
         Project? project = null;
         if (!string.IsNullOrEmpty(projectKey))
         {
@@ -217,6 +221,7 @@ public static class Auth
             ProjectRole = projectRole,
             ExpiresAt = now + InviteTtl,
             AccountType = accountType,
+            ClientId = clientId,
         };
         db.Invites.Add(invite);
         await db.SaveChangesAsync();
@@ -227,6 +232,7 @@ public static class Auth
                 ["make_admin"] = makeAdmin,
                 ["project"] = projectKey,
                 ["account_type"] = accountType,
+                ["client_id"] = clientId,
             });
         return (invite, $"{settings.PublicUrl}/accept#token={token}", project);
     }
@@ -270,6 +276,7 @@ public static class Auth
             PasswordHash = Security.HashPassword(password),
             IsAdmin = invite.MakeAdmin && !requester,
             AccountType = invite.AccountType,
+            ClientId = invite.ClientId,
             PasswordChangedAt = Common.UtcNow(),
         };
         db.Users.Add(user);

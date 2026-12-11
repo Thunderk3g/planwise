@@ -19,6 +19,16 @@ public static partial class Tickets
     {
         public bool? Enabled { get; set; }
         [MaxLength(20_000)] public string? PortalIntro { get; set; }
+        [MaxLength(10)] public List<LevelIn>? Levels { get; set; }
+        [MaxLength(200)] public List<Guid>? EscalationUserIds { get; set; }
+    }
+
+    /// <summary>One level's SLA targets on a desk.</summary>
+    public sealed class LevelIn
+    {
+        [MaxLength(10)] public string? Level { get; set; }
+        [Range(1, 8760)] public int? FirstResponseHours { get; set; }
+        [Range(1, 8760)] public int? ResolutionHours { get; set; }
     }
 
     public sealed class RequestTypeIn
@@ -32,6 +42,7 @@ public static partial class Tickets
         public Guid? DefaultAssigneeId { get; set; }
         [Range(0, 10_000)] public int? Position { get; set; }
         public bool? IsActive { get; set; }
+        [MaxLength(10)] public string? DefaultLevel { get; set; }
     }
 
     public static Dictionary<string, object?> RequestTypeOut(RequestType type, User? assignee, int openTickets) => new()
@@ -41,6 +52,7 @@ public static partial class Tickets
         ["description"] = type.Description,
         ["form_hint"] = type.FormHint,
         ["default_priority"] = type.DefaultPriority,
+        ["default_level"] = type.DefaultLevel,
         ["first_response_hours"] = type.FirstResponseHours,
         ["resolution_hours"] = type.ResolutionHours,
         ["default_assignee"] = Common.UserBrief(assignee),
@@ -77,6 +89,8 @@ public static partial class Tickets
             ["portal_intro"] = project.PortalIntro,
             ["portal_intro_html"] = Markdown.Render(project.PortalIntro),
             ["request_types"] = await RequestTypesOutAsync(db, project.Id, types),
+            ["levels"] = await LevelsOutAsync(db, project.Id),
+            ["escalation_contacts"] = await EscalationContactsOutAsync(db, project.Id),
         };
     }
 
@@ -98,6 +112,16 @@ public static partial class Tickets
                 project.PortalIntro = intro;
                 changes["portal_intro"] = true;
             }
+        }
+        if (patch.Has("levels") && patch.Value.Levels is { } levels)
+        {
+            await SetLevelsAsync(ctx.Db, project.Id, levels);
+            changes["levels"] = levels.Select(l => l.Level).ToList();
+        }
+        if (patch.Has("escalation_user_ids"))
+        {
+            var ids = patch.Value.EscalationUserIds ?? throw AppError.Field("escalation_user_ids", "Give a list of people (it can be empty).");
+            changes["escalation_user_ids"] = await SetEscalationContactsAsync(ctx.Db, project.Id, ids);
         }
         if (changes.Count > 0)
         {
@@ -155,6 +179,7 @@ public static partial class Tickets
             Description = CheckText(body.Description, "description", 500),
             FormHint = CheckText(body.FormHint, "form_hint", 2000),
             DefaultPriority = (short)(body.DefaultPriority ?? 3),
+            DefaultLevel = body.DefaultLevel is null ? "L1" : CheckLevel(body.DefaultLevel, "default_level"),
             FirstResponseHours = body.FirstResponseHours,
             ResolutionHours = body.ResolutionHours,
             DefaultAssigneeId = body.DefaultAssigneeId,
@@ -181,6 +206,7 @@ public static partial class Tickets
         if (patch.Has("description")) type.Description = CheckText(body.Description, "description", 500);
         if (patch.Has("form_hint")) type.FormHint = CheckText(body.FormHint, "form_hint", 2000);
         if (patch.Has("default_priority") && body.DefaultPriority is { } priority) type.DefaultPriority = (short)priority;
+        if (patch.Has("default_level")) type.DefaultLevel = CheckLevel(body.DefaultLevel, "default_level");
         if (patch.Has("first_response_hours")) type.FirstResponseHours = body.FirstResponseHours;
         if (patch.Has("resolution_hours")) type.ResolutionHours = body.ResolutionHours;
         if (patch.Has("default_assignee_id"))
@@ -259,18 +285,29 @@ public static partial class Tickets
         var users = await Common.UsersByIdAsync(db, rows.Select(r => (Guid?)r.Ticket.RequesterId));
         var typeIds = rows.Where(r => r.Ticket.RequestTypeId is not null).Select(r => r.Ticket.RequestTypeId!.Value).ToHashSet();
         var types = await db.RequestTypes.Where(t => typeIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id);
+        var clients = await Clients.ByIdAsync(db, rows.Select(r => r.Ticket.ClientId));
+        var issueIds = rows.Select(r => r.Issue.Id).ToList();
+        var hours = await db.TimeLogs.Where(l => issueIds.Contains(l.IssueId))
+            .GroupBy(l => l.IssueId).Select(g => new { g.Key, Hours = g.Sum(l => l.Hours) })
+            .ToDictionaryAsync(g => g.Key, g => g.Hours);
         var now = DateTime.UtcNow;
         return rows.ToDictionary(r => r.Issue.Id, r => TicketOut(r.Ticket, r.Issue,
             users.GetValueOrDefault(r.Ticket.RequesterId),
-            r.Ticket.RequestTypeId is { } t ? types.GetValueOrDefault(t) : null, now));
+            r.Ticket.RequestTypeId is { } t ? types.GetValueOrDefault(t) : null,
+            r.Ticket.ClientId is { } c ? clients.GetValueOrDefault(c) : null,
+            hours.GetValueOrDefault(r.Issue.Id), now));
     }
 
-    public static async Task<Dictionary<string, object?>> QueueAsync(Ctx ctx, string view, Guid? requestTypeId, string? cursor, int limit)
+    public static async Task<Dictionary<string, object?>> QueueAsync(Ctx ctx, string view, Guid? requestTypeId, string? cursor, int limit,
+        ClientFilter? client = null, string? level = null)
     {
         var db = ctx.Db;
         var now = DateTime.UtcNow;
         var rows = QueueBase(db, ctx.P.Id);
         if (requestTypeId is { } typeId) rows = rows.Where(r => r.Ticket.RequestTypeId == typeId);
+        if (client is { NoClient: true }) rows = rows.Where(r => r.Ticket.ClientId == null);
+        else if (client?.Id is { } clientId) rows = rows.Where(r => r.Ticket.ClientId == clientId);
+        if (level is not null) rows = rows.Where(r => r.Ticket.Level == level);
         var counts = new Dictionary<string, object?>();
         foreach (var name in QueueViews.Where(v => v != "resolved"))
             counts[name] = await View(rows, name, ctx.Actor.UserId, now).CountAsync();

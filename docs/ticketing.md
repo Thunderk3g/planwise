@@ -50,8 +50,12 @@ The state of each target is one of:
 | `missed` | The target was met, but late. |
 
 An hourly worker task (`sla_breach_alerts`) notifies the assignee, or every desk admin when
-nobody is assigned, once for each breached target. It uses the dedupe keys
-`sla:{issue_id}:first_response` and `sla:{issue_id}:resolution`.
+nobody is assigned, and the desk's escalation contacts, once for each breached target. It uses
+the dedupe keys `sla:{issue_id}:first_response` and `sla:{issue_id}:resolution`.
+
+Clients, support levels (L1 to L3) with their own SLA targets, escalation contacts and the
+support reports extend this; see [`support-operations.md`](support-operations.md). A ticket's
+due times come from its level's targets first, then from the request type's hours.
 
 ### Ticket lifecycle
 
@@ -205,6 +209,6 @@ There are four new kinds. Each payload includes `issue_key` and `title`.
 | `ticket_created` | the default assignee, or desk admins when there is none | `requester_name`, `request_type` |
 | `ticket_reply` | the requester | `author_name`, `excerpt` |
 | `ticket_status` | the requester | `status`, `category` |
-| `sla_breached` | the assignee, or desk admins when there is none | `target` (`first_response`/`resolution`), `due_at` |
+| `sla_breached` | the assignee, or desk admins when there is none, and the desk's escalation contacts | `target` (`first_response`/`resolution`), `due_at`, `level`, `client_name` |
 
 For a requester, the notification link points at `/portal/t/{issue_key}`.

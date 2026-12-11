@@ -65,7 +65,9 @@ public static class Notifications
             case "sla_breached":
             {
                 var target = Get(payload, "target") == "first_response" ? "first response" : "resolution";
-                return $"{key} missed its {target} target: {title}";
+                return Get(payload, "level") is { Length: > 0 } level
+                    ? $"{key} ({level}) missed its {target} target: {title}"
+                    : $"{key} missed its {target} target: {title}";
             }
             default: return $"{actor} updated {key}: {title}";
         }

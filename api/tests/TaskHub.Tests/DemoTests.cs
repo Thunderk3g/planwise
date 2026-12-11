@@ -43,8 +43,8 @@ public class DemoTests(TestEnv env) : ApiTest(env)
         var first = await Seed();
         Assert.Contains("Demo data ready", first);
         var counts = await CountAll();
-        Assert.Equal(Demo.People.Length + 1, counts.Users); // the people and the requester
-        Assert.Equal(4, counts.Tickets);
+        Assert.Equal(Demo.People.Length + 2, counts.Users); // the people and the two requesters
+        Assert.Equal(6, counts.Tickets);
         Assert.Equal(3, counts.RequestTypes);
         Assert.Equal(2, counts.Teams);
         Assert.Equal(3, counts.Groups);
@@ -129,12 +129,14 @@ public class DemoTests(TestEnv env) : ApiTest(env)
         var agent = await SignIn("chandra@example.com");
         var comments = (await agent.Get($"/issues/{mailKey}/comments").Ok()).AsArray();
         Assert.Equal([false, true], comments.Select(c => c!["is_internal"]!.GetValue<bool>()));
+        // Gita's four tickets and two from a second client.
         var queue = await agent.Get("/projects/OPS/queue?view=open").Ok();
-        Assert.Equal(3, queue["items"]!.AsArray().Count);
-        Assert.Equal(1, queue["counts"]!["breached"]!.GetValue<int>());
-        Assert.Equal(1, queue["counts"]!["waiting_on_requester"]!.GetValue<int>());
+        Assert.Equal(4, queue["items"]!.AsArray().Count);
+        Assert.Equal(2, queue["counts"]!["breached"]!.GetValue<int>());
+        Assert.Equal(2, queue["counts"]!["waiting_on_requester"]!.GetValue<int>());
         var resolved = (await agent.Get("/projects/OPS/queue?view=resolved").Ok())["items"]!.AsArray();
-        var ticket = Assert.Single(resolved)!["ticket"]!;
+        Assert.Equal(2, resolved.Count);
+        var ticket = resolved.Single(i => i!["issue"]!["title"]!.GetValue<string>() == "Order a headset for calls")!["ticket"]!;
         Assert.Equal("met", ticket["first_response"]!["state"]!.GetValue<string>());
         Assert.Equal("met", ticket["resolution"]!["state"]!.GetValue<string>());
 
@@ -142,5 +144,48 @@ public class DemoTests(TestEnv env) : ApiTest(env)
         await using var db = Env.Db();
         var requesterId = await db.Users.Where(u => u.Email == Demo.RequesterEmail).Select(u => u.Id).SingleAsync();
         Assert.False(await db.ProjectMembers.AnyAsync(m => m.UserId == requesterId));
+    }
+
+    [Fact]
+    public async Task TheSupportReportsHaveData()
+    {
+        await Seed();
+        var admin = await SignIn(Demo.AdminEmail);
+        var clients = (await admin.Get("/admin/clients").Ok()).AsArray().ToDictionary(c => c!["name"]!.GetValue<string>());
+        Assert.Equal(Demo.DemoClients.Select(c => c.Name).Order(), clients.Keys.Order());
+        Assert.Equal(1, clients["Everest Insurance"]!["user_count"]!.GetValue<int>());
+        Assert.Equal(1, clients["Everest Insurance"]!["project_count"]!.GetValue<int>());
+        Assert.Equal(3, clients["Everest Insurance"]!["open_tickets"]!.GetValue<int>());
+        Assert.Equal(1, clients["Himalayan Bank"]!["open_tickets"]!.GetValue<int>());
+
+        var desk = await admin.Get("/projects/OPS/service-desk").Ok();
+        Assert.Equal(24, desk["levels"]![0]!["resolution_hours"]!.GetValue<int>());
+        Assert.Equal("Sita Admin", Assert.Single(desk["escalation_contacts"]!.AsArray())!["display_name"]!.GetValue<string>());
+        Assert.Equal("L2", desk["request_types"]!.AsArray().Single(t => t!["name"]!.GetValue<string>() == "New starter setup")!["default_level"]!.GetValue<string>());
+
+        var overview = await admin.Get("/support/overview").Ok();
+        Assert.Equal(4, overview["totals"]!["open"]!.GetValue<int>());
+        Assert.Equal(2, overview["totals"]!["closed"]!.GetValue<int>());
+        Assert.Equal(3, overview["totals"]!["breached"]!.GetValue<int>());
+        Assert.Equal(["Everest Insurance", "Himalayan Bank"],
+            overview["by_client"]!.AsArray().Select(c => c!["client"]!["name"]!.GetValue<string>()));
+
+        var sla = await admin.Get("/support/sla-report").Ok();
+        var items = sla["items"]!.AsArray();
+        Assert.Equal(3, items.Count);
+        Assert.Contains(items, i => i!["state"]!.GetValue<string>() == "missed" && i["overdue_hours"]!.GetValue<double>() == 2.0);
+        Assert.Equal(1, sla["summary"]!["L1"]!.GetValue<int>());
+        Assert.Equal(2, sla["summary"]!["L2"]!.GetValue<int>());
+        Assert.Equal(0, sla["summary"]!["L3"]!.GetValue<int>());
+
+        var today = Env.Settings.Today();
+        var report = await admin.Get($"/reports/time?from={today.AddDays(-30):yyyy-MM-dd}&to={today:yyyy-MM-dd}").Ok();
+        Assert.Equal(8.5, report["totals"]!["support_hours"]!.GetValue<double>());
+        Assert.True(report["totals"]!["implementation_hours"]!.GetValue<double>() > 0);
+        var byClient = report["by_client"]!.AsArray().Where(c => c!["client"] is not null)
+            .ToDictionary(c => c!["client"]!["name"]!.GetValue<string>());
+        Assert.True(byClient["Everest Insurance"]!["implementation_hours"]!.GetValue<double>() > 0);
+        Assert.Equal(7.0, byClient["Himalayan Bank"]!["support_hours"]!.GetValue<double>());
+        Assert.Equal(1.5, byClient["Everest Insurance"]!["support_hours"]!.GetValue<double>());
     }
 }

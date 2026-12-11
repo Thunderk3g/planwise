@@ -81,6 +81,7 @@ public sealed class Invite
     [Column("revoked_at")] public DateTime? RevokedAt { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     [Column("account_type")] public string AccountType { get; set; } = "staff";
+    [Column("client_id")] public Guid? ClientId { get; set; }
 }
 
 [Table("issues")]
@@ -275,6 +276,7 @@ public sealed class Project
     [Column("template_key")] public string? TemplateKey { get; set; }
     [Column("service_desk_enabled")] public bool ServiceDeskEnabled { get; set; } = false;
     [Column("portal_intro")] public string PortalIntro { get; set; } = "";
+    [Column("client_id")] public Guid? ClientId { get; set; }
 }
 
 [Table("project_groups")]
@@ -396,6 +398,7 @@ public sealed class User
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
     [Column("account_type")] public string AccountType { get; set; } = "staff";
+    [Column("client_id")] public Guid? ClientId { get; set; }
 }
 
 [Table("user_activity_days")]
@@ -453,6 +456,7 @@ public sealed class RequestType
     [Column("is_active")] public bool IsActive { get; set; } = true;
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    [Column("default_level")] public string DefaultLevel { get; set; } = "L1";
 }
 
 [Table("tickets")]
@@ -472,4 +476,34 @@ public sealed class Ticket
     [Column("rated_at")] public DateTime? RatedAt { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    [Column("client_id")] public Guid? ClientId { get; set; }
+    [Column("level")] public string Level { get; set; } = "L1";
+}
+
+[Table("clients")]
+public sealed class Client
+{
+    [Column("id")] public Guid Id { get; set; } = Guid.NewGuid();
+    [Column("name")] public string Name { get; set; } = "";
+    [Column("is_active")] public bool IsActive { get; set; } = true;
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("support_levels")]
+public sealed class SupportLevel
+{
+    [Column("project_id")] public Guid ProjectId { get; set; }
+    [Column("level")] public string Level { get; set; } = "L1";
+    [Column("first_response_hours")] public int? FirstResponseHours { get; set; }
+    [Column("resolution_hours")] public int? ResolutionHours { get; set; }
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("escalation_contacts")]
+public sealed class EscalationContact
+{
+    [Column("project_id")] public Guid ProjectId { get; set; }
+    [Column("user_id")] public Guid UserId { get; set; }
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

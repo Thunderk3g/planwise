@@ -27,6 +27,9 @@ TaskHub is a self-hosted work tracker for small teams (20–30 people), built to
 * **Agents work tickets as normal issues** on the board, and in the project's **Queue** (`/p/<KEY>/queue`), sorted by the nearest SLA deadline, with views for unassigned, mine, breached, waiting on the requester and resolved.
 * **Replies or internal notes:** an agent's comment on a ticket is a public reply unless they switch it to *Internal*. Requesters never see internal notes.
 * The requester is notified when an agent replies or the ticket's status changes. A requester reply reopens a resolved ticket. Requesters can mark a ticket resolved and rate it from 1 to 5. Every hour the worker tells the assignee (or the desk admins) about tickets that have missed an SLA target.
+* **Clients:** admins keep a list of the companies the team supports (Admin → Clients) and link requesters, invites and projects to them. A new ticket takes the requester's client, else the desk project's; agents can change it on the ticket.
+* **Levels and escalation:** each ticket is L1, L2 or L3 (from its request type, changeable by agents). A desk can set SLA hours per level, which win over the request type's hours, and name escalation contacts who are also told when a ticket misses a target.
+* **Support reports** (`/support`): an overview of open, closed and breached tickets by client, level, status and desk; an SLA report of every target that was missed or is overdue; and a time report of hours per person and day, split into support (tickets) and implementation (other project work) by client. See [`docs/support-operations.md`](docs/support-operations.md).
 
 ## What runs
 

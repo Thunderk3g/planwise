@@ -24,12 +24,20 @@ public static partial class Tickets
                       || (t.ResolutionDueAt != null && t.ResolutionDueAt < now))
             select new { Ticket = t, Issue = i, Project = p }).ToListAsync();
 
+        var clients = await Clients.ByIdAsync(db, rows.Select(r => r.Ticket.ClientId));
+        var projectIds = rows.Select(r => r.Project.Id).Distinct().ToList();
+        var contacts = (await db.EscalationContacts.Where(e => projectIds.Contains(e.ProjectId)).ToListAsync())
+            .GroupBy(e => e.ProjectId).ToDictionary(g => g.Key, g => g.Select(e => (Guid?)e.UserId).ToList());
         var sent = 0;
         foreach (var row in rows)
         {
             List<Guid?> recipients = row.Issue.AssigneeId is { } assignee
                 ? [assignee]
                 : (await DeskAdminsAsync(db, row.Project.Id)).Select(id => (Guid?)id).ToList();
+            // Escalation contacts hear about every missed target on their desk. Notify.SendAsync
+            // sends once per person, and the dedupe key keeps it to once per target.
+            recipients.AddRange(contacts.GetValueOrDefault(row.Project.Id) ?? []);
+            var client = row.Ticket.ClientId is { } cid ? clients.GetValueOrDefault(cid) : null;
             var targets = new List<(string Name, DateTime Due)>();
             if (row.Ticket.FirstResponseDueAt is { } fr && row.Ticket.FirstRespondedAt is null && fr < now)
                 targets.Add(("first_response", fr));
@@ -45,6 +53,8 @@ public static partial class Tickets
                         ["issue_title"] = row.Issue.Title,
                         ["target"] = name,
                         ["due_at"] = due,
+                        ["level"] = row.Ticket.Level,
+                        ["client_name"] = client?.Name,
                     },
                     dedupeKey: $"sla:{row.Issue.Id}:{name}");
             }

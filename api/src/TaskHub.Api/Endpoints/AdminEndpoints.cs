@@ -17,6 +17,7 @@ public static class AdminEndpoints
         [MaxLength(10)] public string? ProjectKey { get; set; }
         [RegularExpression("^(viewer|member|admin)$")] public string? ProjectRole { get; set; }
         [RegularExpression("^(staff|requester)$")] public string AccountType { get; set; } = "staff";
+        public Guid? ClientId { get; set; }
     }
 
     public static void Map(RouteGroupBuilder api)
@@ -63,7 +64,7 @@ public static class AdminEndpoints
             var (invite, link, project) = await Auth.CreateInviteAsync(
                 ctx.Db, settings, ctx.Actor.UserId, body.Email,
                 makeAdmin: body.MakeAdmin, projectKey: body.ProjectKey, projectRole: body.ProjectRole,
-                ip: ctx.Ip, accountType: body.AccountType);
+                ip: ctx.Ip, accountType: body.AccountType, clientId: body.ClientId);
             if (settings.SmtpConfigured)
             {
                 var where = project is not null ? $" to the {project.Name} project" : "";
@@ -79,7 +80,7 @@ public static class AdminEndpoints
             }
             return Respond.Created(new
             {
-                invite = Auth.InviteOut(invite, project),
+                invite = Auth.InviteOut(invite, project, invite.ClientId is { } cid ? await ctx.Db.Clients.FindAsync(cid) : null),
                 link,
                 emailed = settings.SmtpConfigured,
             });

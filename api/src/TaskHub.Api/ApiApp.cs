@@ -107,5 +107,6 @@ public static class ApiApp
         AdminEndpoints.Map(api);
         ServiceDeskEndpoints.Map(api);
         PortalEndpoints.Map(api);
+        SupportEndpoints.Map(api);
     }
 }
