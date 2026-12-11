@@ -8,12 +8,13 @@ import { IssueLink, Person, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } fr
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { activePeople, useMembers } from "@/components/project/data";
-import { Progress, dateRange, hours, outlineKey, useOutline } from "@/components/project/planning";
+import { Progress, dateRange, hours, useOutline } from "@/components/project/planning";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { apiDelete, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { refreshProgress } from "@/lib/progress";
 import { formatDueDate } from "@/lib/format";
 import { isOverdue } from "@/lib/issues";
 import type { Issue, Outline, Phase, TaskList } from "@/lib/types";
@@ -32,8 +33,7 @@ export default function TasksPage() {
   const [hideDone, setHideDone] = useState(false);
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const refresh = () => {
-    void queryClient.invalidateQueries({ queryKey: outlineKey(project.key) });
-    void queryClient.invalidateQueries({ queryKey: ["project", project.key] });
+    refreshProgress(queryClient, project.key);
     void queryClient.invalidateQueries({ queryKey: ["issues"] });
   };
   const removePhase = useMutation({

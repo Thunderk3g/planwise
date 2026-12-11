@@ -25,6 +25,8 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+
+import { refreshProgress } from "@/lib/progress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -149,6 +151,7 @@ export function Board() {
       etag.current = null;
       void queryClient.invalidateQueries({ queryKey: ["board", project.key] });
       void queryClient.invalidateQueries({ queryKey: ["issues"] });
+      refreshProgress(queryClient, project.key);
     },
   });
 

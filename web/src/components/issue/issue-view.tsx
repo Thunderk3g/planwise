@@ -29,6 +29,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { refreshProgress } from "@/lib/progress";
 import { useDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, formatDueDate } from "@/lib/format";
 import { PRIORITY_LABEL, TYPE_LABEL } from "@/lib/issues";
@@ -71,6 +72,8 @@ export function IssueView({ issueKey }: { issueKey: string }) {
     void queryClient.invalidateQueries({ queryKey: ["history", issueKey] });
     // Status, sprint, title, delete and restore all change what the board shows.
     void queryClient.invalidateQueries({ queryKey: ["board", next.project.key] });
+    // A new status changes the project's percentage complete wherever it is shown.
+    refreshProgress(queryClient, next.project.key);
   };
 
   const patch = useMutation({

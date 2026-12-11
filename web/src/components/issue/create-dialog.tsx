@@ -11,13 +11,14 @@ import { useEffect, useState } from "react";
 import { DueDateInput, EpicSelect, LabelPicker, PersonSelect, PrioritySelect, TaskListSelect, TypeSelect } from "@/components/issue/fields";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { activePeople, useLabels, useMembers, useTemplates } from "@/components/project/data";
-import { outlineKey, useOutline } from "@/components/project/planning";
+import { useOutline } from "@/components/project/planning";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { apiGet, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { refreshProgress } from "@/lib/progress";
 import { useDraft } from "@/lib/drafts";
 import { projectKeyOf } from "@/lib/issues";
 import type { IssueDetail, IssueType, Project, Template } from "@/lib/types";
@@ -160,8 +161,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
     onSuccess: (issue) => {
       draft.clear();
       void queryClient.invalidateQueries({ queryKey: ["issues"] });
-      void queryClient.invalidateQueries({ queryKey: ["projects"] });
-      void queryClient.invalidateQueries({ queryKey: outlineKey(project.key) });
+      refreshProgress(queryClient, project.key);
       void queryClient.invalidateQueries({ queryKey: ["board", project.key] });
       onClose();
       router.push(`/i/${issue.key}`);
