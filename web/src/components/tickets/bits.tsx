@@ -1,4 +1,7 @@
+"use client";
+
 import { Badge } from "@/components/ui/badge";
+import { useMinuteClock } from "@/lib/clock";
 import { formatDateTime } from "@/lib/format";
 import {
   SATISFACTION_LABEL,
@@ -7,6 +10,7 @@ import {
   SLA_TONE,
   WAITING_ON_AGENT_LABEL,
   WAITING_ON_PORTAL_LABEL,
+  slaStateAt,
   slaText,
   type SlaTargetName,
 } from "@/lib/tickets";
@@ -17,13 +21,16 @@ import { cn } from "@/lib/utils";
 export function SlaBadge({ name, target, compact = false }: { name: SlaTargetName; target: SlaTarget; compact?: boolean }) {
   const label = SLA_TARGET_LABEL[name];
   const due = target.due_at ? `due ${formatDateTime(target.due_at)}` : "no target";
-  const text = slaText(target);
+  // The shared clock: the badge counts down between two refreshes of the list it is in.
+  const now = useMinuteClock();
+  const text = slaText(target, now);
+  const state = slaStateAt(target, now);
   return (
-    <Badge tone={SLA_TONE[target.state]} title={`${label}: ${SLA_STATE_LABEL[target.state]}, ${due}`}>
+    <Badge tone={SLA_TONE[state]} title={`${label}: ${SLA_STATE_LABEL[state]}, ${due}`}>
       <span className="sr-only">{label}: </span>
       {compact ? null : <span aria-hidden>{label}: </span>}
       {text}
-      <span className="sr-only"> ({SLA_STATE_LABEL[target.state]}, {due})</span>
+      <span className="sr-only"> ({SLA_STATE_LABEL[state]}, {due})</span>
     </Badge>
   );
 }

@@ -1,7 +1,63 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { composerMode, restoredDraftNote } from "./tickets.ts";
+import { composerMode, queueRows, queueSignature, restoredDraftNote, roughDuration, slaStateAt, slaText } from "./tickets.ts";
+import type { QueueItem, QueuePage, SlaTarget } from "./types.ts";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const NOW = Date.parse("2026-12-11T10:00:00Z");
+const dueIn = (ms: number, state: SlaTarget["state"] = "on_track"): SlaTarget => ({ due_at: new Date(NOW + ms).toISOString(), state });
+
+test("time that is left is rounded down", () => {
+  assert.equal(roughDuration(91 * MINUTE), "1 h");
+  assert.equal(roughDuration(59 * MINUTE + 59_000), "59 min");
+  assert.equal(roughDuration(47 * HOUR + 59 * MINUTE), "47 h");
+  assert.equal(roughDuration(71 * HOUR), "2 d");
+  assert.equal(slaText(dueIn(91 * MINUTE), NOW), "1 h left");
+  assert.equal(slaText(dueIn(5 * MINUTE + 30_000, "at_risk"), NOW), "5 min left");
+});
+
+test("time overdue is rounded up", () => {
+  assert.equal(roughDuration(-61 * MINUTE, "up"), "2 h");
+  assert.equal(roughDuration(-1000, "up"), "1 min");
+  assert.equal(roughDuration(-49 * HOUR, "up"), "3 d");
+  assert.equal(slaText(dueIn(-61 * MINUTE, "breached"), NOW), "Overdue by 2 h");
+});
+
+test("a badge whose time has passed since the server answered is overdue, not '5 min left'", () => {
+  const target = dueIn(5 * MINUTE, "at_risk");
+  assert.equal(slaText(target, NOW), "5 min left");
+  assert.equal(slaStateAt(target, NOW), "at_risk");
+  assert.equal(slaText(target, NOW + 4 * MINUTE + 30_000), "Due now");
+  assert.equal(slaText(target, NOW + 6 * MINUTE), "Overdue by 1 min");
+  assert.equal(slaStateAt(target, NOW + 6 * MINUTE), "breached");
+});
+
+test("a target that was met, or that does not exist, does not change with the clock", () => {
+  assert.equal(slaStateAt(dueIn(-HOUR, "met"), NOW), "met");
+  assert.equal(slaText(dueIn(-HOUR, "missed"), NOW), "Met late");
+  assert.equal(slaText({ due_at: null, state: "none" }, NOW), "No target");
+});
+
+const row = (id: string) => ({ issue: { id }, ticket: {} }) as unknown as QueueItem;
+const page = (ids: string[], open = ids.length): QueuePage =>
+  ({ items: ids.map(row), counts: { open }, next_cursor: null }) as unknown as QueuePage;
+
+test("queue rows: the first page, then the later pages, each ticket once", () => {
+  const ids = (rows: QueueItem[]) => rows.map((item) => item.issue.id);
+  assert.deepEqual(ids(queueRows(undefined, [page(["x"])])), []);
+  assert.deepEqual(ids(queueRows(page(["a", "b"]), [])), ["a", "b"]);
+  // A new ticket pushed "b" onto the second page, which was loaded before that: no double row.
+  assert.deepEqual(ids(queueRows(page(["new", "a"]), [page(["a", "b"]), page(["c"])])), ["new", "a", "b", "c"]);
+});
+
+test("the queue's later pages are fetched again only when the first page or the counts moved", () => {
+  assert.equal(queueSignature(undefined), "");
+  assert.equal(queueSignature(page(["a", "b"])), queueSignature(page(["a", "b"])));
+  assert.notEqual(queueSignature(page(["a", "b"])), queueSignature(page(["b", "a"])));
+  assert.notEqual(queueSignature(page(["a", "b"], 2)), queueSignature(page(["a", "b"], 3)));
+});
 
 test("a new comment on a ticket starts as a reply to the requester", () => {
   assert.deepEqual(composerMode(true, null, false), { internal: false, unknown: false });

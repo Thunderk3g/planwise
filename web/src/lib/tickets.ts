@@ -1,5 +1,5 @@
 /** Service desk helpers shared by the help portal and the agent screens (docs/ticketing.md). */
-import type { ClientRef, PortalTicketState, QueueView, SlaState, SlaTarget, SupportLevel, WaitingOn } from "@/lib/types";
+import type { ClientRef, PortalTicketState, QueueItem, QueuePage, QueueView, SlaState, SlaTarget, SupportLevel, WaitingOn } from "@/lib/types";
 
 export type BadgeTone = "neutral" | "todo" | "in_progress" | "done" | "warn" | "danger";
 
@@ -24,24 +24,40 @@ export const SLA_STATE_LABEL: Record<SlaState, string> = {
 export const SLA_TARGET_LABEL = { first_response: "First response", resolution: "Resolution" } as const;
 export type SlaTargetName = keyof typeof SLA_TARGET_LABEL;
 
-/** "45 min", "3 h", "2 d": a rough length of time for SLA badges. */
-export function roughDuration(ms: number): string {
-  const minutes = Math.max(1, Math.round(Math.abs(ms) / 60_000));
+/**
+ * "45 min", "3 h", "2 d": a rough length of time for SLA badges, in whole units.
+ *
+ * Time that is left is rounded down and time overdue is rounded up, so a badge never shows
+ * more time than there is, nor less lateness: 91 minutes left is "1 h", not "2 h".
+ */
+export function roughDuration(ms: number, rounding: "down" | "up" = "down"): string {
+  const whole = rounding === "up" ? Math.ceil : Math.floor;
+  const minutes = Math.max(1, whole(Math.abs(ms) / 60_000));
   if (minutes < 60) return `${minutes} min`;
-  const hours = Math.round(minutes / 60);
+  const hours = whole(minutes / 60);
   if (hours < 48) return `${hours} h`;
-  return `${Math.round(hours / 24)} d`;
+  return `${whole(hours / 24)} d`;
+}
+
+/**
+ * The state of a target at `now`. The server worked it out when it answered; a target whose
+ * due time has passed since then is breached, whatever that answer said (the server's own rule).
+ */
+export function slaStateAt(target: SlaTarget, now: number = Date.now()): SlaState {
+  const open = target.state === "on_track" || target.state === "at_risk";
+  return open && target.due_at && now > Date.parse(target.due_at) ? "breached" : target.state;
 }
 
 /** The short text on an SLA badge, for example "2 h left" or "Overdue by 3 h". */
 export function slaText(target: SlaTarget, now: number = Date.now()): string {
   if (target.state === "none" || !target.due_at) return SLA_STATE_LABEL.none;
+  const state = slaStateAt(target, now);
   const left = Date.parse(target.due_at) - now;
-  if (target.state === "on_track" || target.state === "at_risk") {
-    return left > 0 ? `${roughDuration(left)} left` : "Due now";
+  if (state === "on_track" || state === "at_risk") {
+    return left >= 60_000 ? `${roughDuration(left, "down")} left` : "Due now";
   }
-  if (target.state === "breached") return `Overdue by ${roughDuration(left)}`;
-  return SLA_STATE_LABEL[target.state];
+  if (state === "breached") return `Overdue by ${roughDuration(left, "up")}`;
+  return SLA_STATE_LABEL[state];
 }
 
 /** Agents' wording: who has the next move. */
@@ -94,6 +110,33 @@ export const TICKET_NOTIFICATION_TAG: Record<string, { label: string; tone: Badg
   ticket_status: { label: "Ticket update", tone: "neutral" },
   sla_breached: { label: "SLA breached", tone: "danger" },
 };
+
+// --- The queue's pages ----------------------------------------------------------------------
+
+/**
+ * What the pages after the first depend on: the counts and which tickets are on the first
+ * page, in order. While this stays the same nothing has moved between pages.
+ */
+export function queueSignature(first: QueuePage | undefined): string {
+  return first ? JSON.stringify([first.counts, first.items.map((item) => item.issue.id)]) : "";
+}
+
+/**
+ * The first page followed by the pages loaded after it. The first page is the fresher one, so
+ * a ticket that it has pushed onto a later page is shown once, where the first page has it.
+ */
+export function queueRows(first: QueuePage | undefined, later: QueuePage[]): QueueItem[] {
+  const seen = new Set<string>();
+  const rows: QueueItem[] = [];
+  for (const page of first ? [first, ...later] : []) {
+    for (const item of page.items) {
+      if (seen.has(item.issue.id)) continue;
+      seen.add(item.issue.id);
+      rows.push(item);
+    }
+  }
+  return rows;
+}
 
 // --- The comment box on a ticket: a reply to the requester, or a note for the team ----------
 
