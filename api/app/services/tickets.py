@@ -1067,8 +1067,10 @@ def resolve(ctx: Ctx) -> dict[str, Any]:
     assert ctx.project is not None
     db = ctx.db
     require_live(issue)
-    issue = lock_issue(db, issue)
+    # The project first, then the item: the order a board move and a status change use.
+    # The other way round, the two could wait on each other until the database stopped one.
     project = lock_project(db, ctx.project.id)
+    issue = lock_issue(db, issue)
     current = db.get(Status, issue.status_id)
     if current is not None and current.category == "done":
         raise AppError("conflict", message="This ticket is already resolved.")

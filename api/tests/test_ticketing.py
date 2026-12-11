@@ -361,3 +361,26 @@ def test_requesters_see_ticket_notifications_in_the_portal(app: FastAPI, db: Ses
     assert bell["items"][0]["link"] == "/portal/t/IT-1"
     me = desk.requester_api.get("/auth/me").json()
     assert me["user"]["account_type"] == "requester"
+
+
+def test_resolving_locks_the_project_before_the_ticket(app: FastAPI, db: Session) -> None:
+    """The same order as a board move, so a requester and an agent never wait on each other."""
+    from sqlalchemy import event
+
+    desk = set_up(app, db)
+    raise_ticket(desk)
+    locked: list[str] = []
+
+    def watch(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        if "FOR UPDATE" in statement:
+            locked.append(statement.split("FROM ")[1].split()[0])
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", watch)
+    try:
+        response = desk.requester_api.post("/portal/tickets/IT-1/resolve")
+    finally:
+        event.remove(engine, "before_cursor_execute", watch)
+    assert response.status_code == 200, response.text
+    assert response.json()["resolved"] is True
+    assert locked[:2] == ["projects", "issues"]
