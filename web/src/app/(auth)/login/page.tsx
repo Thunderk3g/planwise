@@ -8,7 +8,8 @@ import { SystemStatus } from "@/components/system-status";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input, PasswordInput } from "@/components/ui/input";
+import { Field, PasswordInput } from "@/components/form";
+import { Input } from "@/components/ui/input";
 import { apiPost, errorText } from "@/lib/api";
 import { safeNext } from "@/lib/fragment";
 
@@ -41,7 +42,7 @@ export default function LoginPage() {
         </CardHeader>
         <CardContent>
           <form onSubmit={submit} className="flex flex-col gap-4">
-            {error ? <Alert tone="danger">{error}</Alert> : null}
+            {error ? <Alert variant="destructive">{error}</Alert> : null}
             <Field label="Email">
               {(props) => (
                 <Input

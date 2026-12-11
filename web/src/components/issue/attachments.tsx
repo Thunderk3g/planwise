@@ -93,7 +93,7 @@ export function Attachments({ issue, canWrite, isAdmin }: { issue: IssueDetail; 
           </label>
         ) : null}
       </div>
-      {error ? <Alert tone="danger">{error}</Alert> : null}
+      {error ? <Alert variant="destructive">{error}</Alert> : null}
       {progress.map((item) => (
         <div key={item.name} className="flex flex-col gap-1 text-sm" role="status">
           <span>Uploading {item.name}…</span>
@@ -131,7 +131,7 @@ export function Attachments({ issue, canWrite, isAdmin }: { issue: IssueDetail; 
       ) : canWrite ? (
         <p className="text-sm text-muted-foreground">Drop files here or use Attach files. Up to 25 MB each.</p>
       ) : null}
-      {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+      {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
     </section>
   );
 }

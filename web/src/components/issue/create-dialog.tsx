@@ -15,8 +15,10 @@ import { useOutline } from "@/components/project/planning";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { refreshProgress } from "@/lib/progress";
 import { useDraft } from "@/lib/drafts";
@@ -97,11 +99,11 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
   const project = writable.find((p) => p.key === projectKey) ?? null;
 
   return (
-    <Dialog open onClose={onClose} title="Create" className="w-[min(44rem,calc(100vw-2rem))]">
+    <Modal open onClose={onClose} title="Create" size="lg">
       {projects.isPending ? (
         <p role="status">Loading…</p>
       ) : !project ? (
-        <Alert tone="info">
+        <Alert variant="info">
           You can&apos;t create items yet: you need to be a member of a project. Ask your team lead or a Planwise admin.
         </Alert>
       ) : (
@@ -109,20 +111,20 @@ function CreateDialog({ onClose }: { onClose: () => void }) {
           {writable.length > 1 ? (
             <Field label="Project">
               {(props) => (
-                <Select {...props} value={project.key} onChange={(e) => setChosen(e.target.value)}>
+                <NativeSelect {...props} value={project.key} onChange={(e) => setChosen(e.target.value)}>
                   {writable.map((p) => (
                     <option key={p.id} value={p.key}>
                       {p.name} ({p.key})
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
           ) : null}
           <CreateForm key={project.key} project={project} onClose={onClose} />
         </>
       )}
-    </Dialog>
+    </Modal>
   );
 }
 
@@ -180,7 +182,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
   if (!value.template) {
     return (
       <div className="flex flex-col gap-3">
-        {draft.restored ? <Alert tone="info">We kept what you started earlier.</Alert> : null}
+        {draft.restored ? <Alert variant="info">We kept what you started earlier.</Alert> : null}
         <p className="text-sm text-muted-foreground">What would you like to create in {project.name}?</p>
         <div className="grid gap-2 sm:grid-cols-2">
           {(templates.data ?? []).map((template) => (
@@ -213,7 +215,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
         create.mutate();
       }}
     >
-      {draft.restored ? <Alert tone="info">We kept what you started earlier.</Alert> : null}
+      {draft.restored ? <Alert variant="info">We kept what you started earlier.</Alert> : null}
       <div className="flex items-center justify-between gap-2 text-sm">
         <span>
           Template: <strong>{templateName}</strong>
@@ -222,7 +224,7 @@ function CreateForm({ project, onClose }: { project: Project; onClose: () => voi
           Change
         </Button>
       </div>
-      {create.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(create.error)}</Alert> : null}
+      {create.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(create.error)}</Alert> : null}
       <Field label="Title" hint="A short summary people will recognise." error={errors.title}>
         {(props) => <Input {...props} value={value.title} onChange={(e) => set({ title: e.target.value })} autoFocus required maxLength={255} />}
       </Field>

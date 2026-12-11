@@ -10,8 +10,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { ApiError, apiDelete, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { todayIso } from "@/lib/format";
 import { PART_BYTES, PartUploader, capture, clock, megabytes, recorderType, type Capture, type UploadState } from "@/lib/meeting-upload";
@@ -229,7 +231,7 @@ export function NewMeetingDialog({
   if (phase === "recording" || phase === "sending") {
     const total = kind === "upload" ? (file?.size ?? 0) : 0;
     return (
-      <Dialog open dismissible={false} onClose={() => undefined} title={phase === "recording" ? "Recording" : "Sending the recording"}>
+      <Modal open dismissible={false} onClose={() => undefined} title={phase === "recording" ? "Recording" : "Sending the recording"}>
         {phase === "recording" ? (
           <>
             <div className="flex items-center gap-3">
@@ -257,8 +259,8 @@ export function NewMeetingDialog({
             {total ? `${megabytes(upload.sentBytes)} of ${megabytes(total)} sent.` : "Sending the last part…"} Keep this tab open.
           </p>
         )}
-        {upload.retrying ? <Alert tone="warn">The connection dropped. Planwise keeps trying; nothing recorded is lost while this tab stays open.</Alert> : null}
-        {failure ? <Alert tone="danger">{failure}</Alert> : null}
+        {upload.retrying ? <Alert variant="warning">The connection dropped. Planwise keeps trying; nothing recorded is lost while this tab stays open.</Alert> : null}
+        {failure ? <Alert variant="destructive">{failure}</Alert> : null}
         <div className="flex flex-wrap justify-between gap-2">
           <Button variant="ghost" onClick={() => void discard()}>
             {phase === "recording" ? "Discard recording" : "Cancel and delete"}
@@ -269,12 +271,12 @@ export function NewMeetingDialog({
             <Button onClick={() => void send()}>Try again</Button>
           ) : null}
         </div>
-      </Dialog>
+      </Modal>
     );
   }
 
   return (
-    <Dialog open onClose={onClose} title={heading} className="w-[min(36rem,calc(100vw-2rem))]">
+    <Modal open onClose={onClose} title={heading} size="lg">
       <form
         className="flex flex-col gap-3"
         onSubmit={(e) => {
@@ -291,24 +293,24 @@ export function NewMeetingDialog({
           </Field>
           <Field label="Language spoken" error={errors.language}>
             {(p) => (
-              <Select {...p} value={language} onChange={(e) => setLanguage(e.target.value)}>
+              <NativeSelect {...p} value={language} onChange={(e) => setLanguage(e.target.value)}>
                 {Object.entries(list.languages).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           <Field label="Write minutes in" error={errors.minutes_language}>
             {(p) => (
-              <Select {...p} value={minutesLanguage} onChange={(e) => setMinutesLanguage(e.target.value)}>
+              <NativeSelect {...p} value={minutesLanguage} onChange={(e) => setMinutesLanguage(e.target.value)}>
                 {Object.entries(list.minutes_languages).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
         </div>
@@ -362,7 +364,7 @@ export function NewMeetingDialog({
           </span>
         </label>
 
-        {failure ? <Alert tone="danger">{failure}</Alert> : null}
+        {failure ? <Alert variant="destructive">{failure}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancel
@@ -372,6 +374,6 @@ export function NewMeetingDialog({
           </Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }

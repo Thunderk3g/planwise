@@ -13,8 +13,8 @@ import type { StatusCheck } from "@/lib/types";
 
 const LEVEL = {
   ok: { label: "OK", tone: "done" as const },
-  warn: { label: "Needs attention", tone: "warn" as const },
-  critical: { label: "Action needed", tone: "danger" as const },
+  warn: { label: "Needs attention", tone: "warning" as const },
+  critical: { label: "Action needed", tone: "destructive" as const },
 };
 
 export default function StatusPage() {
@@ -36,10 +36,10 @@ export default function StatusPage() {
       <p className="text-sm text-muted-foreground">Planwise version {status.data.version}. Checks refresh every minute.</p>
       {status.data.checks.map((check) => (
         <Card key={check.key}>
-          <CardContent className="flex flex-col gap-2 pt-4 sm:pt-5">
+          <CardContent className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-semibold">{check.title}</h2>
-              <Badge tone={LEVEL[check.level].tone}>{LEVEL[check.level].label}</Badge>
+              <Badge variant={LEVEL[check.level].tone}>{LEVEL[check.level].label}</Badge>
             </div>
             <p className="text-sm">{check.summary}</p>
             {check.level !== "ok" ? <p className="text-sm text-muted-foreground">What to do: {check.fix}</p> : null}
@@ -49,11 +49,11 @@ export default function StatusPage() {
                   Send a test email to me
                 </Button>
                 {testEmail.data ? (
-                  <Alert tone={testEmail.data.sent ? "success" : "danger"}>
+                  <Alert variant={testEmail.data.sent ? "success" : "destructive"}>
                     {testEmail.data.sent ? `Sent to ${testEmail.data.to}.` : `Not sent: ${testEmail.data.error}`}
                   </Alert>
                 ) : null}
-                {testEmail.error ? <Alert tone="danger">{errorText(testEmail.error)}</Alert> : null}
+                {testEmail.error ? <Alert variant="destructive">{errorText(testEmail.error)}</Alert> : null}
               </div>
             ) : null}
           </CardContent>

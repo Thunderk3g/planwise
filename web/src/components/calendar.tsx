@@ -10,8 +10,8 @@ import { EntryChip, EntryDialog, type CalendarEntry } from "@/components/calenda
 import { IssueLink, TypeIcon } from "@/components/issue/bits";
 import { ErrorState, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Select } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet } from "@/lib/api";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
 import type { Issue, Project } from "@/lib/types";
@@ -194,14 +194,14 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
         {!project ? (
           <label className="flex items-center gap-2 text-sm">
             <span className="text-muted-foreground">Project</span>
-            <Select aria-label="Project" className="w-auto min-w-44" value={chosenProject} onChange={(e) => setChosenProject(e.target.value)}>
+            <NativeSelect aria-label="Project" wrapperClassName="w-auto min-w-44" value={chosenProject} onChange={(e) => setChosenProject(e.target.value)}>
               <option value="">All projects</option>
               {(projects.data ?? []).map((p) => (
                 <option key={p.key} value={p.key}>
                   {p.name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </label>
         ) : null}
         <div className="flex items-center gap-4 sm:ml-auto">
@@ -301,7 +301,7 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
         </ol>
       )}
       {dayOpen ? (
-        <Dialog open onClose={() => setDayOpen(null)} title={formatDueDate(dayOpen)} description={dayOpen === today ? "Today" : undefined}>
+        <Modal open onClose={() => setDayOpen(null)} title={formatDueDate(dayOpen)} description={dayOpen === today ? "Today" : undefined}>
           <div className="flex flex-col gap-3">
             {overloaded.has(dayOpen) ? (
               <p className="rounded-md bg-danger/10 px-3 py-2 text-sm text-danger">⚠ Too much due for {overloaded.get(dayOpen)!.join("; ")}</p>
@@ -322,7 +322,7 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
               <Button onClick={() => setDayOpen(null)}>Close</Button>
             </div>
           </div>
-        </Dialog>
+        </Modal>
       ) : null}
       {open ? (
         <EntryDialog

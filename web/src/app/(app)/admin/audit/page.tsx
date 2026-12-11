@@ -23,7 +23,7 @@ export default function AuditPage() {
   if (!audit.data.length) return <EmptyState title="Nothing recorded yet" />;
   return (
     <Card>
-      <CardContent className="pt-6">
+      <CardContent>
         <p className="mb-3 text-sm text-muted-foreground">
           The latest 200 security-relevant actions: invites, role changes, deactivations, resets and exports.
         </p>

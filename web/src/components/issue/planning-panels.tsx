@@ -13,7 +13,8 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiDelete, apiGet, apiPost, errorText } from "@/lib/api";
 import { formatDueDate, todayIso } from "@/lib/format";
 import type { CustomField, IssueDetail, LinkedIssue, Recurrence, TimeLog } from "@/lib/types";
@@ -150,7 +151,7 @@ export function SubtasksPanel({ issue, canWrite, onChanged }: { issue: IssueDeta
           ) : null}
         </div>
       ) : null}
-      {add.error ?? suggest.error ?? addIdea.error ? <Alert tone="danger">{errorText(add.error ?? suggest.error ?? addIdea.error)}</Alert> : null}
+      {add.error ?? suggest.error ?? addIdea.error ? <Alert variant="destructive">{errorText(add.error ?? suggest.error ?? addIdea.error)}</Alert> : null}
     </section>
   );
 }
@@ -194,7 +195,7 @@ export function DependenciesPanel({ issue, canWrite, onSaved }: { issue: IssueDe
     <section aria-labelledby="links-heading" className="flex flex-col gap-2">
       <h2 id="links-heading" className="flex flex-wrap items-center gap-2 text-lg font-semibold">
         Dependencies
-        {waiting.length && issue.status.category !== "done" ? <Badge tone="warn">Waiting for {waiting.length} task{waiting.length === 1 ? "" : "s"}</Badge> : null}
+        {waiting.length && issue.status.category !== "done" ? <Badge variant="warning">Waiting for {waiting.length} task{waiting.length === 1 ? "" : "s"}</Badge> : null}
       </h2>
       <div className="grid gap-3 md:grid-cols-2">
         <div className="flex flex-col gap-1">
@@ -233,25 +234,25 @@ export function DependenciesPanel({ issue, canWrite, onSaved }: { issue: IssueDe
             if (chosen) add.mutate();
           }}
         >
-          <Select aria-label="Task this one waits for" value={chosen} onChange={(e) => setChosen(e.target.value)} className="h-9 max-w-md flex-1 py-1">
+          <NativeSelect aria-label="Task this one waits for" value={chosen} onChange={(e) => setChosen(e.target.value)} wrapperClassName="h-9 max-w-md flex-1 py-1">
             <option value="">Choose a task this one waits for…</option>
             {candidates.map((task) => (
               <option key={task.id} value={task.key}>
                 {task.key} {task.title}
               </option>
             ))}
-          </Select>
+          </NativeSelect>
           <Button type="submit" size="sm" variant="outline" disabled={!chosen || add.isPending}>
             Add link
           </Button>
         </form>
       ) : null}
-      {add.error || remove.error ? <Alert tone="danger">{errorText(add.error ?? remove.error)}</Alert> : null}
+      {add.error || remove.error ? <Alert variant="destructive">{errorText(add.error ?? remove.error)}</Alert> : null}
     </section>
   );
 }
 
-const APPROVAL = { pending: { label: "Waiting", tone: "neutral" }, approved: { label: "Approved", tone: "done" }, rejected: { label: "Rejected", tone: "danger" } } as const;
+const APPROVAL = { pending: { label: "Waiting", tone: "neutral" }, approved: { label: "Approved", tone: "done" }, rejected: { label: "Rejected", tone: "destructive" } } as const;
 
 /** Hours between two "HH:MM" times, or 0 when either is missing. */
 function spanHours(start: string, end: string): number {
@@ -307,7 +308,7 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
         {logs.data.rejected_hours ? (
           <span className="text-muted-foreground"> · {hours(logs.data.rejected_hours)} rejected, not counted</span>
         ) : null}
-        {estimate && logs.data.total_hours > estimate ? <Badge tone="warn" className="ml-2">Over the estimate</Badge> : null}
+        {estimate && logs.data.total_hours > estimate ? <Badge variant="warning" className="ml-2">Over the estimate</Badge> : null}
       </p>
       {canWrite ? (
         <form
@@ -367,7 +368,7 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
           </p>
         </form>
       ) : null}
-      {add.error || remove.error ? <Alert tone="danger">{errorText(add.error ?? remove.error)}</Alert> : null}
+      {add.error || remove.error ? <Alert variant="destructive">{errorText(add.error ?? remove.error)}</Alert> : null}
       {logs.data.items.length ? (
         <ul className="flex flex-col divide-y rounded-md border text-sm">
           {logs.data.items.map((log) => (
@@ -386,7 +387,7 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
                 {log.note ? <span className="text-muted-foreground"> · {log.note}</span> : null}
               </span>
               {log.is_billable ? null : <Badge>Not billable</Badge>}
-              <Badge tone={APPROVAL[log.approval].tone}>{APPROVAL[log.approval].label}</Badge>
+              <Badge variant={APPROVAL[log.approval].tone}>{APPROVAL[log.approval].label}</Badge>
               {canWrite && ((log.user.id === me.user.id && log.approval !== "approved") || isAdmin) ? (
                 <Button size="sm" variant="ghost" aria-label="Delete this time entry" disabled={remove.isPending} onClick={() => remove.mutate(log.id)}>
                   Delete
@@ -507,14 +508,14 @@ function CustomFieldInput({
   }
   if (field.kind === "select") {
     return (
-      <Select value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value)}>
+      <NativeSelect value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value)}>
         <option value="">None</option>
         {field.options.map((option) => (
           <option key={option} value={option}>
             {option}
           </option>
         ))}
-      </Select>
+      </NativeSelect>
     );
   }
   if (field.kind === "date") {
@@ -542,7 +543,7 @@ function RepeatControl({ value, canWrite, onChange }: { value: Recurrence | null
   if (!canWrite) return <span>{text}</span>;
   return (
     <div className="flex flex-col gap-1">
-      <Select
+      <NativeSelect
         aria-label="Repeat"
         value={value ? value.unit : ""}
         onChange={(e) => onChange(e.target.value ? { unit: e.target.value as Recurrence["unit"], interval: value?.interval ?? 1, remaining: value?.remaining ?? null } : null)}
@@ -551,7 +552,7 @@ function RepeatControl({ value, canWrite, onChange }: { value: Recurrence | null
         <option value="day">Every day</option>
         <option value="week">Every week</option>
         <option value="month">Every month</option>
-      </Select>
+      </NativeSelect>
       {value ? <span className="text-xs text-muted-foreground">Finishing this task creates the next one, with its dates moved on.</span> : null}
     </div>
   );

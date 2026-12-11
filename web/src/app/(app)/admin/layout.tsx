@@ -22,7 +22,7 @@ const TABS = [
 export default function AdminLayout({ children }: { children: ReactNode }) {
   const me = useMe();
   const pathname = usePathname();
-  if (!me.user.is_admin) return <Alert tone="info">Only Planwise admins can open this page.</Alert>;
+  if (!me.user.is_admin) return <Alert variant="info">Only Planwise admins can open this page.</Alert>;
   return (
     <>
       <PageHeader title="Admin" />

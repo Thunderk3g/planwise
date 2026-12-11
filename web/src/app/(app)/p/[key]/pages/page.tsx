@@ -13,7 +13,8 @@ import { useProject } from "@/components/project/context";
 import { activePeople, useMembers } from "@/components/project/data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Field, Input } from "@/components/ui/input";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import type { WikiPage } from "@/lib/types";
@@ -122,7 +123,7 @@ export default function PagesPage() {
                 ) : null}
               </div>
             </header>
-            {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+            {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
             <Markdown html={page.data.body_html ?? ""} />
           </article>
         )}
@@ -160,7 +161,7 @@ function PageForm({ page, onCancel, onSaved }: { page?: WikiPage; onCancel: () =
         <span className="text-sm font-medium">Text</span>
         <MarkdownEditor label="Text" value={body} onChange={setBody} people={activePeople(members.data)} rows={16} />
       </div>
-      {save.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+      {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
       <div className="flex gap-2">
         <Button type="submit" disabled={save.isPending || !title.trim()}>
           {save.isPending ? "Saving…" : "Save page"}

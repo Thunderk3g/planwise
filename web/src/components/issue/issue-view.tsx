@@ -26,8 +26,9 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { refreshProgress } from "@/lib/progress";
 import { useDraft } from "@/lib/drafts";
@@ -138,9 +139,9 @@ export function IssueView({ issueKey }: { issueKey: string }) {
       {hidden ? (
         <HiddenBanner issue={issue} isAdmin={isAdmin && !archived} onRestored={setIssue} />
       ) : null}
-      {archived ? <Alert tone="warn">This project is archived, so this item can&apos;t be changed.</Alert> : null}
+      {archived ? <Alert variant="warning">This project is archived, so this item can&apos;t be changed.</Alert> : null}
       {role === "viewer" ? <Badge className="self-start">View only</Badge> : null}
-      {error ? <Alert tone="danger">{error}</Alert> : null}
+      {error ? <Alert variant="destructive">{error}</Alert> : null}
       {issue.next_occurrence ? <NextCopy next={issue.next_occurrence} /> : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="flex min-w-0 flex-col gap-6">
@@ -278,7 +279,7 @@ function Detail({ label, children, group = false }: { label: string; children: R
 /** A finished repeating item: say where its next copy went (B-01). */
 function NextCopy({ next }: { next: NonNullable<IssueDetail["next_occurrence"]> }) {
   return (
-    <Alert tone="info">
+    <Alert variant="info">
       This item repeats, so finishing it created the next copy: <IssueLink issueKey={next.key} /> in {next.status}
       {next.due_date ? `, due ${formatDueDate(next.due_date)}` : ""}. To stop the repeats, open that copy and set Repeat to
       &quot;Does not repeat&quot;.
@@ -292,7 +293,7 @@ function HiddenBanner({ issue, isAdmin, onRestored }: { issue: IssueDetail; isAd
     onSuccess: onRestored,
   });
   return (
-    <Alert tone="warn" className="flex flex-wrap items-center justify-between gap-2">
+    <Alert variant="warning" className="flex flex-wrap items-center justify-between gap-2">
       <span>
         Deleted by {issue.deleted_by?.display_name ?? "someone"} on {formatDate(issue.deleted_at)}.
       </span>
@@ -320,8 +321,8 @@ function DeleteIssue({ issue, onDeleted }: { issue: IssueDetail; onDeleted: (i: 
       <Button variant="ghost" className="justify-start text-danger" onClick={() => setConfirming(true)}>
         Delete…
       </Button>
-      <Dialog open={confirming} onClose={() => setConfirming(false)} title={`Delete ${issue.key}?`} description="It disappears from boards and lists. Project admins can restore it later; its history is kept.">
-        {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+      <Modal open={confirming} onClose={() => setConfirming(false)} title={`Delete ${issue.key}?`} description="It disappears from boards and lists. Project admins can restore it later; its history is kept.">
+        {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirming(false)}>
             Cancel
@@ -330,7 +331,7 @@ function DeleteIssue({ issue, onDeleted }: { issue: IssueDetail; onDeleted: (i: 
             Delete
           </Button>
         </div>
-      </Dialog>
+      </Modal>
     </>
   );
 }
@@ -390,7 +391,7 @@ function TitleEditor({ issue, canWrite, onSaved }: { issue: IssueDetail; canWrit
       <Input id="title-input" value={value.text} maxLength={255} autoFocus onChange={(e) => draft.setValue({ ...value, text: e.target.value })} />
       {errors.title ? <p className="text-sm text-danger">{errors.title}</p> : null}
       {conflict !== null ? (
-        <Alert tone="warn">
+        <Alert variant="warning">
           Someone else changed the title to “{conflict}” while you were editing. Your text is kept above.
           <div className="mt-2 flex gap-2">
             <Button size="sm" onClick={() => save.mutate({ title: value.text, title_base: conflict })}>
@@ -410,7 +411,7 @@ function TitleEditor({ issue, canWrite, onSaved }: { issue: IssueDetail; canWrit
           </div>
         </Alert>
       ) : save.error && !conflictOf(save.error) && !errors.title ? (
-        <Alert tone="danger">{errorText(save.error)}</Alert>
+        <Alert variant="destructive">{errorText(save.error)}</Alert>
       ) : null}
       <div className="flex gap-2">
         <Button type="submit" size="sm" disabled={save.isPending}>
@@ -497,13 +498,13 @@ function DescriptionEditor({
           </span>
         ) : null}
       </div>
-      {aiDraft.error && !editing ? <Alert tone="danger">{errorText(aiDraft.error)}</Alert> : null}
+      {aiDraft.error && !editing ? <Alert variant="destructive">{errorText(aiDraft.error)}</Alert> : null}
       {editing ? (
         <div className="flex flex-col gap-2">
           {fromAi ? (
-            <Alert tone="info">This draft was written by AI. Read it and change what is wrong; nothing is saved until you press Save. Cancel keeps the description as it was.</Alert>
+            <Alert variant="info">This draft was written by AI. Read it and change what is wrong; nothing is saved until you press Save. Cancel keeps the description as it was.</Alert>
           ) : draft.restored ? (
-            <Alert tone="info">We kept the changes you hadn&apos;t saved.</Alert>
+            <Alert variant="info">We kept the changes you hadn&apos;t saved.</Alert>
           ) : null}
           <MarkdownEditor
             label="Description"
@@ -515,7 +516,7 @@ function DescriptionEditor({
             autoFocus
           />
           {theirs ? (
-            <Alert tone="warn">
+            <Alert variant="warning">
               <p>Someone else changed the description while you were editing. Your text is kept in the editor; theirs is below.</p>
               <div className={cn("mt-2 max-h-64 overflow-y-auto rounded border bg-background p-2 text-sm whitespace-pre-wrap")}>{theirs.text || "(empty)"}</div>
               <div className="mt-2 flex flex-wrap gap-2">
@@ -537,7 +538,7 @@ function DescriptionEditor({
               </div>
             </Alert>
           ) : save.error && !conflictOf(save.error) ? (
-            <Alert tone="danger">{errorText(save.error)}</Alert>
+            <Alert variant="destructive">{errorText(save.error)}</Alert>
           ) : null}
           <div className="flex gap-2">
             <Button size="sm" disabled={save.isPending} onClick={() => save.mutate({ description_md: draft.value!.text, description_base_hash: draft.value!.baseHash })}>
@@ -634,7 +635,7 @@ function SprintSelect({ projectKey, value, onChange }: { projectKey: string; val
   const sprints = useSprints(projectKey);
   const current = sprints.data?.find((s) => s.id === value);
   return (
-    <Select value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <NativeSelect value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">Backlog (no sprint)</option>
       {current?.state === "completed" ? <option value={current.id}>{current.name} (completed)</option> : null}
       {(sprints.data ?? [])
@@ -645,7 +646,7 @@ function SprintSelect({ projectKey, value, onChange }: { projectKey: string; val
             {s.state === "active" ? " (active)" : ""}
           </option>
         ))}
-    </Select>
+    </NativeSelect>
   );
 }
 

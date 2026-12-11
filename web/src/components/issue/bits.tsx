@@ -8,7 +8,7 @@ import type { Assignee, Category, IssueType, Label, Recurrence, StatusRef } from
 import { cn } from "@/lib/utils";
 
 export function StatusBadge({ status }: { status: StatusRef }) {
-  return <Badge tone={status.category}>{status.name}</Badge>;
+  return <Badge variant={status.category}>{status.name}</Badge>;
 }
 
 const TYPE_ICON: Record<IssueType, { colour: string; mark: React.ReactNode }> = {

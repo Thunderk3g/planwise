@@ -64,7 +64,7 @@ export default function DashboardPage() {
   return (
     <div className="grid gap-4 md:grid-cols-2">
       <Card className="md:col-span-2">
-        <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2 pt-5">
+        <CardContent className="flex flex-wrap items-center gap-x-8 gap-y-2">
           <div>
             <div className="text-3xl font-bold tabular-nums">{s.rollup.percent_complete}%</div>
             <div className="text-sm text-muted-foreground">of the project is complete</div>

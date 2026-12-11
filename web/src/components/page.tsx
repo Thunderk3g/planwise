@@ -92,11 +92,11 @@ export function Loading({ label = "Loading…" }: { label?: string }) {
 export function ErrorState({ error, what }: { error: unknown; what?: string }) {
   if (error instanceof ApiError && error.status === 404 && what) {
     return (
-      <Alert tone="danger">
+      <Alert variant="destructive">
         We can&apos;t show {what}. It may not exist, or you may not be a member of this project. Ask
         the person who shared the link, or a Planwise admin, to add you.
       </Alert>
     );
   }
-  return <Alert tone="danger">{errorText(error)}</Alert>;
+  return <Alert variant="destructive">{errorText(error)}</Alert>;
 }

@@ -10,8 +10,10 @@ import { useLabels, useStatuses } from "@/components/project/data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiDelete, apiPatch, apiPost, apiPut, errorText } from "@/lib/api";
 import { CATEGORY_LABEL, LABEL_COLORS } from "@/lib/issues";
 import type { Category, Status } from "@/lib/types";
@@ -68,7 +70,7 @@ export function StatusesSettings() {
         </p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {error ? <Alert tone="danger">{errorText(error)}</Alert> : null}
+        {error ? <Alert variant="destructive">{errorText(error)}</Alert> : null}
         <ul className="flex flex-col divide-y rounded-md border">
           {list.map((status, index) => (
             <li key={status.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
@@ -83,9 +85,9 @@ export function StatusesSettings() {
                   if (value && value !== status.name) update.mutate({ id: status.id, changes: { name: value } });
                 }}
               />
-              <Select
+              <NativeSelect
                 aria-label={`Category of ${status.name}`}
-                className="h-9 w-40"
+                wrapperClassName="h-9 w-40"
                 value={status.category}
                 disabled={disabled}
                 onChange={(e) => update.mutate({ id: status.id, changes: { category: e.target.value as Category } })}
@@ -95,7 +97,7 @@ export function StatusesSettings() {
                     {CATEGORY_LABEL[c]}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
               <span className="text-sm text-muted-foreground">{status.issue_count ?? 0} items</span>
               <span className="ml-auto flex gap-1">
                 <Button size="sm" variant="ghost" aria-label={`Move ${status.name} left`} disabled={disabled || index === 0} onClick={() => move(index, -1)}>
@@ -123,13 +125,13 @@ export function StatusesSettings() {
           </Field>
           <Field label="Category">
             {(props) => (
-              <Select {...props} value={category} onChange={(e) => setCategory(e.target.value as Category)} disabled={disabled}>
+              <NativeSelect {...props} value={category} onChange={(e) => setCategory(e.target.value as Category)} disabled={disabled}>
                 {CATEGORIES.map((c) => (
                   <option key={c} value={c}>
                     {CATEGORY_LABEL[c]}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           <Button type="submit" disabled={disabled || create.isPending}>
@@ -154,23 +156,23 @@ function DeleteStatus({ status, others, onClose, onDone }: { status: Status; oth
     },
   });
   return (
-    <Dialog open onClose={onClose} title={`Delete “${status.name}”?`}>
+    <Modal open onClose={onClose} title={`Delete “${status.name}”?`}>
       {used ? (
         <Field label={`Move its ${status.issue_count} items to`}>
           {(props) => (
-            <Select {...props} value={target} onChange={(e) => setTarget(e.target.value)}>
+            <NativeSelect {...props} value={target} onChange={(e) => setTarget(e.target.value)}>
               {others.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           )}
         </Field>
       ) : (
         <p className="text-sm">No items use this status.</p>
       )}
-      {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+      {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onClose}>
           Cancel
@@ -179,7 +181,7 @@ function DeleteStatus({ status, others, onClose, onDone }: { status: Status; oth
           Delete status
         </Button>
       </div>
-    </Dialog>
+    </Modal>
   );
 }
 
@@ -219,7 +221,7 @@ export function LabelsSettings() {
         <p className="text-sm text-muted-foreground">Labels group items across statuses, for example by channel or customer.</p>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {error ? <Alert tone="danger">{errorText(error)}</Alert> : null}
+        {error ? <Alert variant="destructive">{errorText(error)}</Alert> : null}
         {labels.isPending ? (
           <Loading />
         ) : labels.error ? (
@@ -240,13 +242,13 @@ export function LabelsSettings() {
                     if (value && value !== label.name) update.mutate({ id: label.id, changes: { name: value } });
                   }}
                 />
-                <Select aria-label={`Colour of ${label.name}`} className="h-9 w-32" value={label.color} disabled={disabled} onChange={(e) => update.mutate({ id: label.id, changes: { color: e.target.value } })}>
+                <NativeSelect aria-label={`Colour of ${label.name}`} wrapperClassName="h-9 w-32" value={label.color} disabled={disabled} onChange={(e) => update.mutate({ id: label.id, changes: { color: e.target.value } })}>
                   {colors.map((c) => (
                     <option key={c} value={c}>
                       {c}
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
                 <span className="text-sm text-muted-foreground">{label.issue_count ?? 0} items</span>
                 <Button size="sm" variant="ghost" className="ml-auto" disabled={disabled} onClick={() => remove.mutate(label.id)}>
                   Delete
@@ -269,13 +271,13 @@ export function LabelsSettings() {
           </Field>
           <Field label="Colour">
             {(props) => (
-              <Select {...props} value={color} onChange={(e) => setColor(e.target.value)} disabled={disabled}>
+              <NativeSelect {...props} value={color} onChange={(e) => setColor(e.target.value)} disabled={disabled}>
                 {colors.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           <Button type="submit" disabled={disabled || create.isPending}>

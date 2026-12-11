@@ -5,7 +5,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { LabelChip } from "@/components/issue/bits";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { outlineKey } from "@/components/project/planning";
 import { apiGet, apiPost, errorText } from "@/lib/api";
 import { PRIORITIES, TYPES } from "@/lib/issues";
@@ -20,13 +21,13 @@ export function StatusSelect({
   ...rest
 }: Common & { statuses: Status[]; value: string; onChange: (id: string) => void }) {
   return (
-    <Select {...rest} value={value} onChange={(e) => onChange(e.target.value)}>
+    <NativeSelect {...rest} value={value} onChange={(e) => onChange(e.target.value)}>
       {statuses.map((s) => (
         <option key={s.id} value={s.id}>
           {s.name}
         </option>
       ))}
-    </Select>
+    </NativeSelect>
   );
 }
 
@@ -47,38 +48,38 @@ export function PersonSelect({
     options.push({ id: current.id, display_name: `${current.display_name} (no longer a member)` });
   }
   return (
-    <Select {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <NativeSelect {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
       <option value="">Unassigned</option>
       {options.map((p) => (
         <option key={p.id} value={p.id}>
           {p.display_name}
         </option>
       ))}
-    </Select>
+    </NativeSelect>
   );
 }
 
 export function PrioritySelect({ value, onChange, ...rest }: Common & { value: number; onChange: (v: number) => void }) {
   return (
-    <Select {...rest} value={String(value)} onChange={(e) => onChange(Number(e.target.value))}>
+    <NativeSelect {...rest} value={String(value)} onChange={(e) => onChange(Number(e.target.value))}>
       {PRIORITIES.map((p) => (
         <option key={p.value} value={p.value}>
           {p.symbol} {p.label}
         </option>
       ))}
-    </Select>
+    </NativeSelect>
   );
 }
 
 export function TypeSelect({ value, onChange, ...rest }: Common & { value: IssueType; onChange: (v: IssueType) => void }) {
   return (
-    <Select {...rest} value={value} onChange={(e) => onChange(e.target.value as IssueType)}>
+    <NativeSelect {...rest} value={value} onChange={(e) => onChange(e.target.value as IssueType)}>
       {TYPES.map((t) => (
         <option key={t.value} value={t.value}>
           {t.symbol} {t.label}
         </option>
       ))}
-    </Select>
+    </NativeSelect>
   );
 }
 
@@ -182,7 +183,7 @@ export function TaskListSelect({
     );
   }
   return (
-    <Select
+    <NativeSelect
       {...rest}
       value={value ?? ""}
       onChange={(e) => {
@@ -201,7 +202,7 @@ export function TaskListSelect({
         );
       })}
       {canCreate ? <option value={NEW}>+ New task list…</option> : null}
-    </Select>
+    </NativeSelect>
   );
 }
 
@@ -244,7 +245,7 @@ export function EpicSelect({
     );
   }
   return (
-    <Select
+    <NativeSelect
       {...rest}
       value={value ?? ""}
       onChange={(e) => {
@@ -261,7 +262,7 @@ export function EpicSelect({
           </option>
         ))}
       {canCreate ? <option value={NEW}>+ Create epic…</option> : null}
-    </Select>
+    </NativeSelect>
   );
 }
 

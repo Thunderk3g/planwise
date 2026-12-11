@@ -7,7 +7,8 @@ import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input, PasswordInput } from "@/components/ui/input";
+import { Field, PasswordInput } from "@/components/form";
+import { Input } from "@/components/ui/input";
 import { apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
 import { useFragmentToken } from "@/lib/fragment";
@@ -58,10 +59,10 @@ export default function AcceptInvitePage() {
   }
 
   if (!token) {
-    return <Alert tone="danger">This page needs the full invite link. Open the link from your invite again.</Alert>;
+    return <Alert variant="destructive">This page needs the full invite link. Open the link from your invite again.</Alert>;
   }
   if (invite.isPending) return <p role="status">Checking your invite…</p>;
-  if (invite.error) return <Alert tone="danger">{errorText(invite.error)}</Alert>;
+  if (invite.error) return <Alert variant="destructive">{errorText(invite.error)}</Alert>;
 
   return (
     <Card>
@@ -75,7 +76,7 @@ export default function AcceptInvitePage() {
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          {error && !Object.keys(errors).length ? <Alert tone="danger">{error}</Alert> : null}
+          {error && !Object.keys(errors).length ? <Alert variant="destructive">{error}</Alert> : null}
           <Field label="Your name" hint="As your colleagues know you." error={errors.display_name}>
             {(props) => (
               <Input {...props} value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" autoFocus />

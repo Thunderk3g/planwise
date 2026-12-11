@@ -105,7 +105,7 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
             <h1 className="text-xl font-semibold leading-tight tracking-tight">{project.name}</h1>
           </div>
           {project.role === "viewer" ? <Badge>View only</Badge> : null}
-          {project.is_strict ? <Badge tone="warn">Strict dates</Badge> : null}
+          {project.is_strict ? <Badge variant="warning">Strict dates</Badge> : null}
           {project.task_count ? (
             <span className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">
               <Progress percent={project.percent_complete ?? 0} label={false} className="[&>span]:w-28" />
@@ -114,7 +114,7 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
           ) : null}
         </div>
         {project.is_archived ? (
-          <Alert tone="warn">
+          <Alert variant="warning">
             This project is archived. You can read everything, but nothing can be changed
             {project.role === "admin" ? " until you unarchive it in Settings." : "."}
           </Alert>

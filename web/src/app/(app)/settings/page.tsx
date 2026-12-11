@@ -8,7 +8,8 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, PasswordInput, Select } from "@/components/ui/input";
+import { Field, PasswordInput } from "@/components/form";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
 import type { Prefs } from "@/lib/types";
 
@@ -51,7 +52,7 @@ function NotificationSettings() {
           <div className="flex flex-col gap-4">
             <Field label="Email me">
               {(props) => (
-                <Select
+                <NativeSelect
                   {...props}
                   value={prefs.data.email_mode}
                   onChange={(e) => save.mutate({ ...prefs.data, email_mode: e.target.value as Prefs["email_mode"] })}
@@ -59,7 +60,7 @@ function NotificationSettings() {
                   <option value="immediate">Right away, for each notification</option>
                   <option value="daily">Once a day, as a summary at 08:00</option>
                   <option value="off">Never</option>
-                </Select>
+                </NativeSelect>
               )}
             </Field>
             <label className="flex items-start gap-3 text-sm">
@@ -72,8 +73,8 @@ function NotificationSettings() {
               />
               Email me right away when someone @mentions me, even with the daily summary
             </label>
-            {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
-            {save.isSuccess ? <Alert tone="success">Saved.</Alert> : null}
+            {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+            {save.isSuccess ? <Alert variant="success">Saved.</Alert> : null}
           </div>
         )}
       </CardContent>
@@ -116,8 +117,8 @@ function PasswordSettings() {
               <PasswordInput {...props} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
             )}
           </Field>
-          {change.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(change.error)}</Alert> : null}
-          {change.isSuccess ? <Alert tone="success">Password changed.</Alert> : null}
+          {change.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(change.error)}</Alert> : null}
+          {change.isSuccess ? <Alert variant="success">Password changed.</Alert> : null}
           <div>
             <Button type="submit" disabled={change.isPending}>
               Change password

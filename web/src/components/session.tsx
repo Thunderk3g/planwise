@@ -14,8 +14,8 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, PasswordInput } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field, PasswordInput } from "@/components/form";
 import {
   ApiError,
   apiGet,
@@ -95,7 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return (
       <main className="flex min-h-dvh items-center justify-center p-6">
         {loadError && !(loadError instanceof ApiError && loadError.status === 401) ? (
-          <Alert tone="danger" className="max-w-md">
+          <Alert variant="destructive" className="max-w-md">
             <p>{errorText(loadError)}</p>
             <Button className="mt-3" variant="outline" onClick={() => meQuery.refetch()}>
               Try again
@@ -210,7 +210,7 @@ function SessionWatch({ me }: { me: Me }) {
 
   return (
     <>
-      <Dialog
+      <Modal
         open={idleWarning && !signIn}
         onClose={() => setIdleWarning(false)}
         title="Are you still there?"
@@ -226,8 +226,8 @@ function SessionWatch({ me }: { me: Me }) {
             Stay signed in
           </Button>
         </div>
-      </Dialog>
-      <Dialog
+      </Modal>
+      <Modal
         open={absoluteWarning && !signIn && !idleWarning}
         onClose={() => setAbsoluteWarning(false)}
         title="You'll be signed out soon"
@@ -236,7 +236,7 @@ function SessionWatch({ me }: { me: Me }) {
         <div className="flex justify-end">
           <Button onClick={() => setAbsoluteWarning(false)}>OK</Button>
         </div>
-      </Dialog>
+      </Modal>
       <SignInDialog
         open={signIn !== null}
         message={signIn?.message ?? ""}
@@ -289,7 +289,7 @@ function SignInDialog({
   }
 
   return (
-    <Dialog
+    <Modal
       open={open}
       dismissible={false}
       onClose={() => undefined}
@@ -327,6 +327,6 @@ function SignInDialog({
           </Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }

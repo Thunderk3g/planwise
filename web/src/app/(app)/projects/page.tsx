@@ -12,8 +12,11 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select, Textarea } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPost, errorText, fieldErrors } from "@/lib/api";
 import type { DirectoryUser, Project, ProjectGroup, ProjectTemplate } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -94,7 +97,7 @@ export default function ProjectsPage() {
                   <span className="flex items-center gap-2"><ProjectAvatar projectKey={project.key} /><span className="font-mono text-sm text-muted-foreground">{project.key}</span></span>
                   <div className="flex gap-1">
                     {project.group ? <Badge>{project.group.name}</Badge> : null}
-                    {project.is_archived ? <Badge tone="warn">Archived</Badge> : null}
+                    {project.is_archived ? <Badge variant="warning">Archived</Badge> : null}
                     {project.role ? <Badge>{ROLE_LABEL[project.role]}</Badge> : null}
                   </div>
                 </div>
@@ -179,7 +182,7 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
   const chosen = templates.data?.find((t) => t.key === form.template_key);
 
   return (
-    <Dialog open onClose={onClose} title="New project" className="w-[min(48rem,calc(100vw-2rem))]">
+    <Modal open onClose={onClose} title="New project" size="xl">
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -187,7 +190,7 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
           create.mutate();
         }}
       >
-        {create.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(create.error)}</Alert> : null}
+        {create.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(create.error)}</Alert> : null}
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-medium">Start from</legend>
           <div className="grid gap-2 sm:grid-cols-3">
@@ -237,18 +240,18 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Owner" hint="The owner becomes a project admin." error={errors.owner_id}>
             {(props) => (
-              <Select {...props} value={form.owner_id} onChange={(e) => set({ owner_id: e.target.value })}>
+              <NativeSelect {...props} value={form.owner_id} onChange={(e) => set({ owner_id: e.target.value })}>
                 {(people.data ?? [{ id: me.user.id, display_name: me.user.display_name, email: me.user.email }]).map((person) => (
                   <option key={person.id} value={person.id}>
                     {person.display_name}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           <Field label="Group" error={errors.group_id}>
             {(props) => (
-              <Select {...props} value={form.group_id} onChange={(e) => set({ group_id: e.target.value })}>
+              <NativeSelect {...props} value={form.group_id} onChange={(e) => set({ group_id: e.target.value })}>
                 <option value="">No group</option>
                 {groups.map((g) => (
                   <option key={g.id} value={g.id}>
@@ -256,7 +259,7 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
                   </option>
                 ))}
                 <option value="new">New group…</option>
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           {form.group_id === "new" ? (
@@ -287,7 +290,7 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
           </Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }
 

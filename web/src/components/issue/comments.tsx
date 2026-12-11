@@ -60,7 +60,7 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
       }}
     >
       <MarkdownEditor label="Add a comment" value={draft.value} onChange={draft.setValue} people={people} onUpload={uploader} rows={4} placeholder="Add a comment. Type @ to mention someone." />
-      {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+      {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
       <div>
         <Button type="submit" disabled={save.isPending || !draft.value.trim()}>
           {save.isPending ? "Posting…" : "Comment"}
@@ -119,7 +119,7 @@ function CommentItem({
         {draft.value !== null ? (
           <div className="flex flex-col gap-2">
             <MarkdownEditor label="Edit comment" value={draft.value} onChange={draft.setValue} people={people} onUpload={uploader} rows={4} autoFocus />
-            {edit.error ? <Alert tone="danger">{errorText(edit.error)}</Alert> : null}
+            {edit.error ? <Alert variant="destructive">{errorText(edit.error)}</Alert> : null}
             <div className="flex gap-2">
               <Button size="sm" disabled={edit.isPending} onClick={() => edit.mutate(draft.value ?? "")}>
                 Save
@@ -165,7 +165,7 @@ function CommentItem({
             ) : null}
           </div>
         ) : null}
-        {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+        {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
       </div>
     </li>
   );

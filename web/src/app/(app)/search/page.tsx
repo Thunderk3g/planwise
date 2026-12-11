@@ -10,8 +10,9 @@ import { PageHeader } from "@/components/page";
 import { activePeople, useLabels, useMembers, useStatuses } from "@/components/project/data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPost, errorText } from "@/lib/api";
 import type { Project, SavedFilter } from "@/lib/types";
 
@@ -69,7 +70,7 @@ export default function SearchPage() {
           empty={<NoIssues filtered>Nothing found.</NoIssues>}
           header={(first) =>
             first.jump ? (
-              <Alert tone="info">
+              <Alert variant="info">
                 <Link href={`/i/${first.jump}`} className="font-medium underline">
                   Open {first.jump}
                 </Link>
@@ -193,7 +194,7 @@ function SavedFilters({ values, set }: { values: Record<string, string>; set: (p
       <Button variant="outline" className="self-end" disabled={!Object.keys(query).length} onClick={() => setNaming(true)}>
         Save this search
       </Button>
-      <Dialog open={naming} onClose={() => setNaming(false)} title="Save this search" description="Saved searches are private to you.">
+      <Modal open={naming} onClose={() => setNaming(false)} title="Save this search" description="Saved searches are private to you.">
         <form
           className="flex flex-col gap-3"
           onSubmit={(e) => {
@@ -202,7 +203,7 @@ function SavedFilters({ values, set }: { values: Record<string, string>; set: (p
           }}
         >
           <Field label="Name">{(props) => <Input {...props} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />}</Field>
-          {create.error ? <Alert tone="danger">{errorText(create.error)}</Alert> : null}
+          {create.error ? <Alert variant="destructive">{errorText(create.error)}</Alert> : null}
           {saved.data?.length ? (
             <div className="flex flex-col gap-1 text-sm">
               <span className="font-medium">Your saved searches</span>
@@ -225,7 +226,7 @@ function SavedFilters({ values, set }: { values: Record<string, string>; set: (p
             </Button>
           </div>
         </form>
-      </Dialog>
+      </Modal>
     </>
   );
 }

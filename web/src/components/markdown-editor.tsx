@@ -12,7 +12,7 @@ import { useId, useMemo, useRef, useState } from "react";
 
 import { Markdown } from "@/components/issue/bits";
 import { Button } from "@/components/ui/button";
-import { Textarea } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { apiPost, errorText } from "@/lib/api";
 import { cn } from "@/lib/utils";
 

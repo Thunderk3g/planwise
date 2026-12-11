@@ -11,7 +11,9 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { PRIORITY_LABEL } from "@/lib/issues";
 import type { CustomField, ModuleKey, Project, ProjectGroup, Role, Team, WorkflowRule } from "@/lib/types";
@@ -71,31 +73,31 @@ export function PlanSettings() {
             );
           }}
         >
-          {save.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
-          {saved ? <Alert tone="success">Saved.</Alert> : null}
+          {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+          {saved ? <Alert variant="success">Saved.</Alert> : null}
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Owner" error={errors.owner_id}>
               {(props) => (
-                <Select {...props} value={form.owner_id} disabled={project.is_archived} onChange={(e) => set({ owner_id: e.target.value })}>
+                <NativeSelect {...props} value={form.owner_id} disabled={project.is_archived} onChange={(e) => set({ owner_id: e.target.value })}>
                   <option value="">No owner</option>
                   {activePeople(members.data).map((person) => (
                     <option key={person.id} value={person.id}>
                       {person.display_name}
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
             <Field label="Group" hint="A Planwise admin creates groups." error={errors.group_id}>
               {(props) => (
-                <Select {...props} value={form.group_id} disabled={project.is_archived} onChange={(e) => set({ group_id: e.target.value })}>
+                <NativeSelect {...props} value={form.group_id} disabled={project.is_archived} onChange={(e) => set({ group_id: e.target.value })}>
                   <option value="">No group</option>
                   {(groups.data ?? []).map((group) => (
                     <option key={group.id} value={group.id}>
                       {group.name}
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
             <Field label="Start date" error={errors.start_date}>
@@ -149,7 +151,7 @@ export function ModulesSettings() {
         <p className="text-sm text-muted-foreground">Choose which tabs this project shows. Turning a tab off hides it for everyone; nothing is deleted.</p>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
+        {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
         {keys.map((key) => (
           <label key={key} className="flex items-start gap-3">
             <input
@@ -220,7 +222,7 @@ export function FieldsSettings() {
         ) : (
           <p className="text-sm text-muted-foreground">No custom fields yet.</p>
         )}
-        {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+        {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
         <form
           className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-start"
           onSubmit={(e) => {
@@ -233,13 +235,13 @@ export function FieldsSettings() {
           </Field>
           <Field label="Kind" error={errors.kind}>
             {(props) => (
-              <Select {...props} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as CustomField["kind"] })}>
+              <NativeSelect {...props} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as CustomField["kind"] })}>
                 {(Object.keys(KIND_LABEL) as CustomField["kind"][]).map((kind) => (
                   <option key={kind} value={kind}>
                     {KIND_LABEL[kind]}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           {form.kind === "select" ? (
@@ -247,7 +249,7 @@ export function FieldsSettings() {
               {(props) => <Input {...props} value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })} />}
             </Field>
           ) : null}
-          {add.error && !Object.keys(errors).length ? <Alert tone="danger" className="sm:col-span-2">{errorText(add.error)}</Alert> : null}
+          {add.error && !Object.keys(errors).length ? <Alert variant="destructive" className="sm:col-span-2">{errorText(add.error)}</Alert> : null}
           <div className="sm:col-span-2">
             <Button type="submit" disabled={add.isPending || project.is_archived || !form.name.trim()}>
               Add field
@@ -324,7 +326,7 @@ export function RulesSettings() {
                   <span className="font-medium">{rule.name}</span>
                   <span className="block text-muted-foreground">{describeRule(rule)}</span>
                 </span>
-                {rule.is_active ? <Badge tone="done">On</Badge> : <Badge>Off</Badge>}
+                {rule.is_active ? <Badge variant="done">On</Badge> : <Badge>Off</Badge>}
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => toggle.mutate(rule)}>
                   {rule.is_active ? "Turn off" : "Turn on"}
                 </Button>
@@ -337,7 +339,7 @@ export function RulesSettings() {
         ) : (
           <p className="text-sm text-muted-foreground">No rules yet.</p>
         )}
-        {toggle.error || remove.error ? <Alert tone="danger">{errorText(toggle.error ?? remove.error)}</Alert> : null}
+        {toggle.error || remove.error ? <Alert variant="destructive">{errorText(toggle.error ?? remove.error)}</Alert> : null}
         <form
           className="grid gap-3 sm:grid-cols-2"
           onSubmit={(e) => {
@@ -350,23 +352,23 @@ export function RulesSettings() {
           </Field>
           <Field label="When" error={errors.trigger}>
             {(props) => (
-              <Select {...props} value={form.trigger} onChange={(e) => setForm({ ...form, trigger: e.target.value as WorkflowRule["trigger"] })}>
+              <NativeSelect {...props} value={form.trigger} onChange={(e) => setForm({ ...form, trigger: e.target.value as WorkflowRule["trigger"] })}>
                 <option value="status_changed">A task changes status</option>
                 <option value="created">A task is created</option>
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           {form.trigger === "status_changed" ? (
             <Field label="To status" error={errors.to_status_id}>
               {(props) => (
-                <Select {...props} value={form.to_status_id} onChange={(e) => setForm({ ...form, to_status_id: e.target.value })}>
+                <NativeSelect {...props} value={form.to_status_id} onChange={(e) => setForm({ ...form, to_status_id: e.target.value })}>
                   <option value="">Any status</option>
                   {(statuses.data ?? []).map((status) => (
                     <option key={status.id} value={status.id}>
                       {status.name}
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
           ) : (
@@ -374,42 +376,42 @@ export function RulesSettings() {
           )}
           <Field label="Then" error={errors.action}>
             {(props) => (
-              <Select {...props} value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value as WorkflowRule["action"] })}>
+              <NativeSelect {...props} value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value as WorkflowRule["action"] })}>
                 {(Object.keys(ACTION_LABEL) as WorkflowRule["action"][]).map((action) => (
                   <option key={action} value={action}>
                     {ACTION_LABEL[action]}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           {form.action === "set_priority" ? (
             <Field label="Priority" error={errors.action_priority}>
               {(props) => (
-                <Select {...props} value={form.action_priority} onChange={(e) => setForm({ ...form, action_priority: e.target.value })}>
+                <NativeSelect {...props} value={form.action_priority} onChange={(e) => setForm({ ...form, action_priority: e.target.value })}>
                   {Object.entries(PRIORITY_LABEL).map(([value, label]) => (
                     <option key={value} value={value}>
                       {label}
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
           ) : (
             <Field label="Person" error={errors.action_user_id}>
               {(props) => (
-                <Select {...props} value={form.action_user_id} required onChange={(e) => setForm({ ...form, action_user_id: e.target.value })}>
+                <NativeSelect {...props} value={form.action_user_id} required onChange={(e) => setForm({ ...form, action_user_id: e.target.value })}>
                   <option value="">Choose a person…</option>
                   {activePeople(members.data).map((person) => (
                     <option key={person.id} value={person.id}>
                       {person.display_name}
                     </option>
                   ))}
-                </Select>
+                </NativeSelect>
               )}
             </Field>
           )}
-          {add.error && !Object.keys(errors).length ? <Alert tone="danger" className="sm:col-span-2">{errorText(add.error)}</Alert> : null}
+          {add.error && !Object.keys(errors).length ? <Alert variant="destructive" className="sm:col-span-2">{errorText(add.error)}</Alert> : null}
           <div className="sm:col-span-2">
             <Button type="submit" disabled={add.isPending || project.is_archived || !form.name.trim()}>
               Add rule
@@ -449,25 +451,25 @@ export function AddTeamCard({ roles }: { roles: { value: Role; label: string }[]
         >
           <Field label="Team" className="flex-1">
             {(props) => (
-              <Select {...props} value={team} disabled={project.is_archived} onChange={(e) => setTeam(e.target.value)}>
+              <NativeSelect {...props} value={team} disabled={project.is_archived} onChange={(e) => setTeam(e.target.value)}>
                 <option value="">Choose a team…</option>
                 {teams.data.map((item) => (
                   <option key={item.id} value={item.id}>
                     {item.name} ({item.members.length})
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           <Field label="Role for the team">
             {(props) => (
-              <Select {...props} value={role} onChange={(e) => setRole(e.target.value as Role)}>
+              <NativeSelect {...props} value={role} onChange={(e) => setRole(e.target.value as Role)}>
                 {roles.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           <Button type="submit" disabled={!team || add.isPending || project.is_archived}>
@@ -475,12 +477,12 @@ export function AddTeamCard({ roles }: { roles: { value: Role; label: string }[]
           </Button>
         </form>
         {add.data ? (
-          <Alert tone="success">
+          <Alert variant="success">
             {add.data.added} {add.data.added === 1 ? "person" : "people"} added from {add.data.team}
             {add.data.already_members ? `; ${add.data.already_members} were already members` : ""}.
           </Alert>
         ) : null}
-        {add.error ? <Alert tone="danger">{errorText(add.error)}</Alert> : null}
+        {add.error ? <Alert variant="destructive">{errorText(add.error)}</Alert> : null}
       </CardContent>
     </Card>
   );

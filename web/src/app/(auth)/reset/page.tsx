@@ -7,7 +7,8 @@ import { useState } from "react";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input, PasswordInput } from "@/components/ui/input";
+import { Field, PasswordInput } from "@/components/form";
+import { Input } from "@/components/ui/input";
 import { apiPost, errorText, fieldErrors } from "@/lib/api";
 import { useFragmentToken } from "@/lib/fragment";
 
@@ -48,14 +49,14 @@ function RequestLink() {
       <CardContent>
         {message ? (
           <div className="flex flex-col gap-4">
-            <Alert tone="success">{message}</Alert>
+            <Alert variant="success">{message}</Alert>
             <Link href="/login" className="text-sm underline">
               Back to sign in
             </Link>
           </div>
         ) : (
           <form onSubmit={submit} className="flex flex-col gap-4">
-            {error ? <Alert tone="danger">{error}</Alert> : null}
+            {error ? <Alert variant="destructive">{error}</Alert> : null}
             <Field label="Email">
               {(props) => (
                 <Input {...props} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
@@ -110,7 +111,7 @@ function ChooseNewPassword({ token }: { token: string }) {
       </CardHeader>
       <CardContent>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          {error && !Object.keys(errors).length ? <Alert tone="danger">{error}</Alert> : null}
+          {error && !Object.keys(errors).length ? <Alert variant="destructive">{error}</Alert> : null}
           <Field label="New password" hint="At least 10 characters." error={errors.password}>
             {(props) => (
               <PasswordInput {...props} autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} required autoFocus />

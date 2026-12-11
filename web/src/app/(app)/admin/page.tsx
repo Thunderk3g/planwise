@@ -10,8 +10,10 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Field } from "@/components/form";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
 import type { AdminUser, Invite, Project, Role } from "@/lib/types";
@@ -85,23 +87,23 @@ function InviteCard() {
           </Field>
           <Field label="Add to project (optional)" error={errors.project_key}>
             {(props) => (
-              <Select {...props} value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
+              <NativeSelect {...props} value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
                 <option value="">No project yet</option>
                 {projects.data?.map((p) => (
                   <option key={p.id} value={p.key}>
                     {p.name} ({p.key})
                   </option>
                 ))}
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           <Field label="Role">
             {(props) => (
-              <Select {...props} value={role} disabled={!projectKey} onChange={(e) => setRole(e.target.value as Role)}>
+              <NativeSelect {...props} value={role} disabled={!projectKey} onChange={(e) => setRole(e.target.value as Role)}>
                 <option value="viewer">View only</option>
                 <option value="member">Member</option>
                 <option value="admin">Project admin</option>
-              </Select>
+              </NativeSelect>
             )}
           </Field>
           <Button type="submit" disabled={invite.isPending}>
@@ -112,7 +114,7 @@ function InviteCard() {
             Make them a Planwise admin (they can see every project and manage people)
           </label>
         </form>
-        {invite.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(invite.error)}</Alert> : null}
+        {invite.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(invite.error)}</Alert> : null}
         {invite.data ? (
           <CopyLink
             link={invite.data.link}
@@ -149,7 +151,7 @@ function PendingInvites({ invites }: { invites: Invite[] }) {
               </span>
               <span className="flex items-center gap-2">
                 {invite.state === "expired" ? (
-                  <Badge tone="warn">Expired</Badge>
+                  <Badge variant="warning">Expired</Badge>
                 ) : (
                   <span className="text-muted-foreground">Expires {formatDateTime(invite.expires_at)}</span>
                 )}
@@ -191,7 +193,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
         <CardTitle>People ({users.filter((u) => u.is_active).length} active)</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        {error ? <Alert tone="danger">{errorText(error)}</Alert> : null}
+        {error ? <Alert variant="destructive">{errorText(error)}</Alert> : null}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
             <thead className="text-muted-foreground">
@@ -209,9 +211,9 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                     <div className="font-medium">
                       {user.display_name}{" "}
                       {user.is_admin ? <Badge>Admin</Badge> : null}{" "}
-                      {user.ai_access && !user.is_admin ? <Badge tone="in_progress">Meetings and AI</Badge> : null}{" "}
-                      {!user.is_active ? <Badge tone="warn">Deactivated</Badge> : null}{" "}
-                      {user.sign_in_locked ? <Badge tone="danger">Sign-in locked</Badge> : null}
+                      {user.ai_access && !user.is_admin ? <Badge variant="in_progress">Meetings and AI</Badge> : null}{" "}
+                      {!user.is_active ? <Badge variant="warning">Deactivated</Badge> : null}{" "}
+                      {user.sign_in_locked ? <Badge variant="destructive">Sign-in locked</Badge> : null}
                     </div>
                     <div className="text-muted-foreground">{user.email}</div>
                   </td>
@@ -265,7 +267,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
           </table>
         </div>
       </CardContent>
-      <Dialog open={resetLink !== null} onClose={() => setResetLink(null)} title="Password reset link">
+      <Modal open={resetLink !== null} onClose={() => setResetLink(null)} title="Password reset link">
         {resetLink ? (
           <>
             <CopyLink
@@ -277,7 +279,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
             </div>
           </>
         ) : null}
-      </Dialog>
+      </Modal>
     </Card>
   );
 }

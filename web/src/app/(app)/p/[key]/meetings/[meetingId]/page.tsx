@@ -19,8 +19,10 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog } from "@/components/ui/dialog";
-import { Input, Select, Textarea } from "@/components/ui/input";
+import { Modal } from "@/components/modal";
+import { Input } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
+import { Textarea } from "@/components/ui/textarea";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
 import { formatDate, formatDueDate } from "@/lib/format";
 import { PRIORITIES } from "@/lib/issues";
@@ -101,10 +103,10 @@ export default function MeetingPage() {
         ) : null}
       </div>
 
-      {again.error ? <Alert tone="danger">{errorText(again.error)}</Alert> : null}
+      {again.error ? <Alert variant="destructive">{errorText(again.error)}</Alert> : null}
 
       {meeting.status === "uploading" ? (
-        <Alert tone="warn">
+        <Alert variant="warning">
           <p>
             This recording was not finished. If it is still being recorded in another tab, leave it alone.
             {meeting.next_seq ? ` ${megabytes(meeting.size_bytes)} reached the server.` : " Nothing reached the server."}
@@ -119,7 +121,7 @@ export default function MeetingPage() {
 
       {meeting.status === "queued" || meeting.status === "processing" ? (
         <Card>
-          <CardContent className="flex flex-col gap-2 pt-4 sm:pt-5">
+          <CardContent className="flex flex-col gap-2">
             <p className="font-medium" role="status">
               {meeting.status === "queued" ? "Waiting for its turn" : (STAGE_LABEL[meeting.stage] ?? "Working")}…
             </p>
@@ -135,7 +137,7 @@ export default function MeetingPage() {
       ) : null}
 
       {meeting.status === "failed" ? (
-        <Alert tone="danger">
+        <Alert variant="destructive">
           <p className="font-medium">The minutes could not be written{STAGE_LABEL[meeting.stage] ? ` (stopped while: ${STAGE_LABEL[meeting.stage].toLowerCase()})` : ""}.</p>
           <p className="mt-1">{meeting.error}</p>
           {canWrite ? (
@@ -202,13 +204,13 @@ export default function MeetingPage() {
         </div>
       ) : null}
 
-      <Dialog
+      <Modal
         open={confirming}
         onClose={() => setConfirming(false)}
         title="Delete this meeting?"
         description="The recording, the text of what was said, the minutes and the proposed tasks are deleted from this server now. Tasks already created from it stay. The text can remain in the server's database backups until those are replaced; recordings are never in backups."
       >
-        {remove.error ? <Alert tone="danger">{errorText(remove.error)}</Alert> : null}
+        {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={() => setConfirming(false)}>
             Cancel
@@ -217,7 +219,7 @@ export default function MeetingPage() {
             Delete meeting
           </Button>
         </div>
-      </Dialog>
+      </Modal>
     </div>
   );
 }
@@ -320,7 +322,7 @@ function ProposalCard({
 
   return (
     <Card>
-      <CardContent className="flex flex-col gap-2 pt-4">
+      <CardContent className="flex flex-col gap-2">
         <label className="flex flex-col gap-1">
           <span className={label}>Task</span>
           <Input value={form.title} maxLength={255} disabled={!canWrite} onChange={(e) => set("title", e.target.value)} />
@@ -328,14 +330,14 @@ function ProposalCard({
         <div className="grid grid-cols-2 gap-2">
           <label className="flex flex-col gap-1">
             <span className={label}>Owner</span>
-            <Select value={form.assignee_id} disabled={!canWrite} onChange={(e) => set("assignee_id", e.target.value)}>
+            <NativeSelect value={form.assignee_id} disabled={!canWrite} onChange={(e) => set("assignee_id", e.target.value)}>
               <option value="">Unassigned</option>
               {owners.map((person) => (
                 <option key={person.id} value={person.id}>
                   {person.display_name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </label>
           <label className="flex flex-col gap-1">
             <span className={label}>Due</span>
@@ -343,24 +345,24 @@ function ProposalCard({
           </label>
           <label className="flex flex-col gap-1">
             <span className={label}>Task list</span>
-            <Select value={form.task_list_id} disabled={!canWrite} onChange={(e) => set("task_list_id", e.target.value)}>
+            <NativeSelect value={form.task_list_id} disabled={!canWrite} onChange={(e) => set("task_list_id", e.target.value)}>
               <option value="">None</option>
               {taskLists.map((list) => (
                 <option key={list.id} value={list.id}>
                   {list.name}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </label>
           <label className="flex flex-col gap-1">
             <span className={label}>Priority</span>
-            <Select value={form.priority} disabled={!canWrite} onChange={(e) => set("priority", Number(e.target.value))}>
+            <NativeSelect value={form.priority} disabled={!canWrite} onChange={(e) => set("priority", Number(e.target.value))}>
               {PRIORITIES.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label}
                 </option>
               ))}
-            </Select>
+            </NativeSelect>
           </label>
         </div>
         {(!form.assignee_id && proposal.assignee_spoken) || (!form.due_date && proposal.due_spoken) ? (
@@ -382,7 +384,7 @@ function ProposalCard({
             {proposal.quote}
           </blockquote>
         ) : null}
-        {failure ? <Alert tone="danger">{errorText(failure)}</Alert> : null}
+        {failure ? <Alert variant="destructive">{errorText(failure)}</Alert> : null}
         {canWrite ? (
           <div className="flex justify-end gap-2">
             <Button size="sm" variant="ghost" disabled={drop.isPending || accept.isPending} onClick={() => drop.mutate()}>
@@ -416,7 +418,7 @@ function DecidedRow({
   const accepted = proposal.status === "accepted";
   return (
     <li className="flex flex-wrap items-center gap-2 px-3 py-2">
-      <Badge tone={accepted ? "done" : "neutral"}>{accepted ? "Created" : "Dropped"}</Badge>
+      <Badge variant={accepted ? "done" : "neutral"}>{accepted ? "Created" : "Dropped"}</Badge>
       {accepted && proposal.issue_key ? <IssueLink issueKey={proposal.issue_key} className="font-mono text-muted-foreground" /> : null}
       <span className={cn("min-w-0 flex-1", !accepted && "text-muted-foreground line-through")}>
         {accepted && proposal.issue_key ? <IssueLink issueKey={proposal.issue_key}>{proposal.title}</IssueLink> : proposal.title}

@@ -12,14 +12,14 @@ export const STAGE_LABEL: Record<string, string> = {
 export function MeetingStatusBadge({ meeting }: { meeting: Pick<Meeting, "status" | "progress"> }) {
   switch (meeting.status) {
     case "ready":
-      return <Badge tone="done">Ready</Badge>;
+      return <Badge variant="done">Ready</Badge>;
     case "failed":
-      return <Badge tone="danger">Failed</Badge>;
+      return <Badge variant="destructive">Failed</Badge>;
     case "processing":
-      return <Badge tone="in_progress">Working {meeting.progress}%</Badge>;
+      return <Badge variant="in_progress">Working {meeting.progress}%</Badge>;
     case "queued":
-      return <Badge tone="in_progress">Waiting</Badge>;
+      return <Badge variant="in_progress">Waiting</Badge>;
     default:
-      return <Badge tone="warn">Not finished</Badge>;
+      return <Badge variant="warning">Not finished</Badge>;
   }
 }

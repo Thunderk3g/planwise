@@ -4,7 +4,7 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
-import { Select } from "@/components/ui/input";
+import { NativeSelect } from "@/components/ui/native-select";
 import { PRIORITIES, TYPES } from "@/lib/issues";
 import type { Label, Status } from "@/lib/types";
 
@@ -34,9 +34,9 @@ export function FilterSelect({ label, value, onChange, children }: { label: stri
   return (
     <label className="flex min-w-0 flex-col gap-1 text-xs font-medium text-muted-foreground">
       {label}
-      <Select value={value} onChange={(e) => onChange(e.target.value)} className="h-9 w-full text-foreground sm:w-auto sm:min-w-36">
+      <NativeSelect value={value} onChange={(e) => onChange(e.target.value)} wrapperClassName="h-9 w-full text-foreground sm:w-auto sm:min-w-36">
         {children}
-      </Select>
+      </NativeSelect>
     </label>
   );
 }
