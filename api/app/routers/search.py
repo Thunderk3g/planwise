@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 
 from app.authz import Ctx, require
 from app.services import search as service
+from app.services.common import local_today
 from app.services.issues import IssueFilters
 
 router = APIRouter(tags=["search"])
@@ -83,7 +84,7 @@ def search(
 
 @router.get("/my-work")
 def my_work(ctx: Ctx = require("mywork.read")) -> dict[str, Any]:
-    return service.my_work(ctx.db, ctx.actor)
+    return service.my_work(ctx.db, ctx.actor, local_today(ctx.settings.tz))
 
 
 @router.get("/calendar")

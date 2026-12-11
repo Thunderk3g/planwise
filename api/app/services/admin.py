@@ -38,6 +38,10 @@ def list_users(db: Session, limiter: RateLimiter) -> dict[str, Any]:
             select(ProjectMember.user_id, func.count()).group_by(ProjectMember.user_id)
         ).all()
     )
+    people = db.scalars(
+        select(User).order_by(User.is_active.desc(), func.lower(User.display_name))
+    ).all()
+    locked = limiter.locked_emails([u.email for u in people])
     users = [
         {
             "id": u.id,
@@ -50,11 +54,9 @@ def list_users(db: Session, limiter: RateLimiter) -> dict[str, Any]:
             "created_at": u.created_at,
             "deactivated_at": u.deactivated_at,
             "projects": project_counts.get(u.id, 0),
-            "sign_in_locked": limiter.is_locked(u.email),
+            "sign_in_locked": u.email.strip().lower() in locked,
         }
-        for u in db.scalars(
-            select(User).order_by(User.is_active.desc(), func.lower(User.display_name))
-        )
+        for u in people
     ]
     projects = {p.id: p for p in db.scalars(select(Project))}
     invites = [

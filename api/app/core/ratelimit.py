@@ -105,11 +105,19 @@ class RateLimiter:
         except RedisError as exc:
             raise self._unavailable(exc) from exc
 
-    def is_locked(self, email: str) -> bool:
+    def locked_emails(self, emails: list[str]) -> set[str]:
+        """Which of these accounts are locked, in one round trip (the admin's list of people
+        asked once per person)."""
+        keys = sorted({email.strip().lower() for email in emails})
+        if not keys:
+            return set()
         try:
-            return bool(self.redis.exists(f"login:lock:{email.strip().lower()}"))
+            pipe = self.redis.pipeline(transaction=False)
+            for key in keys:
+                pipe.exists(f"login:lock:{key}")
+            return {key for key, found in zip(keys, pipe.execute(), strict=True) if found}
         except RedisError:
-            return False
+            return set()
 
     # --- generic counters ------------------------------------------------------------
     def hit(self, key: str, limit: int, window: int, *, fail_open: bool = True) -> int:

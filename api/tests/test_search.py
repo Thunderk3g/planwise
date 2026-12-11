@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi import FastAPI
@@ -99,6 +99,22 @@ def test_my_work_sections(api: Api, db: Session) -> None:
     assert [i["title"] for i in work["due_soon"]] == ["Soon"]
     assert [i["title"] for i in work["assigned"]] == ["Someday"]
     assert [i["title"] for i in work["reported"]] == ["Reported only"]
+
+
+def test_my_work_uses_the_local_day(api: Api, monkeypatch: pytest.MonkeyPatch) -> None:
+    """At 01:45 in Kathmandu the date in UTC is still yesterday; work due yesterday is late."""
+    from app.services import common
+
+    monkeypatch.setattr(common, "utcnow", lambda: datetime(2026, 12, 11, 20, 0, tzinfo=UTC))
+    me = api.user["id"]  # type: ignore[index]
+    _new(api, "Due on the 11th", assignee_id=me, due_date="2026-12-11")
+    _new(api, "Due on the 12th", assignee_id=me, due_date="2026-12-12")
+    _new(api, "Due on the 19th", assignee_id=me, due_date="2026-12-19")
+    _new(api, "Due on the 20th", assignee_id=me, due_date="2026-12-20")
+    work = api.get("/my-work").json()
+    assert [i["title"] for i in work["overdue"]] == ["Due on the 11th"]
+    assert [i["title"] for i in work["due_soon"]] == ["Due on the 12th", "Due on the 19th"]
+    assert [i["title"] for i in work["assigned"]] == ["Due on the 20th"]
 
 
 def test_calendar_range(api: Api) -> None:

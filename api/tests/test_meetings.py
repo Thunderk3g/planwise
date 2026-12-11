@@ -18,7 +18,7 @@ from typing import Any
 import httpx2
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select
+from sqlalchemy import event, select, update
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -491,6 +491,47 @@ def test_a_recording_becomes_minutes_and_proposed_tasks(
     rows = db.scalars(select(AiUsage)).all()
     assert {r.kind for r in rows} == {"speech", "ai"}
     assert sum(r.audio_seconds for r in rows) == detail["usage"]["speech_seconds"]
+
+
+def test_the_list_leaves_the_long_texts_in_the_database(
+    app: FastAPI, team: dict[str, Any], db: Session, outside: Outside
+) -> None:
+    admin: Api = team["admin"]
+    set_up(admin)
+    done = new_meeting(admin, title="Done")
+    correcting = new_meeting(admin, title="Half way")
+    db.execute(
+        update(Meeting)
+        .where(Meeting.id == uuid.UUID(done["id"]))
+        .values(status="ready", transcript="x" * 200_000, transcript_clean="y" * 200_000)
+    )
+    db.execute(
+        update(Meeting)
+        .where(Meeting.id == uuid.UUID(correcting["id"]))
+        .values(status="processing", stage="correcting", pieces_total=40, clean_parts=["a"])
+    )
+    db.commit()
+
+    statements: list[str] = []
+
+    def note(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+        statements.append(statement)
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        listed = admin.get("/projects/MKT/meetings").json()["meetings"]
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+    progress = {m["title"]: m["progress"] for m in listed}
+    assert progress == {"Done": 100, "Half way": 75}
+    lists = [s for s in statements if "FROM meetings" in s and "ORDER BY" in s]
+    assert len(lists) == 1
+    for column in ("transcript", "transcript_clean", "minutes_md", "clean_parts", "usage"):
+        assert f"meetings.{column}" not in lists[0]
+    # One meeting's page still has them.
+    detail = admin.get(f"/projects/MKT/meetings/{done['id']}").json()
+    assert len(detail["transcript"]) == 200_000
 
 
 def test_accept_edit_and_drop_proposals(

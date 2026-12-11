@@ -380,3 +380,26 @@ def test_change_password_signs_out_other_sessions(app: FastAPI, db: Session) -> 
     assert ok.status_code == 204
     assert laptop.get("/auth/me").status_code == 200
     assert phone.get("/auth/me").status_code == 401
+
+
+def test_the_people_list_asks_for_locks_in_one_round_trip(
+    app: FastAPI, db: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One question per person made this page slower with every account added."""
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    user = make_user(db, "asha@example.com")
+    for n in range(5):
+        make_user(db, f"person{n}@example.com", f"Person {n}")
+    limiter: RateLimiter = app.state.limiter
+    for _ in range(5):
+        limiter.record_login_failure(user.email, "203.0.113.9")
+    assert limiter.locked_emails([]) == set()
+    assert limiter.locked_emails([f" {user.email.upper()} ", "nobody@example.com"]) == {user.email}
+
+    def one_at_a_time(*_: object) -> int:
+        raise AssertionError("asked about one account at a time")
+
+    monkeypatch.setattr(limiter.redis, "exists", one_at_a_time)
+    users = signed_in(app, admin).get("/admin/users").json()["users"]
+    assert len(users) == 7
+    assert [u["email"] for u in users if u["sign_in_locked"]] == [user.email]
