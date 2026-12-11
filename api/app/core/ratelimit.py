@@ -18,13 +18,17 @@ logger = logging.getLogger("planwise.ratelimit")
 
 ACCOUNT_FAILURES = 5  # failed sign-ins per account ...
 ACCOUNT_WINDOW = 15 * 60  # ... within 15 minutes lock the account for 15 minutes
-# An office shares one public address, so an address is never locked out for the whole window
-# (architecture.md 4.3): after IP_FAILURES failed sign-ins in 15 minutes everyone behind it
-# waits IP_WAIT seconds and the count starts again. Each further pause within the hour is
-# twice as long, up to 15 minutes, so guessing from one address stays slow.
+# An office shares one public address, so an address is never locked out (architecture.md 4.3).
+# After IP_FAILURES failed sign-ins in 15 minutes the address is slowed down: for IP_WAIT
+# seconds it may only sign in accounts that have signed in from it before (in the last
+# KNOWN_DAYS), and the count starts again. Each further slow-down within the hour is twice as
+# long, up to 15 minutes. So people at their usual place are never held up by a colleague's
+# typing or a broken script, and trying one password on many accounts from one address
+# (which has no such history) stays slow. Every account still locks after ACCOUNT_FAILURES.
 IP_FAILURES = 30
 IP_WAIT = 60
 IP_STRIKE_WINDOW = 60 * 60
+KNOWN_DAYS = 30
 WRITES_PER_MINUTE = 120  # per person; normal use never gets close
 
 
@@ -47,10 +51,17 @@ class RateLimiter:
         """Raise account_locked / rate_limited before the password is checked."""
         email = email.strip().lower()
         try:
-            lock_ttl = int(self.redis.ttl(f"login:lock:{email}"))
-            ip_wait = int(self.redis.ttl(f"login:ipwait:{ip}")) if ip else 0
+            pipe = self.redis.pipeline(transaction=False)
+            pipe.ttl(f"login:lock:{email}")
+            if ip:
+                pipe.ttl(f"login:ipwait:{ip}")
+                pipe.exists(f"login:known:{ip}:{email}")
+            answers = pipe.execute()
         except RedisError as exc:
             raise self._unavailable(exc) from exc
+        lock_ttl = int(answers[0])
+        # A slowed-down address still signs in the people it knows.
+        ip_wait = int(answers[1]) if ip and not answers[2] else 0
         if lock_ttl > 0:
             raise AppError(
                 "account_locked",
@@ -92,9 +103,15 @@ class RateLimiter:
         self.redis.set(f"login:ipwait:{ip}", "1", ex=wait)
         self.redis.delete(f"login:ipfail:{ip}")
 
-    def record_login_success(self, email: str) -> None:
+    def record_login_success(self, email: str, ip: str | None = None) -> None:
+        """Forget the account's failures, and remember that it signs in from this address."""
+        email = email.strip().lower()
         try:
-            self.redis.delete(f"login:fail:{email.strip().lower()}")
+            pipe = self.redis.pipeline(transaction=False)
+            pipe.delete(f"login:fail:{email}")
+            if ip:
+                pipe.set(f"login:known:{ip}:{email}", "1", ex=KNOWN_DAYS * 24 * 3600)
+            pipe.execute()
         except RedisError:
             logger.warning("could not reset sign-in failures")
 

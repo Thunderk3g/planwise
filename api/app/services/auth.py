@@ -129,7 +129,7 @@ def login(
             retry = int(utcnow().timestamp()) + 15 * 60
             raise _locked_error(settings, retry)
         raise AppError("invalid_credentials")
-    limiter.record_login_success(email)
+    limiter.record_login_success(email, ip)
     if needs_rehash(user.password_hash):
         user.password_hash = hash_password(password)
     sign_in = create_session(db, user, ip, user_agent)
@@ -201,6 +201,7 @@ def change_password(
     wait = limiter.hit(f"password:{user.id}", PASSWORD_TRIES, PASSWORD_TRIES_WINDOW)
     if wait:
         raise AppError("rate_limited", headers={"Retry-After": str(wait)})
+    db.commit()  # no connection is held while passwords are hashed (see login)
     if not verify_password(user.password_hash, current):
         raise field_error("current_password", "Your current password isn't right.")
     check_password_rules(new, email=user.email)
@@ -297,7 +298,8 @@ def create_invite(
 def _valid_invite(db: Session, token: str, *, lock: bool = False) -> Invite:
     query = select(Invite).where(Invite.token_hash == hash_token(token))
     if lock:
-        query = query.with_for_update()
+        # populate_existing: a copy read earlier in this request must not hide a change.
+        query = query.with_for_update().execution_options(populate_existing=True)
     invite = db.scalar(query)
     if (
         invite is None
@@ -327,17 +329,22 @@ def accept_invite(
     ip: str | None,
     user_agent: str | None,
 ) -> SignIn:
-    invite = _valid_invite(db, token, lock=True)
+    invite = _valid_invite(db, token)
     name = clean_line(display_name)
     if not name:
         raise field_error("display_name", "Enter your name as colleagues know you.")
+    check_password_rules(password, email=invite.email)
+    # Hash with no connection held (see login), then take the invite again, locked: it may
+    # have been used or revoked in the meantime.
+    db.commit()
+    password_hash = hash_password(password)
+    invite = _valid_invite(db, token, lock=True)
     if find_user_by_email(db, invite.email):
         raise AppError("invite_invalid")
-    check_password_rules(password, email=invite.email)
     user = User(
         email=invite.email,
         display_name=name[:80],
-        password_hash=hash_password(password),
+        password_hash=password_hash,
         is_admin=invite.make_admin,
         password_changed_at=utcnow(),
     )
@@ -391,20 +398,31 @@ def request_reset(
     return user, create_reset(db, settings, user, None)
 
 
+def _open_reset(db: Session, token: str, *, lock: bool) -> tuple[PasswordReset, User]:
+    query = select(PasswordReset).where(PasswordReset.token_hash == hash_token(token))
+    if lock:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    reset = db.scalar(query)
+    if reset is None or reset.used_at is not None or reset.expires_at <= utcnow():
+        raise AppError("reset_invalid")
+    user = db.get(User, reset.user_id, populate_existing=True)
+    if user is None or not user.is_active:
+        raise AppError("reset_invalid")
+    return reset, user
+
+
 def complete_reset(
     db: Session, token: str, password: str, ip: str | None, user_agent: str | None
 ) -> SignIn:
-    reset = db.scalar(
-        select(PasswordReset).where(PasswordReset.token_hash == hash_token(token)).with_for_update()
-    )
-    if reset is None or reset.used_at is not None or reset.expires_at <= utcnow():
-        raise AppError("reset_invalid")
-    user = db.get(User, reset.user_id)
-    if user is None or not user.is_active:
-        raise AppError("reset_invalid")
+    _, user = _open_reset(db, token, lock=False)
     check_password_rules(password, email=user.email)
+    # Hash with no connection held (see login), then take the reset again, locked: it may
+    # have been used in the meantime.
+    db.commit()
+    password_hash = hash_password(password)
+    reset, user = _open_reset(db, token, lock=True)
     now = utcnow()
-    user.password_hash = hash_password(password)
+    user.password_hash = password_hash
     user.password_changed_at = now
     db.execute(
         update(PasswordReset)
