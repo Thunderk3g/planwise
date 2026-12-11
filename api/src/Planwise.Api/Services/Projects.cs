@@ -29,7 +29,7 @@ public static partial class Projects
 {
     /// <summary>Project tabs an admin can switch off (Board, About and Settings are always there).</summary>
     public static readonly string[] Modules =
-        ["tasks", "list", "gantt", "calendar", "timesheet", "bugs", "documents", "pages", "dashboard"];
+        ["tasks", "list", "gantt", "calendar", "timesheet", "bugs", "documents", "pages", "dashboard", "meetings"];
 
     private static readonly string[] PatchFields =
     [

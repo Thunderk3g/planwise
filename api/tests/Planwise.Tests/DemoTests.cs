@@ -89,6 +89,19 @@ public class DemoTests(TestEnv env) : ApiTest(env)
         Assert.Equal("Product", projects["WEB"]!["group"]!["name"]!.GetValue<string>());
         Assert.Equal(0, projects["EVT"]!["percent_complete"]!.GetValue<int>());
         Assert.Equal("Asha Gurung", projects["MKT"]!["owner"]!["display_name"]!.GetValue<string>());
+        // A finished demo meeting with proposed tasks waiting, and one person named for Meetings and AI.
+        await using var db = Env.Db();
+        var meeting = await db.Meetings.SingleAsync();
+        Assert.Equal(("Launch readiness review", "ready", "deleted", "ne-IN"), (meeting.Title, meeting.Status, meeting.AudioState, meeting.Language));
+        Assert.Equal(6, meeting.Transcript.Split('\n').Length);
+        Assert.Equal(2, meeting.Decisions.Count);
+        Assert.StartsWith("## Discussed\n\n- **Testing.**", meeting.MinutesMd);
+        var proposals = await db.MeetingProposals.Where(p => p.MeetingId == meeting.Id).OrderBy(p => p.Position).ToListAsync();
+        Assert.Equal(5, proposals.Count);
+        Assert.All(proposals, p => Assert.Equal("proposed", p.Status));
+        Assert.All(proposals, p => Assert.NotNull(p.TaskListId));
+        Assert.Null(proposals[4].AssigneeId);
+        Assert.Equal(["asha@example.com"], await db.Users.Where(u => u.AiAccess).Select(u => u.Email).ToListAsync());
     }
 
     [Fact]

@@ -420,8 +420,136 @@ public static class DemoPlan
             await Notify.SendAsync(db, settings, kind, [admin.Id], actor.Id, project.Id, issue.Id, payload);
         }
         await DocumentsAsync(db, settings, project, tasks);
+        await MeetingAsync(db, project, users, today);
         await db.SaveChangesAsync();
         return tasks.Count + 1;
+    }
+
+    // ---- the demo meeting (optional Meetings and AI feature) ----------------------------------
+
+    public const string MeetingMinutes =
+        "## Discussed\n" +
+        "\n" +
+        "- **Testing.** Five of the eight test users have finished. Two could not find where to pay a premium; the button sits below the fold on small phones.\n" +
+        "- **Payments.** The payment gateway's test account works. The live account needs a signed form from Finance.\n" +
+        "- **Launch date.** The store review takes up to a week, so the build has to be sent a week before the launch.\n" +
+        "\n" +
+        "## Agreed\n" +
+        "\n" +
+        "- The payment button moves to the top of the policy screen before more testing.\n" +
+        "- The launch stays on the planned date as long as the store build goes in on time.\n" +
+        "\n" +
+        "## Open questions\n" +
+        "\n" +
+        "- Who signs the payment gateway form if the Finance head is still away?\n";
+
+    public static readonly string[] MeetingHeard =
+    [
+        "[00:00] नमस्ते सबैलाई, आज launch readiness review गरौं। सुरुमा testing को status।",
+        "[00:29] Testing मा आठ जना मध्ये पाँच जनाले सकिसके। दुई जनाले premium तिर्ने button भेट्टाएनन्।",
+        "[00:58] त्यो button सानो phone मा तल पर्छ। Policy screen को माथि सार्नुपर्छ, Deepa ले शुक्रबार सम्म गर्छिन्।",
+        "[01:27] Payment gateway को test account चल्यो। Live account को लागि Finance बाट form चाहिन्छ, Chandra ले follow up गर्ने।",
+        "[01:56] Store review एक हप्ता लाग्न सक्छ। त्यसैले build launch भन्दा एक हप्ता अगाडि पठाउनुपर्छ। Bikash ले release checklist बनाउने।",
+        "[02:25] Launch announcement को draft Asha ले अर्को बुधबार सम्म तयार गर्ने। अरू केही छ? छैन भने धन्यवाद।",
+    ];
+
+    public sealed record MeetingTask(
+        string Title, string Text, string? Owner, string Spoken, int? DueIn, string DueSpoken, string TaskList, short Priority, string Quote);
+
+    public static readonly MeetingTask[] MeetingTasks =
+    [
+        new("Move the payment button to the top of the policy screen",
+            "Two of five test users could not find where to pay. On small phones the button is below the fold.",
+            "deepa@example.com", "Deepa", 3, "by Friday", "Mobile app", 2,
+            "[00:58] त्यो button सानो phone मा तल पर्छ। Policy screen को माथि सार्नुपर्छ, Deepa ले शुक्रबार सम्म गर्छिन्।"),
+        new("Get the payment gateway form signed by Finance",
+            "The live payment account needs a signed form. Find out who signs if the Finance head is away.",
+            "chandra@example.com", "Chandra", null, "", "Backend", 2,
+            "[01:27] Live account को लागि Finance बाट form चाहिन्छ, Chandra ले follow up गर्ने।"),
+        new("Write the release checklist for the store build",
+            "The store review can take a week, so the build goes in one week before the launch.",
+            "bikash@example.com", "Bikash", null, "", "Launch", 3,
+            "[01:56] Bikash ले release checklist बनाउने।"),
+        new("Draft the launch announcement",
+            "",
+            "asha@example.com", "Asha", 8, "by next Wednesday", "Launch", 3,
+            "[02:25] Launch announcement को draft Asha ले अर्को बुधबार सम्म तयार गर्ने।"),
+        new("Finish testing with the last three users",
+            "Three of the eight test users have not finished yet.",
+            null, "the testing team", null, "", "Testing", 3,
+            "[00:29] Testing मा आठ जना मध्ये पाँच जनाले सकिसके।"),
+    ];
+
+
+    /// <summary>
+    /// A finished meeting, as the optional Meetings and AI feature leaves it: minutes, the
+    /// text of what was said, and proposed tasks waiting for a person. No recording is kept,
+    /// and nothing here was sent anywhere: it is demo data.
+    /// </summary>
+    private static async Task MeetingAsync(PlanwiseDb db, Project project, Dictionary<string, User> users, DateOnly today)
+    {
+        var asha = users["asha@example.com"];
+        asha.AiAccess = true;
+        var now = DateTime.UtcNow;
+        var heard = string.Join("\n", MeetingHeard);
+        var meeting = new Meeting
+        {
+            ProjectId = project.Id,
+            CreatedBy = asha.Id,
+            Title = "Launch readiness review",
+            HeldOn = today.AddDays(-1),
+            Language = "ne-IN",
+            MinutesLanguage = "en",
+            Source = "recording",
+            Status = "ready",
+            Stage = "writing",
+            ConsentAt = now.AddDays(-1),
+            DurationSeconds = 2340,
+            SizeBytes = 9_400_000,
+            PiecesTotal = 81,
+            PiecesDone = 81,
+            Summary = "Testing is going well but two users could not find the payment button. The launch " +
+                      "date stays, provided the store build goes in a week early.",
+            MinutesMd = MeetingMinutes,
+            Decisions =
+            [
+                "Move the payment button to the top of the policy screen.",
+                "Keep the launch date; send the store build one week before it.",
+            ],
+            Transcript = heard,
+            TranscriptClean = heard,
+            AudioState = "deleted",
+            Usage = new JsonObject
+            {
+                ["speech_calls"] = 81,
+                ["speech_seconds"] = 2340,
+                ["ai_calls"] = 6,
+                ["ai_input_tokens"] = 21400,
+                ["ai_output_tokens"] = 5200,
+            },
+            ProcessedAt = now.AddHours(-20),
+        };
+        db.Meetings.Add(meeting);
+        await db.SaveChangesAsync();
+        var lists = await db.TaskLists.Where(l => l.ProjectId == project.Id).ToDictionaryAsync(l => l.Name, l => l.Id);
+        for (var position = 0; position < MeetingTasks.Length; position++)
+        {
+            var task = MeetingTasks[position];
+            db.MeetingProposals.Add(new MeetingProposal
+            {
+                MeetingId = meeting.Id,
+                Position = position,
+                Title = task.Title,
+                Description = task.Text,
+                AssigneeId = task.Owner is null ? null : users[task.Owner].Id,
+                AssigneeSpoken = task.Spoken,
+                DueDate = task.DueIn is { } days ? today.AddDays(days) : null,
+                DueSpoken = task.DueSpoken,
+                TaskListId = lists.TryGetValue(task.TaskList, out var listId) ? listId : null,
+                Priority = task.Priority,
+                Quote = task.Quote,
+            });
+        }
     }
 
     private static async Task<int> FromGalleryAsync(

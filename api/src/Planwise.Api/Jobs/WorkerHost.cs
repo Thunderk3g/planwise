@@ -8,6 +8,9 @@ namespace Planwise.Jobs;
 /// Worker entry point (app/jobs/worker.py): one tick every 60 seconds, run in this process.
 /// Postgres records what is due (job_runs) and the email sweep claims rows with
 /// SKIP LOCKED, so a second worker can never send or run anything twice.
+///
+/// The Python worker also runs meeting work every 15 seconds (jobs/meetings.py, MEETINGS_INTERVAL_SECONDS).
+/// That loop belongs here, next to <see cref="RunLoopAsync"/>, when meetings are ported.
 /// </summary>
 public static class WorkerHost
 {
