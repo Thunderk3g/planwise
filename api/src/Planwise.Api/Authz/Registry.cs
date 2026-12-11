@@ -87,6 +87,8 @@ public static class Registry
         // Support operations (docs/support-operations.md): staff only, never requesters.
         User("clients.list"),
         User("support.overview"),
+        User("support.desks"),
+        User("support.client_tickets"),
         User("support.sla_report"),
         User("support.time_report"),
         // Global admin
