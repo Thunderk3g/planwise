@@ -260,6 +260,127 @@ public class NotificationsTests(TestEnv env) : ApiTest(env)
     }
 
     [Fact]
+    public async Task OneTickSendsEveryBatchThatIsDue()
+    {
+        using var mail = new FakeMail();
+        var (asha, bikash, project) = await World();
+        for (var number = 0; number < 5; number++)
+        {
+            var issue = await MakeIssue(project, $"Task {number}", bikash.Id);
+            await Notify(_mailSettings, "assigned", bikash, asha, project, issue, Payload(project, issue));
+        }
+        EmailJobs.BatchSize = 2;
+        try
+        {
+            var first = await EmailJobs.SweepEmailAsync(_mailSettings, _log);
+            Assert.Equal(5, (int)first["sent"]!);
+            Assert.Equal("""{"sent":5,"retried":0,"failed":0,"skipped":0}""", first.ToJsonString());
+            Assert.Equal("""{"sent":0}""", (await EmailJobs.SweepEmailAsync(_mailSettings, _log)).ToJsonString());
+        }
+        finally
+        {
+            EmailJobs.BatchSize = EmailJobs.Batch;
+        }
+        Assert.Equal(5, mail.Sent.Count);
+        Assert.Equal((50, 10, 40), (EmailJobs.Batch, EmailJobs.MaxBatches, EmailJobs.SweepSeconds));
+    }
+
+    [Fact]
+    public async Task ATickStopsAfterTenBatches()
+    {
+        using var mail = new FakeMail();
+        var (asha, bikash, project) = await World();
+        for (var number = 0; number < 12; number++)
+        {
+            var issue = await MakeIssue(project, $"Task {number}", bikash.Id);
+            await Notify(_mailSettings, "assigned", bikash, asha, project, issue, Payload(project, issue));
+        }
+        EmailJobs.BatchSize = 1;
+        try
+        {
+            Assert.Equal(EmailJobs.MaxBatches, (int)(await EmailJobs.SweepEmailAsync(_mailSettings, _log))["sent"]!);
+            Assert.Equal(2, (int)(await EmailJobs.SweepEmailAsync(_mailSettings, _log))["sent"]!);
+        }
+        finally
+        {
+            EmailJobs.BatchSize = EmailJobs.Batch;
+        }
+        Assert.Equal(12, mail.Sent.Count);
+    }
+
+    /// <summary>Asha and Bikash both get the daily summary and each has one thing in it.</summary>
+    private async Task TwoDailyReaders()
+    {
+        var (asha, bikash, project) = await World();
+        await SetMode(asha, "daily");
+        await SetMode(bikash, "daily");
+        var one = await MakeIssue(project, "One", bikash.Id);
+        await Notify(_mailSettings, "assigned", bikash, asha, project, one, Payload(project, one));
+        var two = await MakeIssue(project, "Two", asha.Id);
+        await Notify(_mailSettings, "assigned", asha, bikash, project, two, Payload(project, two, "Bikash"));
+    }
+
+    private async Task<Dictionary<string, string>> States()
+    {
+        await using var db = Env.Db();
+        return await (from n in db.Notifications join u in db.Users on n.UserId equals u.Id select new { u.Email, n.EmailState })
+            .ToDictionaryAsync(r => r.Email, r => r.EmailState);
+    }
+
+    [Fact]
+    public async Task ARefusedAddressDoesNotHoldUpTheDailySummary()
+    {
+        using var mail = new FakeMail();
+        await TwoDailyReaders();
+        mail.FailFor.Add("bikash@example.com"); // first in line
+        await using (var db = Env.Db())
+        {
+            var result = await EmailJobs.SendDigestsAsync(db, _mailSettings);
+            await db.SaveChangesAsync();
+            Assert.Equal((1, 1, 2), ((int)result["sent"]!, (int)result["refused"]!, (int)result["notifications"]!));
+        }
+        Assert.Equal(["asha@example.com"], mail.Sent.Select(m => m.To.Mailboxes.Single().Address));
+        Assert.Equal(new Dictionary<string, string> { ["bikash@example.com"] = "failed", ["asha@example.com"] = "sent" }, await States());
+        await using (var db = Env.Db())
+        {
+            var refused = await db.Notifications.SingleAsync(n => n.EmailState == "failed");
+            Assert.Contains("no such user", refused.LastError);
+            Assert.Null(refused.SentAt);
+            Assert.NotNull((await db.Notifications.SingleAsync(n => n.EmailState == "sent")).SentAt);
+            Assert.Equal(0, (int)(await EmailJobs.SendDigestsAsync(db, _mailSettings))["notifications"]!);
+        }
+    }
+
+    [Fact]
+    public async Task ALostConnectionNeverSendsASummaryTwice()
+    {
+        using var mail = new FakeMail { DropAfter = 1 };
+        await TwoDailyReaders();
+        await using (var db = Env.Db())
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await Assert.ThrowsAsync<Core.Mail.MailConnectionException>(() => EmailJobs.SendDigestsAsync(db, _mailSettings));
+            await transaction.RollbackAsync(); // what the job runner does when a task fails
+        }
+        Assert.Equal(new Dictionary<string, string> { ["bikash@example.com"] = "sent", ["asha@example.com"] = "digest" }, await States());
+        // The failure is on the status page although the run was rolled back.
+        await using (var db = Env.Db())
+        {
+            var health = await db.JobRuns.SingleAsync(r => r.Job == "email_health");
+            Assert.Equal("failed", health.Status);
+            Assert.Contains("connection lost", health.Error);
+        }
+        mail.DropAfter = null;
+        await using (var db = Env.Db())
+        {
+            Assert.Equal(1, (int)(await EmailJobs.SendDigestsAsync(db, _mailSettings))["sent"]!); // the retry
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(["bikash@example.com", "asha@example.com"], mail.Sent.Select(m => m.To.Mailboxes.Single().Address));
+        Assert.Equal(new Dictionary<string, string> { ["bikash@example.com"] = "sent", ["asha@example.com"] = "sent" }, await States());
+    }
+
+    [Fact]
     public async Task DailyDigestRunsOncePerDay()
     {
         using var mail = new FakeMail();

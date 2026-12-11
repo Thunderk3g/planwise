@@ -104,6 +104,12 @@ public sealed record Settings
     public string AppConnectionString =>
         Data.PlanwiseDb.ConnectionString(this, "planwise_app", AppPassword, DbMaxConnections, waitSeconds: DbPoolWaitSeconds);
 
+    /// <summary>The worker does one thing at a time: three connections at most, whatever the API's pool is.</summary>
+    public const int WorkerPoolSize = 3;
+
+    public string WorkerConnectionString =>
+        Data.PlanwiseDb.ConnectionString(this, "planwise_app", AppPassword, WorkerPoolSize, "planwise-worker", DbPoolWaitSeconds);
+
     public string OwnerConnectionString => OwnerPassword is null
         ? throw new InvalidOperationException("PLANWISE_OWNER_PASSWORD is required to run migrations")
         : Data.PlanwiseDb.ConnectionString(this, "planwise_owner", OwnerPassword, 2, "planwise-migrate");

@@ -12,6 +12,8 @@ public sealed class FakeMail : IDisposable
     public List<MimeMessage> Sent { get; } = [];
     public HashSet<string> FailFor { get; } = [];
     public bool RefuseConnection { get; set; }
+    /// <summary>After this many messages the connection is lost (every later send fails).</summary>
+    public int? DropAfter { get; set; }
     private readonly Func<Settings, CancellationToken, Task<IMailSender>> _previous;
 
     public FakeMail()
@@ -32,6 +34,8 @@ public sealed class FakeMail : IDisposable
         public Task SendAsync(MimeMessage message, CancellationToken ct = default)
         {
             var to = message.To.Mailboxes.First();
+            if (owner.DropAfter is { } limit && owner.Sent.Count >= limit)
+                throw new MailKit.ServiceNotConnectedException("connection lost");
             if (owner.FailFor.Contains(to.Address))
                 throw new SmtpCommandException(SmtpErrorCode.RecipientNotAccepted, SmtpStatusCode.MailboxUnavailable, to, "no such user");
             owner.Sent.Add(message);

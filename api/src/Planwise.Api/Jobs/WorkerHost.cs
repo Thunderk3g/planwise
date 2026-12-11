@@ -20,6 +20,7 @@ public static class WorkerHost
     {
         using var factory = Logging.CreateFactory(settings);
         var log = factory.CreateLogger("planwise.worker");
+        EmailJobs.Log = factory.CreateLogger("planwise.email");
         Security.UseFastHashing(settings.FastPasswordHashing && settings.IsTest);
         using var stop = new CancellationTokenSource();
         void Stop(PosixSignalContext context)
