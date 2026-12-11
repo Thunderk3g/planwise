@@ -87,6 +87,8 @@ async def add_part(
     ctx: Ctx = require("meeting.upload"),
 ) -> dict[str, Any]:
     """Raw body: one numbered part of the recording, under 1 MB."""
+    # No database connection is held while the part arrives over a slow connection.
+    await anyio.to_thread.run_sync(ctx.db.commit)
     data = await request.body()
     return await anyio.to_thread.run_sync(service.add_part, ctx, seq, data)
 

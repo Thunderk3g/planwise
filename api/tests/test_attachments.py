@@ -175,6 +175,26 @@ def test_uploads_stop_at_25_mb(people) -> None:
     assert upload(asha, big, "big.pdf").status_code == 413
 
 
+def test_no_database_connection_is_held_while_a_file_arrives(
+    app: FastAPI, people, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A slow upload must not keep one of the pool's few connections (or leave a transaction
+    idle until Postgres ends it)."""
+    from app.services import attachments as files
+
+    asha, *_ = people
+    held: list[int] = []
+    receive = files.receive_to_temp
+
+    async def watched(settings, chunks):
+        held.append(app.state.db.engine.pool.checkedout())
+        return await receive(settings, chunks)
+
+    monkeypatch.setattr(files, "receive_to_temp", watched)
+    assert upload(asha, PNG, "shot.png").status_code == 201
+    assert held == [0]
+
+
 def test_daily_cap_and_disk_guard(app: FastAPI, db: Session) -> None:
     from app.main import create_app
 

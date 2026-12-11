@@ -404,6 +404,24 @@ def test_parts_arrive_in_order(team: dict[str, Any], settings: Settings, outside
     assert admin.post(f"{base}/finish").status_code == 409
 
 
+def test_no_database_connection_is_held_while_a_part_arrives(
+    app: FastAPI, team: dict[str, Any], outside: Outside, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin: Api = team["admin"]
+    set_up(admin)
+    meeting_id = new_meeting(admin)["id"]
+    held: list[int] = []
+    add_part = service.add_part
+
+    def watched(ctx: Any, seq: int, data: bytes) -> dict[str, Any]:
+        held.append(app.state.db.engine.pool.checkedout())  # the body has just been read
+        return add_part(ctx, seq, data)
+
+    monkeypatch.setattr(service, "add_part", watched)
+    assert send(admin, meeting_id, 0, tone(1)).json() == {"next_seq": 1}
+    assert held == [0]
+
+
 def test_size_and_monthly_limits(
     app: FastAPI, team: dict[str, Any], db: Session, outside: Outside
 ) -> None:

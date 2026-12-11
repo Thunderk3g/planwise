@@ -92,6 +92,9 @@ async def upload(
     settings = ctx.settings
     await anyio.to_thread.run_sync(files.check_disk, settings)
     await anyio.to_thread.run_sync(files.check_daily_cap, ctx.db, settings, ctx.actor.user_id)
+    # Give the database connection back while the file arrives. A slow upload would hold
+    # one of the few pooled connections, and Postgres ends a transaction left idle for 60 s.
+    await anyio.to_thread.run_sync(ctx.db.commit)
     temp, size, sha = await files.receive_to_temp(settings, request.stream())
     name = request.headers.get("x-filename", "file")
     return await anyio.to_thread.run_sync(files.store_upload, ctx, temp, size, sha, name)
