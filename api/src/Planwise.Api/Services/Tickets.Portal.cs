@@ -19,7 +19,29 @@ public static partial class Tickets
         [MaxLength(1000)] public required string Title { get; set; }
         [MaxLength(200_000)] public string? Description { get; set; }
         /// <summary>Made up by the client, one per form it sends: the same id again gets the same ticket.</summary>
-        [MinLength(8), MaxLength(64), RegularExpression("^[A-Za-z0-9_-]+$")] public string? RequestId { get; set; }
+        [RequestId] public string? RequestId { get; set; }
+    }
+
+    /// <summary>
+    /// 8 to 64 letters, digits, <c>-</c> or <c>_</c>. One rule instead of three, because only
+    /// the first one a value breaks is named: its length, then its characters.
+    /// </summary>
+    [AttributeUsage(AttributeTargets.Property)]
+    public sealed class RequestIdAttribute : ValidationAttribute
+    {
+        public const int Shortest = 8, Longest = 64;
+        public const string Pattern = "^[A-Za-z0-9_-]+$";
+
+        protected override ValidationResult? IsValid(object? value, ValidationContext validationContext)
+        {
+            if (value is not string text) return ValidationResult.Success;
+            var length = Text.CodePoints(text);
+            if (length < Shortest) return new ValidationResult($"String should have at least {Shortest} characters");
+            if (length > Longest) return new ValidationResult($"String should have at most {Longest} characters");
+            return text.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
+                ? ValidationResult.Success
+                : new ValidationResult($"String should match pattern '{Pattern}'");
+        }
     }
 
     /// <summary>How long a request id sent with a new ticket is remembered.</summary>

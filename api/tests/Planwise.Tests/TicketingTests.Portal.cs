@@ -79,6 +79,16 @@ public partial class TicketingTests
 
         foreach (var bad in new[] { "short", "has spaces in it", new string('x', 65), "" })
             Assert.Equal("request_id", await FirstField(await desk.RequesterApi.Post("/portal/desks/IT/tickets", Form(bad))));
+        // Only the first rule an id breaks is named: three spaces are too short, and no more is said.
+        var spaces = await desk.RequesterApi.Post("/portal/desks/IT/tickets", Form("   "));
+        var problems = (await spaces.Json())["error"]!["details"]!["fields"]!.AsArray();
+        Assert.Equal("String should have at least 8 characters", Assert.Single(problems)!["problem"]!.GetValue<string>());
+        var wrongCharacters = await desk.RequesterApi.Post("/portal/desks/IT/tickets", Form("has spaces in it"));
+        Assert.Equal("String should match pattern '^[A-Za-z0-9_-]+$'",
+            Assert.Single((await wrongCharacters.Json())["error"]!["details"]!["fields"]!.AsArray())!["problem"]!.GetValue<string>());
+        var tooLong = await desk.RequesterApi.Post("/portal/desks/IT/tickets", Form(new string(' ', 65)));
+        Assert.Equal("String should have at most 64 characters",
+            Assert.Single((await tooLong.Json())["error"]!["details"]!["fields"]!.AsArray())!["problem"]!.GetValue<string>());
         // The shortest and the longest id, and every character an id may hold.
         await desk.RequesterApi.Post("/portal/desks/IT/tickets", Form("abcd_-09")).Ok(HttpStatusCode.Created);
         await desk.RequesterApi.Post("/portal/desks/IT/tickets", Form(new string('Z', 64))).Ok(HttpStatusCode.Created);
@@ -424,5 +434,39 @@ public partial class TicketingTests
         Assert.Equal(["view", "request_type_id", "cursor", "limit", "client_id", "level"],
             (await response.Json())["error"]!["details"]!["fields"]!.AsArray().Select(f => f!["field"]!.GetValue<string>()));
         Assert.Equal("client_id", await FirstField(await desk.AgentApi.Get("/projects/IT/queue?client_id=x")));
+    }
+
+    [Fact]
+    public async Task ARequesterReplyTellsTheAssigneeAndEveryoneWhoWroteOnTheTicket()
+    {
+        // docs/ticketing.md, lifecycle 3. An internal note counts as writing on the ticket.
+        // Someone who only follows it is not told, and a ticket with no assignee on which
+        // nobody from the desk has written tells no one.
+        var desk = await SetUp();
+        await Raise(desk);
+
+        async Task<List<Guid>> ToldByAReply()
+        {
+            await using (var db = Env.Db()) await db.Notifications.ExecuteDeleteAsync(Ct);
+            await desk.RequesterApi.Post("/portal/tickets/IT-1/comments", new { body = "Any news?" }).Ok(HttpStatusCode.Created);
+            await using var check = Env.Db();
+            var notes = await check.Notifications.ToListAsync(Ct);
+            Assert.All(notes, note => Assert.Equal("commented", note.Kind));
+            return [.. notes.Select(note => note.UserId).Order()];
+        }
+
+        Assert.Empty(await ToldByAReply()); // no assignee, and only the requester has written
+
+        await desk.AdminApi.Post("/issues/IT-1/follow").Ok();
+        Assert.Empty(await ToldByAReply()); // following is for status changes
+
+        await desk.AgentApi.Post("/issues/IT-1/comments", new { body_md = "Ask for the asset tag", is_internal = true }).Ok(HttpStatusCode.Created);
+        Assert.Equal([desk.Agent.Id], await ToldByAReply());
+
+        await using (var db = Env.Db())
+        {
+            await db.Issues.ExecuteUpdateAsync(s => s.SetProperty(i => i.AssigneeId, desk.Admin.Id), Ct);
+        }
+        Assert.Equal(new[] { desk.Admin.Id, desk.Agent.Id }.Order(), await ToldByAReply());
     }
 }
