@@ -222,11 +222,7 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
         <SwitchField label="Only my tasks" checked={mine} disabled={!show.tasks} onCheckedChange={setMine} className="items-center" />
         <SwitchField label="Hide done" checked={hideDone} disabled={!show.tasks} onCheckedChange={setHideDone} className="items-center" />
       </FilterBar>
-      {cut ? (
-        <p className="text-sm text-muted-foreground" role="status">
-          {cut}
-        </p>
-      ) : null}
+      {cut ? <Alert variant="warning">{cut}</Alert> : null}
       {nothing ? (
         <EmptyState compact icon={<CalendarDaysIcon />} title="Nothing is switched on">
           Choose Tasks, Events or Reminders above to see them here.

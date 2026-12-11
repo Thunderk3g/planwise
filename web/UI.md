@@ -2,35 +2,40 @@
 
 The web app is built from [shadcn/ui](https://ui.shadcn.com) components (the `new-york` style
 on the unified `radix-ui` package), themed with Planwise's own colours. This file says which
-component to use for which job, how a page is put together, how to convert a page that has
-not been converted yet, and how to keep the tests passing while you do.
+component to use for which job, how a page is put together, and how to keep the tests passing
+when you add or change one. Every page is built this way: the staff app, the admin pages and
+the help portal.
 
 Read sections 1 to 4, then the checklist in section 14. The rest is reference.
 
 Contents: 1 Where things live · 2 Rules that do not bend · 3 Theme · 4 Which component for
 which job · 5 Page anatomy · 6 Buttons · 7 Forms · 8 Selects · 9 Tables and lists ·
 10 Tabs · 11 Feedback · 12 Loading, empty, error · 13 Words, phones, dark, keyboard ·
-14 Checklist for converting a page · 15 Tests · 16 The shell · 17 What is converted ·
-18 What remains, in three groups
+14 Checklist for a new or changed page · 15 Tests · 16 The shells · 17 The areas of the app
 
 ## 1. Where things live
 
 | Path | What it holds |
 | --- | --- |
 | `src/components/ui/*` | The shadcn components. Copied from the shadcn registry, with small Planwise changes marked by a `// Planwise:` comment. Treat them as a library: do not restyle them for one page. |
-| `src/components/page.tsx` | `PageHeader`, `Breadcrumbs`, `Section`, `StatStrip`, `EmptyState`, the skeletons, `ErrorState`. |
+| `src/components/page.tsx` | `PageHeader`, `Breadcrumbs`, `PageIntro`, `Section`, `StatStrip`, `EmptyState`, the skeletons, `ErrorState`. |
 | `src/components/form.tsx` | `Field`, `PasswordInput`, `CheckboxField`, `SwitchField`, `ChoiceCards`, `FormSection`, `FormActions`. |
+| `src/components/commit-inputs.tsx` | For a control that saves the moment it changes: `SavedDateInput`, `ChoiceSelect` (a `NativeSelect`), `useHeldChoice` (for a Radix `Select`). Section 8. |
 | `src/components/modal.tsx` | `Modal`: the usual dialog (title, description, content). |
 | `src/components/confirm-dialog.tsx` | `ConfirmDialog` and `useConfirm()`: "are you sure?". |
 | `src/lib/notify.ts` | `notify.success / error / info`: toasts. |
-| `src/components/data-table.tsx` | `DataTable`, `TableCard`, `SortableHead`, `RowActions`. |
-| `src/components/filter-bar.tsx` | `FilterBar`, `FilterSelect`. |
+| `src/lib/focus-return.ts` | Puts the focus back on what opened a dialog. `DialogContent`, `AlertDialogContent` and `DropdownMenuItem` use it; pages do nothing. Section 11. |
+| `src/components/data-table.tsx` | `DataTable`, `TableCard`, `SortableHead`, `RowActions`, `ListMore`. |
+| `src/components/filter-bar.tsx` | `FilterBar`, `FilterSelect`, `FilterNativeSelect`, `FilterDate`. |
+| `src/components/issue/filters.tsx` | `useUrlFilters` (filters kept in the address of the page) and `IssueFilters`, the filter row of every list of items. |
 | `src/components/nav-tabs.tsx` | `NavTabs`: tabs that are pages (real links). |
 | `src/components/settings.tsx` | `SettingsLayout`, `SettingsSection`. |
+| `src/components/route-error.tsx` | `RouteError`, `RouteNotFound`, `NotFoundFrame`: what `error.tsx` and `not-found.tsx` show. Section 12. |
 | `src/components/user-avatar.tsx` | `UserAvatar`: a person as a coloured circle. |
 | `src/components/issue/bits.tsx` | `StatusBadge`, `StatusDot`, `PriorityIcon`, `PriorityLabel`, `TypeIcon`, `TypeLabel`, `LabelChip`, `Person`, `DueDate`, `IssueLink`. |
 | `src/components/issue/detail.tsx` | `Detail`: one labelled fact in a side panel. |
-| `src/components/shell/*`, `src/components/app-shell.tsx` | The frame around every signed-in page (section 16). |
+| `src/components/tickets/bits.tsx` | Help desk: `LevelBadge`, `LevelSelect`, `SlaBadge`, `WaitingOnBadge`, `Stars`. |
+| `src/components/shell/*`, `src/components/app-shell.tsx`, `src/components/tickets/portal-shell.tsx` | The frame around every signed-in page: the staff app's and the help portal's (section 16). |
 | `src/app/globals.css` | The theme tokens, light and dark. |
 
 Icons come from `lucide-react`. Import the names that end in `Icon` (`PlusIcon`, `Trash2Icon`).
@@ -49,7 +54,7 @@ Icons come from `lucide-react`. Import the names that end in `Icon` (`PlusIcon`,
   and import primitives from `"radix-ui"` (`import { Dialog as DialogPrimitive } from "radix-ui"`).
   Add npm packages with an exact version and keep `package-lock.json` in step
   (`npx --yes npm@11 install --package-lock-only --save-exact <pkg>@<version>`, then `npm ci`).
-- **A conversion changes structure and components, nothing else.** Do not change API calls,
+- **A restyle changes structure and components, nothing else.** Do not change API calls,
   query keys, routes, data logic or what a person is allowed to do. Do not remove or hide a
   feature. Planwise should still look like Planwise.
 - **The "Built by Wisp-tech" credit stays.** `scripts/check-attribution.sh` (run it from the
@@ -75,7 +80,7 @@ Use the token classes, never a raw colour, so light and dark both work.
 | `bg-secondary`, `bg-muted`, `text-muted-foreground` | Quiet surfaces and secondary text (it passes AA on white and on card). |
 | `bg-accent` | Hover and keyboard highlight. |
 | `bg-selected text-selected-foreground` | The current item in a menu or a chosen card. |
-| `text-destructive`, `bg-destructive/10`, `border-destructive/50` | Errors and deleting. (`text-danger` is the old name; it still works, but write `destructive` in converted code.) |
+| `text-destructive`, `bg-destructive/10`, `border-destructive/50` | Errors and deleting. |
 | `text-success`, `text-warning`, `text-info` | Done, needs attention, information. |
 | `border`, `border-input` | Dividers; the clearer edge of a form control. |
 | `ring-ring/50` with `ring-[3px]` | The focus ring. Every component has it; copy it when you build a custom control: `outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50`. |
@@ -96,13 +101,15 @@ Spacing and type:
   (CardTitle), body `text-sm`, help text `text-sm text-muted-foreground`, small meta
   `text-xs text-muted-foreground`. Item keys are `font-mono text-xs text-muted-foreground`.
 - One `<h1>` per page. Card and section titles are `<h2>` (CardTitle takes `as` if a card
-  sits inside a section and needs `h3`).
+  sits inside a section and needs `h3`). An `EmptyState`'s title is a heading too: `h2` by
+  default, `headingLevel="h3"` inside a `Section` or a card with its own title.
 
 ## 4. Which component for which job
 
 | You need | Use | Not |
 | --- | --- | --- |
 | The top of a page | `PageHeader` (title, description, actions, optional `breadcrumbs`) | a hand-made `<h1>` row |
+| The first line of a page under a tab bar (Admin, a project) | `PageIntro` (a sentence, and the page's actions on the right) | a second `PageHeader` |
 | A titled part of a page | `Section`, or a `Card` with `CardHeader` / `CardTitle` / `CardDescription` / `CardAction` | bare `<h2>` plus divs |
 | A row of figures | `StatStrip` | a grid of cards |
 | A button | `Button` (section 6) | `<button className=...>` |
@@ -113,6 +120,7 @@ Spacing and type:
 | One of a few options, each needing a line of explanation | `ChoiceCards` | toggle buttons |
 | One of a short list (up to about 15), especially with a colour or icon | `Select` (Radix) | |
 | One of a long list, or people, projects, tasks | `NativeSelect` | Radix Select |
+| A date or a select that saves the moment it changes | `SavedDateInput`, `ChoiceSelect`, or a `Select` with `useHeldChoice` (section 8) | `onChange` that saves on every key |
 | Several of a list | `Popover` + `Checkbox` rows (see `LabelPicker` in `issue/fields.tsx`) | a multi-select |
 | A dialog with a form | `Modal` + `FormActions` | `Dialog` parts by hand, unless it is unusual |
 | "Are you sure?" | `useConfirm()` or `ConfirmDialog` | `window.confirm`, or inline "Yes / No" links |
@@ -120,12 +128,13 @@ Spacing and type:
 | A problem the person must read or act on | `Alert` (`variant="destructive"`, `"warning"`, `"info"`, `"success"`), with `AlertActions` for its buttons | a toast |
 | A table | `DataTable`, or `Table` parts + `SortableHead` + `RowActions` | `<table>` with classes |
 | Everything you can do to a row | `RowActions` (a "⋯" `DropdownMenu`) | a row of small buttons |
-| Filters above a list | `FilterBar` + `FilterSelect` + `SwitchField` | toggle-button groups |
+| Filters above a list | `FilterBar` + `FilterSelect` / `FilterNativeSelect` / `FilterDate` + `SwitchField` | toggle-button groups, or a label above each control |
+| "Showing 100 of 240" and "Show more" | `more` on `DataTable`, or `ListMore` under a list | a bare "Load more" button |
 | Tabs that are pages | `NavTabs` | buttons with `role="tab"` |
 | Tabs inside one page | `Tabs`, `TabsList variant="line"`, `TabsTrigger`, `TabsContent` | hand-made tablist |
 | A status | `StatusBadge` (a `Badge` with `variant={status.category}`) | coloured text |
 | A fact that is not a status (a role, a group, a count) | `Badge` (default lozenge, or `variant="outline"`) | |
-| A person | `UserAvatar` with the name beside it; `Person` for an assignee | the old `Avatar` from `issue/bits` |
+| A person | `UserAvatar` with the name beside it; `Person` for an assignee | initials drawn by hand |
 | A menu on a button | `DropdownMenu` | a positioned div |
 | Something that opens next to a button and holds controls | `Popover` | a positioned div with a mousedown listener |
 | A hint on an icon-only button | `title` and `aria-label`, or `Tooltip` | nothing |
@@ -133,6 +142,7 @@ Spacing and type:
 | Loading a page / list / table / card | `PageSkeleton`, `ListSkeleton`, `TableSkeleton`, `CardSkeleton`, `CardGridSkeleton`, or `Skeleton` shapes | "Loading…" text (`Loading` is only for a small wait inside a menu or panel) |
 | Nothing to show | `EmptyState` | a grey sentence, for a whole page or list |
 | A request failed | `ErrorState` with `onRetry` | |
+| A refresh failed, but the page still has what it loaded before | Keep showing it, with an `Alert variant="warning"` above ("Can't refresh the queue right now") | replacing the page with an error |
 | Progress of an upload, on its own line | `Progress` from `ui/progress` | `<progress>` |
 | "42% complete" inside a row or heading | `Progress` from `components/project/planning` (it is made of spans) | `ui/progress` (a block element) |
 
@@ -162,8 +172,20 @@ Spacing and type:
   Deleting: last in a menu after a separator, or alone at the bottom of a panel, in red.
 - **Breadcrumbs** on pages that are inside something: `breadcrumbs={[{ label: "Projects",
   href: "/projects" }, { label: project.name }]}`. The last crumb is the current page and
-  has no link. Pages under `/p/KEY` already get the project header from `ProjectFrame`; they
-  do not add their own `PageHeader`.
+  has no link.
+- **Pages under a tab bar** (`/p/KEY/...`, `/admin/...`) already have their title from the
+  frame around them (`ProjectFrame`, the admin layout). They do not add a `PageHeader`; they
+  start with `PageIntro`: one sentence that says what the page is for, and the page's actions
+  on the right, main action last.
+
+  ```tsx
+  <PageIntro actions={<Button onClick={...}><PlusIcon aria-hidden />New team</Button>}>
+    Teams are groups of people you can add to a project in one step.
+  </PageIntro>
+  ```
+- **`Section`** is a titled part of a page that is not a card: an `<h2>`, an optional
+  description, `actions` on the right, then the content. The actions stay on the right
+  however long the description is. `SettingsSection` does the same for a card (`action`).
 - **Width.** Lists, tables and boards use the full width. A page that is mostly a form or
   prose is capped: `max-w-3xl` (`SettingsLayout` does this).
 
@@ -204,8 +226,8 @@ the error. Always spread `props` on the control. The control can be `Input`, `Te
 `NativeSelect`, a `SelectTrigger`, or a custom control that accepts `id`,
 `aria-describedby` and `aria-invalid`.
 
-- Mark the few optional fields with `optional` (it adds "(optional)"); do not mark the
-  required ones with an asterisk.
+- Mark the few optional fields with `optional` (it adds " (optional)" after the label); do
+  not mark the required ones with an asterisk.
 - A hint says what to type, with an example. An error says what is wrong and how to fix it,
   in the field (`error=`), from `fieldErrors(mutation.error)`. An error that belongs to no
   field goes in an `<Alert variant="destructive">` above the buttons.
@@ -216,6 +238,11 @@ the error. Always spread `props` on the control. The control can be `Input`, `Te
 - Two fields side by side: `grid gap-4 sm:grid-cols-2`. They stack on a phone.
 - A setting that saves the moment it changes (a `Switch`, a `Select` in a settings card, a
   field in the item's Details panel) has no Save button; confirm it with `notify.success`.
+  Dates and selects that save this way use the controls in `commit-inputs.tsx` (section 8).
+- A long text a person may lose (a comment, a page, a request) keeps a draft in the browser
+  (`useTextDraft` / `useDraft` in `lib/drafts.ts`). When one comes back, say so in an
+  `Alert variant="info"` under the box. On a ticket the draft remembers whether it was a
+  reply or an internal note; an internal note that comes back says so in a warning.
 - `Detail` (`components/issue/detail.tsx`) is `Field compact` for a side panel: pass a
   function for a control, plain children for a read-only value.
 
@@ -266,6 +293,26 @@ styles the `<select>`; `wrapperClassName` sizes the box around it.
 When unsure: more than about 15 options, or the options are user data that grows, means
 `NativeSelect`.
 
+**Controls that save at once** (`components/commit-inputs.tsx`). A date typed part by part,
+a `<select>` walked with the arrow keys and a closed Radix `Select` that jumps while letters
+are typed all report every value they pass. When each of those is a save, the server gets
+several, with history entries and emails for values nobody chose. So:
+
+- A date: `<SavedDateInput value={due} onSave={(day) => ...} />`. It saves once, when the
+  date is whole or emptied, on blur or Enter.
+- A `NativeSelect`: `<ChoiceSelect value={id} onChoose={(id) => ...}>` with `<option>`
+  children. A click saves at once; arrow keys save where the person stops (blur, Enter, or a
+  short pause).
+- A Radix `Select`: `const held = useHeldChoice(value, onChoose)`, then
+  `<Select {...held.select}>` and `<SelectTrigger {...held.trigger}>`. A choice from the open
+  list saves at once; letters typed on the closed button are held until the person stops.
+  `StatusSelect`, `PrioritySelect`, `TypeSelect`, `RoleSelect`, `LevelSelect` and
+  `EmailModeSelect` are built this way: use them.
+
+The same goes for filters kept in the address (`FilterDate` does it). A change that moves
+something between customers (a person's client) is not saved from a select at all: it is a
+dialog with Save, and the dialog says what Save will do.
+
 ## 9. Tables and lists
 
 `DataTable` for a plain table:
@@ -305,12 +352,32 @@ When unsure: more than about 15 options, or the options are user data that grows
   Home's "My tasks" and the item page's sub-tasks are examples.
 - An empty table says what would be here and what to do next, with the button that does it
   when the person is allowed to.
+- **Totals**: give columns a `footer` ("Total" in the first, the sums in the others) and the
+  table gets a totals row. `header` can be an element when a heading needs more than words.
+- **A list that is not whole** says so. `more={{ shown, total, noun: "targets", onMore,
+  loading }}` on `DataTable` draws "Showing 100 of 240 targets." and "Show more" at the foot
+  of the card; `ListMore` is the same line for a list that is not a `DataTable`. Without
+  `total` (the server pages by cursor) it reads "Showing the first 50 items."; without
+  `onMore` there is no button, and `note` says what to do instead ("Choose a shorter
+  period"). A list the server cuts without paging gets an `Alert variant="warning"` above it
+  (`cutNote` in `lib/caps.ts` writes the sentence), or the same sentence as a hint under the
+  picker it shortens.
 
-Filters: `FilterBar` (it shows "Clear filters" as soon as `active` is true) with one
-`FilterSelect` per filter (the button reads "Group: Marketing") and `SwitchField` for an
-on/off filter. A filter over a long list (assignee, project) is a `NativeSelect` with an
-`aria-label`. When the filters leave nothing, show a compact `EmptyState` with a "Clear
-filters" button.
+Filters: `FilterBar` (it shows "Clear filters" as soon as `active` is true). Every filter is
+one box that says what it filters, so no filter needs a label above it:
+
+- `FilterSelect`: a short, fixed list. The button reads "Group: Marketing"; options can carry
+  a dot or an icon (`icon`). `value` is `null` for "all".
+- `FilterNativeSelect`: a long list, or people, projects, clients. `<option>` children; the
+  empty value means "no filter".
+- `FilterDate`: a date ("Due from: 12/01/2027"). It reports a date once, when it is whole.
+- `SwitchField` for an on/off filter, at the end.
+
+A filter that narrows the list is outlined in the primary colour. With more than three
+filters pass `collapsible` (and `count`): on a phone the row folds behind one "Filters"
+button. Keep filters in the address with `useUrlFilters`, so a filtered list can be
+bookmarked and sent as a link. When the filters leave nothing, show a compact `EmptyState`
+with a "Clear filters" button.
 
 ## 10. Tabs
 
@@ -318,7 +385,11 @@ filters" button.
   with its own address; the current one has `aria-current="page"`. Tests find them with
   `getByRole("link", { name: "Board" })`. A tab is current when the path matches; `exact`
   limits that to the path itself, and `current` lets the page decide (for tabs told apart
-  by a query string, like `?tab=members`).
+  by a query string, like `?tab=members`). On a narrow screen the row scrolls sideways and
+  brings the current tab into view.
+- **A second row of tabs under the first** (a project's Settings has its own tabs under the
+  project's): `<NavTabs level={2}>`. They are quieter pills, so it is clear which row is the
+  project's and which belongs to the page.
 - **Tabs inside a page** (Comments / Time / History on an item): `Tabs` with
   `TabsList variant="line"`. These have the roles `tablist`, `tab` and `tabpanel`; only the
   chosen panel is mounted.
@@ -350,6 +421,12 @@ it can be undone. The confirm button repeats the verb ("Delete", "Remove", "Arch
 "OK" or "Yes". Use the `ConfirmDialog` component instead of the hook when the dialog should
 stay open while the request runs and show its error (deleting an item does this).
 
+**Focus comes back.** When a `Modal`, a `ConfirmDialog` or a `useConfirm()` question closes,
+the focus returns to the button that opened it, also when that was an item in a row's "⋯"
+menu (the focus then returns to the "⋯" button). This is built into `DialogContent`,
+`AlertDialogContent` and `DropdownMenuItem`; a page does not manage focus itself. If the
+opener is gone (the row was deleted), the focus is left to the browser.
+
 ## 12. Loading, empty, error
 
 - **Loading**: a skeleton with roughly the shape and height of what is coming, so nothing
@@ -359,7 +436,16 @@ stay open while the request runs and show its error (deleting an item does this)
   to do, and the action if the person may take it. Say who can help when they may not ("Ask
   a project admin to add you"). `compact` inside a card.
 - **Error**: `ErrorState error={query.error} onRetry={() => void query.refetch()}`. Pass
-  `what="the project MKT"` on pages where a 404 means "not found or not a member".
+  `what="the project MKT"` on pages where a 404 means "not found or not a member". Show it
+  only when there is nothing to show (`query.error && !query.data`): a page that loaded and
+  then failed to refresh keeps what it has, with a warning `Alert` above.
+- **A page that crashed, or an address that does not exist**: `app/error.tsx`,
+  `app/(app)/error.tsx`, `app/(portal)/error.tsx` and `app/not-found.tsx` render `RouteError`
+  and `RouteNotFound` from `components/route-error.tsx`, inside the shell the person was in
+  (`NotFoundFrame` picks the portal's for a requester), so the menu is still there.
+  `RouteError` is a `PageHeader` with a destructive `Alert` and "Try again"; `RouteNotFound`
+  is an `EmptyState` whose title is the page's `<h1>`. `app/global-error.tsx` is the last
+  resort and uses no components.
 
 ## 13. Words, phones, dark mode, keyboard
 
@@ -386,7 +472,7 @@ stay open while the request runs and show its error (deleting an item does this)
   four main details and folds the rest behind "Show all details").
 - A dialog is nearly full width and scrolls inside itself.
 
-**Dark mode.** Look at every converted screen in dark. If something is unreadable, a raw
+**Dark mode.** Look at every screen in dark. If something is unreadable, a raw
 colour was used where a token should be.
 
 **Keyboard and screen readers.**
@@ -400,34 +486,33 @@ colour was used where a token should be.
 - A page-level shortcut (the "C" key for Create) must ignore key presses inside inputs,
   dialogs, menus and listboxes.
 
-## 14. Checklist for converting a page
+## 14. Checklist for a new or changed page
 
-1. Read the page and list what it does: every request, every action, every state (loading,
-   empty, error, view only, archived). None of that changes.
-2. Replace the top with `PageHeader` (or nothing, under `/p/KEY`). Find the one primary
-   action.
-3. Replace loading text with a skeleton, bare error text with `ErrorState` + `onRetry`, and
-   "nothing here" text with `EmptyState`.
-4. Replace hand-made markup with components, using the table in section 4:
-   - `<label>` + input → `Field`; checkboxes → `CheckboxField` or `SwitchField`;
-   - `<select>`-like controls → `Select` or `NativeSelect` (section 8);
-   - tables → `DataTable` or `Table` parts; button groups used as filters → `FilterBar`;
-   - `window.confirm` and inline "Yes / No" → `useConfirm`;
-   - green "Saved." alerts → `notify.success`;
-   - text arrows, "✕", "+" and emoji → lucide icons;
-   - `text-danger` → `text-destructive`; raw colours → tokens;
-   - the old `Avatar` → `UserAvatar`; `Loading` → a skeleton.
-5. Add feedback to every mutation: a toast on success, an error where the person will see
-   it, a disabled button with "…ing" words while it runs.
+1. List what the page does: every request, every action, every state (loading, empty,
+   error, a failed refresh, view only, archived).
+2. The top is a `PageHeader`, or a `PageIntro` under a tab bar. Find the one primary action.
+3. Loading is a skeleton, a failed first load is `ErrorState` + `onRetry`, nothing to show
+   is an `EmptyState`, a list that is cut says so (`more`, `ListMore`).
+4. Build it from the components in section 4. In particular:
+   - `Field` for every labelled control; `CheckboxField` or `SwitchField` for a yes/no;
+   - `Select` or `NativeSelect` (section 8), and the `commit-inputs` controls where a
+     change saves at once;
+   - `DataTable` or `Table` parts; `FilterBar` with its filter boxes;
+   - `useConfirm` before anything that deletes or cannot be undone (never the browser's
+     own confirm box);
+   - `notify.success` for "saved"; lucide icons; tokens, not raw colours.
+5. Every mutation answers: a toast on success ("Client saved for Rita."), an error where
+   the person will see it, a disabled button with "…ing" words while it runs.
 6. Read every label, hint, empty state and error on the page aloud. Rewrite the ones a new
    colleague would not understand.
-7. Look at it: 1360x900 and 390x844, light and dark, with real data, with no data, and as a
-   viewer. Open every dialog, menu and select. Check the browser console: no CSP
-   violations, no hydration warnings.
-8. Tab through it. Every control reachable, named and visibly focused.
-9. `npm run typecheck && npm run lint && npm run build`, `bash scripts/check-attribution.sh`
-   from the repository root, then the e2e suite. Fix selectors that changed (section 15).
-10. Update the lists in sections 17 and 18 of this file.
+7. Look at it: 1360x900 and 390x844, light and dark, with real data, with no data, as a
+   viewer, and (for the portal) as a requester. Open every dialog, menu and select. Check
+   the browser console: no CSP violations, no hydration warnings.
+8. Tab through it. Every control reachable, named and visibly focused; closing a dialog
+   puts the focus back where it was.
+9. `npm run typecheck && npm run lint && npm test && npm run build`,
+   `bash scripts/check-attribution.sh` from the repository root, then the e2e suite
+   (section 15).
 
 Do not edit the shared files in section 1 to suit one page. If a building block is missing
 something, add it as an option that other pages can use, and say so in your commit message.
@@ -458,7 +543,19 @@ those stable and the tests survive a restyle.
 - **The Create button** in the top bar: `createButton(page)` from the helpers. The Create
   dialog has a "Create" button too, so scope by `banner` or by the dialog.
 - **Dialogs**: `getByRole("dialog", { name: "New project" })`; a confirmation is
-  `getByRole("alertdialog", { name: "Delete this comment?" })`.
+  `getByRole("alertdialog", { name: "Delete this comment?" })`, never the browser's
+  `dialog` event.
+- **A control that saves at once** saves when the person stops, not on every key: after
+  arrow keys or typed letters, press Tab (or wait for the toast) before you count requests.
+  `helpdesk-ticket-panel.spec.ts` shows both ways through a held `Select`.
+- **Filters** are named by their label: `getByLabel("Due from")` for a `FilterDate` or a
+  `FilterNativeSelect` (both take `selectOption` / `fill` and `toHaveValue`), and
+  `getByRole("combobox", { name: "Level" })` with `choose()` for a `FilterSelect`.
+- **Text that is also in a text box.** `getByText(reply)` matches the comment box while the
+  reply is still in it, as well as the posted comment. Wait for the "sent" toast or for the
+  box to be empty, or look inside the list (`getByRole("listitem").filter({ hasText })`).
+- **A page with an empty list has its main button twice** (in the header and in the empty
+  state): use `.first()`.
 - **Toasts** are found by text: `await expect(page.getByText("Status saved.")).toBeVisible()`.
   They are `<li>` elements; a locator like `page.locator("li").filter({ hasText })` can match
   one, so make the text specific.
@@ -477,7 +574,7 @@ those stable and the tests survive a restyle.
 - Keep tests meaningful. When a flow gains a step (a confirmation), add the step to the
   test; do not delete the test.
 
-## 16. The shell
+## 16. The shells
 
 `components/app-shell.tsx` builds the frame from parts in `components/shell/frame.tsx`:
 
@@ -502,106 +599,40 @@ those stable and the tests survive a restyle.
   exist. `ShellNav` takes `isCurrent` for a shell whose places do not nest by path (a ticket
   at `/portal/t/KEY` belongs to "My tickets").
 - Requesters (portal-only accounts) never see the app's frame: `StaffOnly` in
-  `app/(app)/layout.tsx` sends them to `/portal`.
+  `app/(app)/layout.tsx` sends them to `/portal`. Everything a requester can reach is under
+  `app/(portal)`: the help desks and their request types (`/portal`), the request form
+  (`/portal/new`), "My tickets" (`/portal/tickets`), one ticket (`/portal/t/KEY`),
+  notifications (`/portal/notifications`) and "Your settings" (`/portal/settings`, from the
+  user menu). The portal's pages use the same
+  blocks as the staff app, and its settings page asks only what a requester can answer
+  (email updates and the password); it does not link into the staff app.
 - On a wide screen the menu folds to icons (the "Menu" button, or Ctrl/Cmd+B); the choice is
   kept in the `planwise_sidebar` cookie and read on the server in `app/(app)/layout.tsx`, so
   it does not jump on load. Below 1024px the menu is a sheet.
 - The frame keeps the skip link, the system status banner for admins, the session-expiry
   dialogs (`components/session.tsx`), the list of the person's projects, and the credit.
 
-## 17. What is converted
+## 17. The areas of the app
 
-- Shell: `components/app-shell.tsx`, `components/shell/*`, `app/(app)/layout.tsx`,
-  `components/session.tsx`, `components/system-status.tsx`, `components/reminder-alerts.tsx`
-- The help portal's frame only: `components/tickets/portal-shell.tsx`, `app/(portal)/layout.tsx`
-- Auth: `app/(auth)/layout.tsx`, `auth-card.tsx`, `login/page.tsx`, `accept/page.tsx`,
-  `reset/page.tsx`
-- Notifications: `components/bell.tsx`, `app/(app)/notifications/page.tsx`
-- Home: `app/(app)/page.tsx`
-- Projects list: `app/(app)/projects/page.tsx`
-- Project header and tab bar: `components/project/context.tsx`
-- Your settings: `app/(app)/settings/page.tsx`
-- Admin tab bar only: `app/(app)/admin/layout.tsx`
-- The item page, end to end: `app/(app)/i/[issueKey]/page.tsx`, `components/issue/issue-view.tsx`,
-  `bits.tsx`, `detail.tsx`, `fields.tsx`, `comments.tsx`, `attachments.tsx`, `history.tsx`,
-  `planning-panels.tsx`, `create-dialog.tsx`, and `components/markdown-editor.tsx`
-- Project settings: `app/(app)/p/[key]/settings/page.tsx`,
-  `components/project/planning-settings.tsx`, `components/project/workflow-settings.tsx`, and
-  the small pieces they share in `components/project/settings-bits.tsx` (`SettingsList`,
-  `RoleSelect`). The help desk part, `components/tickets/service-desk-settings.tsx`, is group D's
-- A project's Documents, Pages and About: `app/(app)/p/[key]/documents/page.tsx`,
-  `pages/page.tsx`, `about/page.tsx`
-- Calendar: `app/(app)/calendar/page.tsx`, `app/(app)/p/[key]/calendar/page.tsx`,
-  `components/calendar.tsx`, `components/calendar-events.tsx`
-- Reports: `app/(app)/reports/page.tsx`, `reports/project-select.tsx`,
-  `reports/projects/page.tsx`, `reports/status/page.tsx`, `reports/time/page.tsx`,
-  `components/report.tsx`
+Every page is built from the blocks above. This is where each area lives, with what is
+particular to it.
+
+| Area | Files | Worth knowing |
+| --- | --- | --- |
+| Shell, session | `components/app-shell.tsx`, `components/shell/*`, `app/(app)/layout.tsx`, `components/session.tsx`, `components/system-status.tsx`, `components/reminder-alerts.tsx` | Section 16. The session dialogs (signed out, signed in as someone else) are part of the frame. |
+| Auth | `app/(auth)/*` | One `lg` button per page. |
+| Home, My work, Search, Notifications, Your settings | `app/(app)/page.tsx`, `my-work/`, `search/`, `notifications/`, `settings/`, `components/bell.tsx` | Search keeps its filters in the address. |
+| Projects, a project's frame | `app/(app)/projects/page.tsx`, `components/project/context.tsx` | The project's tabs are `NavTabs`; pages under them start with `PageIntro`. |
+| A project's work | `app/(app)/p/[key]/page.tsx` and `components/board/board.tsx` (Board), `list/`, `bugs/`, `tasks/`, `gantt/`, `sprints/`, `dashboard/`, `components/issue/issue-list.tsx`, `components/issue/filters.tsx`, `components/charts.tsx` | The board's "Move to…" is a `ChoiceSelect` and its drag and drop is covered by tests. A failed refresh keeps the cards. |
+| The item page | `app/(app)/i/[issueKey]/page.tsx`, `components/issue/*`, `components/markdown-editor.tsx` | Details save at once (section 8). On a ticket, the reply or internal note switch is part of the comment's draft. |
+| Documents, Pages, About, Meetings, Time | `app/(app)/p/[key]/documents/`, `pages/`, `about/`, `meetings/`, `time/`, `components/meetings/*` | Recording is a `Modal` with `dismissible={false}` while it records. |
+| Project settings | `app/(app)/p/[key]/settings/page.tsx`, `components/project/*-settings.tsx`, `settings-bits.tsx`, `components/tickets/service-desk-settings.tsx` | Second-level `NavTabs`; one `SettingsSection` per subject. |
+| Calendar, Reports, Timesheet, Approvals | `app/(app)/calendar/`, `reports/`, `timesheet/`, `approvals/`, `components/calendar*.tsx`, `components/report.tsx` | Report tables keep their `print:` classes (a report prints as a plain sheet). The month grid keeps its own layout. |
+| Help desk for agents | `app/(app)/p/[key]/queue/page.tsx`, `components/tickets/ticket-panel.tsx`, `components/tickets/bits.tsx`, `components/tickets/queue-data.ts` | The queue's views are in-page `Tabs`; it keeps its tickets through a failed refresh. |
+| Support reports | `app/(app)/support/page.tsx`, `components/support/*` | Tabs told apart by `?tab=`; filters in the address; the SLA report shows 100 targets at a time. |
+| Admin | `app/(app)/admin/*` | People: changing someone's client is a dialog with Save. |
+| The help portal | `app/(portal)/*`, `components/tickets/portal-*.tsx` | Section 16. |
+| Errors | `app/error.tsx`, `app/(app)/error.tsx`, `app/(portal)/error.tsx`, `app/not-found.tsx`, `app/global-error.tsx`, `components/route-error.tsx` | Section 12. |
 
 Shared and finished; change only by agreement: everything in section 1, plus
 `components/project/planning.tsx`, `components/project/avatar.tsx`, `components/brand.tsx`.
-
-Pages not yet converted still work: a codemod moved them to the new component names
-(`NativeSelect`, `Modal`, `Field` from `form`, `variant=` on `Badge` and `Alert`), so they
-build and look close to right. They still have hand-made markup to replace.
-
-## 18. What remains, in four groups
-
-The groups do not share a file, so four people can work at once. Sizes are lines of code.
-Each group may import from another group's files but must not edit them.
-
-**Group A: administration, meetings, time (about 2,540 lines)**
-
-- `app/(app)/admin/page.tsx` (People), `admin/teams/page.tsx`, `admin/ai/page.tsx`,
-  `admin/adoption/page.tsx`, `admin/status/page.tsx`, `admin/activity/page.tsx`,
-  `admin/audit/page.tsx`
-- `components/copy-link.tsx`
-- `app/(app)/p/[key]/meetings/page.tsx`, `app/(app)/p/[key]/meetings/[meetingId]/page.tsx`,
-  `components/meetings/bits.tsx`, `components/meetings/new-meeting.tsx`
-- `app/(app)/timesheet/page.tsx`, `app/(app)/approvals/page.tsx`,
-  `app/(app)/p/[key]/time/page.tsx`
-
-Mostly tables with row actions (`DataTable`, `RowActions`, `useConfirm`), invite and edit
-dialogs, and the recording flow in meetings (a `Modal` with `dismissible={false}` while it
-records).
-
-**Group B: the views of a project's work (about 2,500 lines)**
-
-- `app/(app)/p/[key]/page.tsx`, `components/board/board.tsx` (Board)
-- `app/(app)/p/[key]/list/page.tsx`, `app/(app)/p/[key]/bugs/page.tsx`,
-  `components/issue/issue-list.tsx`, `components/issue/filters.tsx`
-- `app/(app)/p/[key]/tasks/page.tsx`
-- `app/(app)/p/[key]/gantt/page.tsx`
-- `app/(app)/p/[key]/sprints/page.tsx`
-- `app/(app)/p/[key]/dashboard/page.tsx`, `components/charts.tsx`
-- `app/(app)/my-work/page.tsx`, `app/(app)/search/page.tsx`
-
-The filter bar (`components/issue/filters.tsx`) is used by list, bugs, search and the
-reports; convert it first. The board's "Move to…" stays a `NativeSelect` and its drag and
-drop must not change (tests cover both). `charts.tsx` is also used by Home and the reports:
-keep its props.
-
-**Group C: project settings, documents, calendar, reports**
-
-Done; the files are listed in section 17. Two things to know when you work near them: the
-report tables keep their `print:` classes (a report prints as a plain sheet, without the
-page header and the filters), and the calendar's month grid keeps its own layout; only its
-toolbar, filters and dialogs are components.
-
-**Group D: the help desk (about 3,000 lines)**
-
-- The portal's pages: `app/(portal)/portal/page.tsx`, `portal/new/page.tsx`,
-  `portal/tickets/page.tsx`, `portal/t/[issueKey]/page.tsx`, `components/tickets/portal-ticket.tsx`
-- For agents: `app/(app)/p/[key]/queue/page.tsx`, `components/tickets/ticket-panel.tsx`
-  (the panel on a ticket's item page), `components/tickets/bits.tsx`
-- `app/(app)/support/page.tsx`, `components/support/overview.tsx`, `shared.tsx`,
-  `sla-report.tsx`, `time-report.tsx`
-- `app/(app)/admin/clients/page.tsx`, `components/tickets/service-desk-settings.tsx`,
-  `components/staff-only.tsx`
-
-These got the codemod only. Still to do: hand-made tables and tab bars (Support's `?tab=`
-links, the queue's views), `<label>`-wrapped controls in the ticket panel and its "Log time"
-form, `text-danger`, `Loading`, the old `Avatar`. On a ticket's item page the reply or
-internal note switch in `components/issue/comments.tsx` is still a hand-made pair of radio
-buttons, and the side column (ticket panel above Details) does not stick, because the two
-together are taller than the screen. The client pickers on Admin > People and in project
-settings belong to groups A and C, with the pages they are on.
