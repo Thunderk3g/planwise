@@ -182,6 +182,13 @@ export function clientName(client: ClientRef | null | undefined): string {
   return client?.name ?? "No client";
 }
 
+/** What the people page asks before it moves an account to another client (or to none). */
+export function clientChangeQuestion(person: string, from: ClientRef | null | undefined, to: ClientRef | null | undefined): string {
+  if (!to) return `Take ${person} out of ${clientName(from)}? Their new requests will have no client.`;
+  const move = from ? `Move ${person} from ${from.name} to ${to.name}?` : `Put ${person} in ${to.name}?`;
+  return `${move} Their new requests will be filed under ${to.name}.`;
+}
+
 /** Monday to Sunday of the week that holds `day` (YYYY-MM-DD). */
 export function weekOf(day: string): { from: string; to: string } {
   const [y, m, d] = day.split("-").map(Number);

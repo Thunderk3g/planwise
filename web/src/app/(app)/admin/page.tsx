@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { ChoiceSelect } from "@/components/commit-inputs";
 import { CopyLink } from "@/components/copy-link";
 import { ErrorState, Loading } from "@/components/page";
 import { useMe } from "@/components/session";
@@ -16,6 +17,7 @@ import { Field, Input, Select } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { confirmThen } from "@/lib/confirm";
 import { formatDate, formatDateTime } from "@/lib/format";
+import { clientChangeQuestion } from "@/lib/tickets";
 import type { AccountType, AdminUser, Invite, Project, Role } from "@/lib/types";
 
 type PeopleData = { users: AdminUser[]; invites: Invite[] };
@@ -267,12 +269,19 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                   <td className="py-2 pr-3 whitespace-nowrap">{user.last_login_at ? formatDate(user.last_login_at) : "Never"}</td>
                   <td className="py-2 pr-3">{user.projects}</td>
                   <td className="py-2 pr-3">
-                    <Select
+                    <ChoiceSelect
                       aria-label={`Client for ${user.display_name}`}
                       className="h-9 w-44 py-1"
                       value={user.client?.id ?? ""}
                       disabled={update.isPending}
-                      onChange={(e) => update.mutate({ id: user.id, changes: { client_id: e.target.value || null } })}
+                      // One choice, once it has settled (not one save per arrow key), and only after a yes:
+                      // the client decides which company the person's requests are filed under.
+                      onChoose={(id) =>
+                        confirmThen(
+                          clientChangeQuestion(user.display_name, user.client, clients.data?.find((c) => c.id === id) ?? null),
+                          () => update.mutate({ id: user.id, changes: { client_id: id || null } }),
+                        )
+                      }
                     >
                       <option value="">No client</option>
                       {clientOptions(clients.data, user.client).map((c) => (
@@ -280,7 +289,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                           {c.name}
                         </option>
                       ))}
-                    </Select>
+                    </ChoiceSelect>
                   </td>
                   <td className="py-2">
                     <div className="flex flex-wrap gap-1">

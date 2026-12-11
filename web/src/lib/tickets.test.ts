@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { composerMode, queueRows, queueSignature, restoredDraftNote, roughDuration, slaStateAt, slaText } from "./tickets.ts";
+import { clientChangeQuestion, composerMode, queueRows, queueSignature, restoredDraftNote, roughDuration, slaStateAt, slaText } from "./tickets.ts";
 import type { QueueItem, QueuePage, SlaTarget } from "./types.ts";
 
 const MINUTE = 60_000;
@@ -81,4 +81,12 @@ test("the note above a restored draft names its mode", () => {
   assert.match(restoredDraftNote({ internal: true, unknown: false }, "Rita"), /internal note: Rita will not see it/);
   assert.match(restoredDraftNote({ internal: false, unknown: false }, "Rita"), /a reply to Rita/);
   assert.match(restoredDraftNote({ internal: true, unknown: true }, "Rita"), /does not know who it was for/);
+});
+
+test("moving an account to another client asks, and names both clients", () => {
+  const acme = { id: "a", name: "Acme" };
+  const zenith = { id: "z", name: "Zenith" };
+  assert.equal(clientChangeQuestion("Rita", acme, zenith), "Move Rita from Acme to Zenith? Their new requests will be filed under Zenith.");
+  assert.equal(clientChangeQuestion("Rita", null, zenith), "Put Rita in Zenith? Their new requests will be filed under Zenith.");
+  assert.equal(clientChangeQuestion("Rita", acme, null), "Take Rita out of Acme? Their new requests will have no client.");
 });
