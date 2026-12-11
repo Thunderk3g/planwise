@@ -8,16 +8,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useState } from "react";
 
-import { ErrorState, Loading, StatStrip } from "@/components/page";
-import { Alert } from "@/components/ui/alert";
+import { useConfirm } from "@/components/confirm-dialog";
+import { Field, PasswordInput } from "@/components/form";
+import { CardSkeleton, ErrorState, StatStrip } from "@/components/page";
+import { SettingsLayout, SettingsSection } from "@/components/settings";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field } from "@/components/form";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiDelete, apiGet, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
 import { formatDate } from "@/lib/format";
+import { notify } from "@/lib/notify";
 import type { AiLimits, Integrations, OutsideService } from "@/lib/types";
 
 const KEY = ["admin", "integrations"] as const;
@@ -36,26 +38,36 @@ type TestResult = { ok: boolean; code: string; message: string };
 
 export default function MeetingsAndAiPage() {
   const query = useQuery({ queryKey: KEY, queryFn: () => apiGet<Integrations>("/admin/integrations") });
-  if (query.isPending) return <Loading />;
-  if (query.error) return <ErrorState error={query.error} />;
+  if (query.isPending) {
+    return (
+      <SettingsLayout>
+        <CardSkeleton lines={2} />
+        <CardSkeleton lines={5} />
+        <CardSkeleton lines={5} />
+      </SettingsLayout>
+    );
+  }
+  if (query.error) return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   const data = query.data;
   return (
-    <div className="flex max-w-4xl flex-col gap-4">
+    <SettingsLayout>
       <Alert variant={data.meetings_ready ? "success" : "info"}>
-        <p className="font-medium">
+        <AlertTitle>
           {data.meetings_ready
             ? "Meetings and AI is on."
             : data.ai_ready
               ? "AI drafting is on. Meetings also needs a speech-to-text key."
               : "Meetings and AI is off. Planwise sends nothing to outside services."}
-        </p>
-        <p className="mt-1">
-          This is the one part of Planwise that uses services outside your server. When it is on, a meeting
-          recording goes to the speech-to-text service, and the text of the meeting (with the names of the
-          project&apos;s members and task lists) goes to the AI service. Nothing else leaves: no tasks, files or
-          comments, unless someone asks AI to draft a description for a task, which sends that task&apos;s title
-          and description.
-        </p>
+        </AlertTitle>
+        <AlertDescription className="text-foreground">
+          <p>
+            This is the one part of Planwise that uses services outside your server. When it is on, a meeting
+            recording goes to the speech-to-text service, and the text of the meeting (with the names of the
+            project&apos;s members and task lists) goes to the AI service. Nothing else leaves: no tasks, files or
+            comments, unless someone asks AI to draft a description for a task, which sends that task&apos;s title
+            and description.
+          </p>
+        </AlertDescription>
       </Alert>
 
       <ServiceCard
@@ -75,40 +87,32 @@ export default function MeetingsAndAiPage() {
       />
       <LimitsCard limits={data.limits} />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Used this month</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Since {formatDate(data.usage.since)}. The services bill you directly; compare these figures with their
-            invoices.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <StatStrip
-            stats={[
-              { label: "Minutes of audio", value: data.usage.audio_minutes.toLocaleString() },
-              { label: "Calls to outside services", value: data.usage.calls.toLocaleString() },
-              { label: "Tokens sent", value: data.usage.input_tokens.toLocaleString() },
-              { label: "Tokens received", value: data.usage.output_tokens.toLocaleString() },
-            ]}
-          />
-        </CardContent>
-      </Card>
+      <SettingsSection
+        title="Used this month"
+        description={`Since ${formatDate(data.usage.since)}. The services bill you directly; compare these figures with their invoices.`}
+      >
+        <StatStrip
+          className="sm:grid-flow-row sm:grid-cols-2"
+          stats={[
+            { label: "Minutes of audio", value: data.usage.audio_minutes.toLocaleString() },
+            { label: "Calls to outside services", value: data.usage.calls.toLocaleString() },
+            { label: "Tokens sent", value: data.usage.input_tokens.toLocaleString() },
+            { label: "Tokens received", value: data.usage.output_tokens.toLocaleString() },
+          ]}
+        />
+      </SettingsSection>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Who can use it</CardTitle>
-        </CardHeader>
-        <CardContent className="text-sm">
+      <SettingsSection title="Who can use it">
+        <p className="text-sm">
           Planwise admins, and the people you allow on the{" "}
           <Link href="/admin" className="font-medium text-primary hover:underline">
             People
           </Link>{" "}
-          page with “Allow Meetings and AI”. They also need to be a member of the project. Everyone else never sees
-          the Meetings tab or the AI buttons.
-        </CardContent>
-      </Card>
-    </div>
+          page with “Allow Meetings and AI” (in the menu at the end of their row). They also need to be a member of
+          the project. Everyone else never sees the Meetings tab or the AI buttons.
+        </p>
+      </SettingsSection>
+    </SettingsLayout>
   );
 }
 
@@ -128,6 +132,7 @@ function ServiceCard({
   modes?: string[];
 }) {
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const [provider, setProvider] = useState(service.provider || providers[0]?.id || "");
   const [model, setModel] = useState(service.model);
   const [apiKey, setApiKey] = useState("");
@@ -148,6 +153,7 @@ function ServiceCard({
     onSuccess: (data) => {
       done(data);
       setModel(data[kind].model);
+      notify.success(`${title} settings saved.`);
     },
   });
   const remove = useMutation({
@@ -155,6 +161,7 @@ function ServiceCard({
     onSuccess: (data) => {
       done(data);
       setModel("");
+      notify.success(`${title} key removed.`);
     },
   });
   const test = useMutation({
@@ -168,134 +175,148 @@ function ServiceCard({
   const failure = save.error ?? remove.error ?? test.error;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          {title}
-          {service.key_set ? <Badge variant="done">Key saved</Badge> : <Badge>Not set up</Badge>}
-        </CardTitle>
-        <p className="text-sm text-muted-foreground">{about}</p>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save.mutate();
-          }}
-        >
-          {service.key_unreadable ? (
-            <Alert variant="warning">
-              The saved key can&apos;t be read any more. This happens when the server&apos;s secret key changes or the
-              database is restored on another server. Enter the key again.
-            </Alert>
-          ) : null}
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Service" error={errors.provider}>
-              {(p) => (
-                <NativeSelect
-                  {...p}
-                  value={provider}
-                  onChange={(e) => {
-                    setProvider(e.target.value);
-                    setModel("");
-                  }}
-                >
-                  {providers.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.label}
-                    </option>
-                  ))}
-                </NativeSelect>
-              )}
-            </Field>
-            <Field
-              label="Model"
-              error={errors.model}
-              hint={chosen?.default_model ? `Leave empty to use ${chosen.default_model}.` : "Enter the model name from the service's own documentation."}
-            >
-              {(p) => (
-                <Input
-                  {...p}
-                  value={model}
-                  maxLength={120}
-                  placeholder={chosen?.default_model || "Model name"}
-                  onChange={(e) => setModel(e.target.value)}
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-              )}
-            </Field>
-          </div>
-          {chosen?.hint ? <p className="text-sm text-muted-foreground">{chosen.hint}</p> : null}
-          <Field
-            label="API key"
-            error={errors.api_key}
-            hint={
-              sameProvider
-                ? `A key ending in ${service.key_hint} is saved. Leave this empty to keep it.`
-                : "Create a key in the service's own console, for this server only. It is stored encrypted and is never shown again."
-            }
+    <SettingsSection
+      title={title}
+      description={about}
+      action={service.key_set ? <Badge variant="done">Key saved</Badge> : <Badge>Not set up</Badge>}
+      onSubmit={() => save.mutate()}
+      footer={
+        <>
+          <Button type="submit" disabled={save.isPending || (!sameProvider && !apiKey.trim())}>
+            {save.isPending ? "Saving…" : "Save"}
+          </Button>
+          <Button
+            variant="outline"
+            disabled={!service.key_set || test.isPending}
+            title="Sends one very small request to the service, using the saved key."
+            onClick={() => test.mutate()}
           >
-            {(p) => (
-              <Input
-                {...p}
-                type="password"
-                value={apiKey}
-                maxLength={400}
-                placeholder={sameProvider ? `Saved, ends in ${service.key_hint}` : "Paste the key"}
-                onChange={(e) => setApiKey(e.target.value)}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            )}
-          </Field>
-          {modes && provider === "sarvam" ? (
-            <Field label="How speech is written down" error={errors.mode}>
-              {(p) => (
-                <NativeSelect {...p} value={mode} onChange={(e) => setMode(e.target.value)}>
-                  {modes.map((item) => (
-                    <option key={item} value={item}>
-                      {MODE_LABEL[item] ?? item}
-                    </option>
-                  ))}
-                </NativeSelect>
-              )}
-            </Field>
-          ) : null}
-          {failure && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(failure)}</Alert> : null}
-          {result ? (
-            <Alert variant={result.ok ? "success" : "destructive"}>
-              {result.ok ? "The service answered. This key and model work." : result.message}
-            </Alert>
-          ) : null}
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" disabled={save.isPending || (!sameProvider && !apiKey.trim())}>
-              {save.isPending ? "Saving…" : "Save"}
-            </Button>
+            {test.isPending ? "Testing…" : "Test"}
+          </Button>
+          {service.provider ? (
             <Button
-              variant="outline"
-              disabled={!service.key_set || test.isPending}
-              title="Sends one very small request to the service, using the saved key."
-              onClick={() => test.mutate()}
+              variant="ghost"
+              className="text-destructive hover:text-destructive"
+              disabled={remove.isPending}
+              onClick={async () => {
+                const ok = await confirm({
+                  title: `Remove the ${title.toLowerCase()} key?`,
+                  description:
+                    kind === "speech"
+                      ? "New meetings can't be recorded or uploaded until a key is saved again. Minutes already written stay."
+                      : "Minutes can't be written and AI can't draft text until a key is saved again. Minutes already written stay.",
+                  confirmLabel: "Remove key",
+                  destructive: true,
+                });
+                if (ok) remove.mutate();
+              }}
             >
-              {test.isPending ? "Testing…" : "Test"}
+              Remove key
             </Button>
-            {service.provider ? (
-              <Button variant="ghost" disabled={remove.isPending} onClick={() => remove.mutate()}>
-                Remove key
-              </Button>
-            ) : null}
-            {service.updated_at ? (
-              <span className="ml-auto text-sm text-muted-foreground">
-                Saved {formatDate(service.updated_at)}
-                {service.updated_by ? ` by ${service.updated_by.display_name}` : ""}
-              </span>
-            ) : null}
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+          ) : null}
+          {service.updated_at ? (
+            <span className="text-sm text-muted-foreground sm:ml-auto">
+              Saved {formatDate(service.updated_at)}
+              {service.updated_by ? ` by ${service.updated_by.display_name}` : ""}
+            </span>
+          ) : null}
+        </>
+      }
+    >
+      {service.key_unreadable ? (
+        <Alert variant="warning">
+          The saved key can&apos;t be read any more. This happens when the server&apos;s secret key changes or the
+          database is restored on another server. Enter the key again.
+        </Alert>
+      ) : null}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Service" error={errors.provider}>
+          {(p) => (
+            <Select
+              value={provider}
+              onValueChange={(value) => {
+                setProvider(value);
+                setModel("");
+              }}
+            >
+              <SelectTrigger {...p}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {providers.map((item) => (
+                  <SelectItem key={item.id} value={item.id}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+        <Field
+          label="Model"
+          error={errors.model}
+          hint={chosen?.default_model ? `Leave empty to use ${chosen.default_model}.` : "Enter the model name from the service's own documentation."}
+        >
+          {(p) => (
+            <Input
+              {...p}
+              value={model}
+              maxLength={120}
+              placeholder={chosen?.default_model || "Model name"}
+              onChange={(e) => setModel(e.target.value)}
+              spellCheck={false}
+              autoComplete="off"
+            />
+          )}
+        </Field>
+      </div>
+      {chosen?.hint ? <p className="text-sm text-muted-foreground">{chosen.hint}</p> : null}
+      <Field
+        label="API key"
+        error={errors.api_key}
+        hint={
+          sameProvider
+            ? `A key ending in ${service.key_hint} is saved. Leave this empty to keep it.`
+            : "Create a key in the service's own console, for this server only. It is stored encrypted and is never shown again."
+        }
+      >
+        {(p) => (
+          <PasswordInput
+            {...p}
+            value={apiKey}
+            maxLength={400}
+            placeholder={sameProvider ? `Saved, ends in ${service.key_hint}` : "Paste the key"}
+            onChange={(e) => setApiKey(e.target.value)}
+            autoComplete="off"
+            spellCheck={false}
+          />
+        )}
+      </Field>
+      {modes && provider === "sarvam" ? (
+        <Field label="How speech is written down" error={errors.mode}>
+          {(p) => (
+            <Select value={mode} onValueChange={(value) => setMode(value)}>
+              <SelectTrigger {...p}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {modes.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {MODE_LABEL[item] ?? item}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+      ) : null}
+      {failure && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(failure)}</Alert> : null}
+      {result ? (
+        <Alert variant={result.ok ? "success" : "destructive"}>
+          {result.ok ? "The service answered. This key and model work." : result.message}
+        </Alert>
+      ) : null}
+    </SettingsSection>
   );
 }
 
@@ -313,7 +334,10 @@ function LimitsCard({ limits }: { limits: AiLimits }) {
         monthly_audio_hours: Number(form.monthly_audio_hours),
         daily_drafts: Number(form.daily_drafts),
       }),
-    onSuccess: (data) => queryClient.setQueryData(KEY, data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(KEY, data);
+      notify.success("Limits saved.");
+    },
   });
   const errors = fieldErrors(save.error);
   const field = (name: keyof AiLimits, label: string, hint: string, max: number) => (
@@ -333,33 +357,22 @@ function LimitsCard({ limits }: { limits: AiLimits }) {
     </Field>
   );
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Limits</CardTitle>
-        <p className="text-sm text-muted-foreground">These keep the cost and the amount of stored audio under control.</p>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save.mutate();
-          }}
-        >
-          <div className="grid gap-3 sm:grid-cols-3">
-            {field("audio_retention_days", "Keep audio for (days)", "Then the recording is deleted; minutes and text stay. 0 deletes it as soon as the minutes are ready.", 90)}
-            {field("monthly_audio_hours", "Audio per month (hours)", "New recordings are refused once this is reached. 0 means no limit.", 2000)}
-            {field("daily_drafts", "AI drafts per person per day", "Descriptions and sub-task suggestions. 0 means no limit.", 500)}
-          </div>
-          {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
-          <div className="flex items-center gap-3">
-            <Button type="submit" disabled={save.isPending}>
-              {save.isPending ? "Saving…" : "Save limits"}
-            </Button>
-            {save.isSuccess ? <span className="text-sm text-muted-foreground">Saved.</span> : null}
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+    <SettingsSection
+      title="Limits"
+      description="These keep the cost and the amount of stored audio under control."
+      onSubmit={() => save.mutate()}
+      footer={
+        <Button type="submit" disabled={save.isPending}>
+          {save.isPending ? "Saving…" : "Save limits"}
+        </Button>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-3">
+        {field("audio_retention_days", "Keep audio for (days)", "Then the recording is deleted; minutes and text stay. 0 deletes it as soon as the minutes are ready.", 90)}
+        {field("monthly_audio_hours", "Audio per month (hours)", "New recordings are refused once this is reached. 0 means no limit.", 2000)}
+        {field("daily_drafts", "AI drafts per person per day", "Descriptions and sub-task suggestions. 0 means no limit.", 500)}
+      </div>
+      {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+    </SettingsSection>
   );
 }
