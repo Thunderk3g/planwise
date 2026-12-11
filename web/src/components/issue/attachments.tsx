@@ -78,7 +78,7 @@ export function Attachments({ issue, canWrite, isAdmin }: { issue: IssueDetail; 
           Files {files.length ? <span className="text-sm font-normal text-muted-foreground">({files.length})</span> : null}
         </h2>
         {canWrite ? (
-          <label className="inline-flex h-9 cursor-pointer items-center rounded-md border px-3 text-sm hover:bg-accent">
+          <label className="inline-flex h-9 cursor-pointer items-center rounded-md bg-muted px-3.5 text-sm font-medium hover:bg-border">
             Attach files
             <input
               type="file"

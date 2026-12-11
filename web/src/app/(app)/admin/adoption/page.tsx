@@ -31,7 +31,7 @@ export default function AdoptionPage() {
             <CardTitle>Use cases in the feedback project</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-wrap gap-6 text-sm">
-            <span><strong className="text-2xl">{data.data.feedback.use_cases_closed}</strong> working in TaskHub</span>
+            <span><strong className="text-2xl">{data.data.feedback.use_cases_closed}</strong> working in Planwise</span>
             <span><strong className="text-2xl">{data.data.feedback.use_cases_open}</strong> still open</span>
             <span><strong className="text-2xl">{data.data.feedback.missing_open}</strong> open “Something&apos;s missing” requests</span>
             <Link href="/p/FEED" className="self-center underline">Open the feedback project</Link>
@@ -41,7 +41,7 @@ export default function AdoptionPage() {
       <Card>
         <CardHeader>
           <CardTitle>Teams</CardTitle>
-          <p className="text-sm text-muted-foreground">Active means the person changed something in TaskHub in the last 7 days. Nothing here leaves the server.</p>
+          <p className="text-sm text-muted-foreground">Active means the person changed something in Planwise in the last 7 days. Nothing here leaves the server.</p>
         </CardHeader>
         <CardContent className="overflow-x-auto">
           <table className="w-full text-left text-sm">
@@ -69,7 +69,7 @@ export default function AdoptionPage() {
       <Card>
         <CardHeader><CardTitle>Export everything</CardTitle></CardHeader>
         <CardContent>
-          <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm hover:bg-accent" href="/api/v1/admin/export.csv" download>
+          <a className="inline-flex h-9 items-center rounded-md bg-muted px-3.5 text-sm font-medium hover:bg-border" href="/api/v1/admin/export.csv" download>
             Download all items (CSV)
           </a>
         </CardContent>

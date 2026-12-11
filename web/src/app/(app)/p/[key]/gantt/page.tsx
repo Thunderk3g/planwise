@@ -6,7 +6,7 @@
  * Dates are changed on the task page.
  */
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
@@ -75,6 +75,15 @@ export default function GanttPage() {
   const outline = useOutline(project.key);
   const [zoom, setZoom] = useState<Zoom>("week");
   const [hideDone, setHideDone] = useState(false);
+  // The chart stretches to fill the space it has; the zoom sets the narrowest a day may be.
+  const [frameWidth, setFrameWidth] = useState(0);
+  const observer = useRef<ResizeObserver | null>(null);
+  const frameRef = useCallback((node: HTMLDivElement | null) => {
+    observer.current?.disconnect();
+    if (!node) return;
+    observer.current = new ResizeObserver(([entry]) => setFrameWidth(entry.contentRect.width));
+    observer.current.observe(node);
+  }, []);
 
   if (outline.isPending) return <Loading />;
   if (outline.error) return <ErrorState error={outline.error} />;
@@ -93,7 +102,8 @@ export default function GanttPage() {
   const first = addDays(dated.reduce((min, r) => (r.start! < min ? r.start! : min), dated[0].start!), -3);
   const last = addDays(dated.reduce((max, r) => (r.end! > max ? r.end! : max), dated[0].end!), 7);
   const total = daysBetween(first, last) + 1;
-  const width = ZOOMS[zoom].width;
+  const left = frameWidth && frameWidth < 640 ? 150 : LEFT;
+  const width = Math.min(80, Math.max(ZOOMS[zoom].width, frameWidth ? (frameWidth - left - 2) / total : 0));
   const x = (day: string) => daysBetween(first, day) * width;
   const days = Array.from({ length: total }, (_, i) => addDays(first, i));
   const months: { label: string; start: number; span: number }[] = [];
@@ -142,10 +152,10 @@ export default function GanttPage() {
           </span>
         </span>
       </div>
-      <div className="overflow-auto rounded-lg border" style={{ maxHeight: "70vh" }}>
-        <div className="relative" style={{ width: LEFT + total * width, minWidth: "100%" }}>
+      <div ref={frameRef} className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: "70vh" }}>
+        <div className="relative" style={{ width: left + total * width, minWidth: "100%" }}>
           <div className="sticky top-0 z-20 flex bg-card" style={{ height: 48 }}>
-            <div className="sticky left-0 z-30 flex shrink-0 items-end border-b border-r bg-card px-3 pb-1 text-xs font-medium text-muted-foreground" style={{ width: LEFT }}>
+            <div className="sticky left-0 z-30 flex shrink-0 items-end border-b border-r bg-card px-3 pb-1 text-xs font-medium text-muted-foreground" style={{ width: left }}>
               Phase, task list and task
             </div>
             <div className="relative border-b" style={{ width: total * width }}>
@@ -168,7 +178,7 @@ export default function GanttPage() {
             </div>
           </div>
           <div className="relative flex" style={{ height }}>
-            <div className="sticky left-0 z-10 shrink-0 border-r bg-card" style={{ width: LEFT }}>
+            <div className="sticky left-0 z-10 shrink-0 border-r bg-card" style={{ width: left }}>
               {rows.map((row) => (
                 <div
                   key={row.id}

@@ -8,8 +8,8 @@ cd "$(dirname "$0")/.."
 settings=".env"
 keyfile="dev-backup.agekey"
 [[ -e "$settings" ]] || { echo "Run scripts/init-env.sh first." >&2; exit 1; }
-prefix="$(sed -n 's/^TASKHUB_IMAGE_PREFIX=//p' "$settings" | tail -1)"
-image="${prefix:-ghcr.io/thunderk3g/taskhub}-backup:dev"
+prefix="$(sed -n 's/^PLANWISE_IMAGE_PREFIX=//p' "$settings" | tail -1)"
+image="${prefix:-ghcr.io/thunderk3g/planwise}-backup:dev"
 if [[ ! -e "$keyfile" ]]; then
   docker run --rm --entrypoint age-keygen "$image" 2>/dev/null >"$keyfile"
   chmod 600 "$keyfile"

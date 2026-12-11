@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Upgrade (or roll back) TaskHub to a released version (architecture.md 9.3).
+# Upgrade (or roll back) Planwise to a released version (architecture.md 9.3).
 # Usage: scripts/upgrade.sh VERSION
 #
 # 1. preflight (including a backup under 26 hours old)
@@ -17,10 +17,10 @@ version="${1:?usage: scripts/upgrade.sh VERSION}"
 settings=".env"
 history="upgrade-history.log"
 
-current_version() { sed -n 's/^TASKHUB_VERSION=//p' "$settings" | tail -1; }
+current_version() { sed -n 's/^PLANWISE_VERSION=//p' "$settings" | tail -1; }
 set_version() {
   local tmp; tmp="$(mktemp)"
-  sed "s/^TASKHUB_VERSION=.*/TASKHUB_VERSION=$1/" "$settings" >"$tmp"
+  sed "s/^PLANWISE_VERSION=.*/PLANWISE_VERSION=$1/" "$settings" >"$tmp"
   cat "$tmp" >"$settings"; rm -f "$tmp"
 }
 
@@ -28,7 +28,7 @@ scripts/init-env.sh --add-missing
 scripts/preflight.sh --upgrade
 
 previous="$(current_version)"
-echo "Upgrading TaskHub from $previous to $version"
+echo "Upgrading Planwise from $previous to $version"
 set_version "$version"
 
 restore_previous() {
@@ -60,11 +60,11 @@ docker compose up -d --wait
 echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) upgraded $previous -> $version" >>"$history"
 
 # Keep images for the current and previous versions only.
-prefix="$(sed -n 's/^TASKHUB_IMAGE_PREFIX=//p' "$settings" | tail -1)"
+prefix="$(sed -n 's/^PLANWISE_IMAGE_PREFIX=//p' "$settings" | tail -1)"
 if [[ -n "$prefix" ]]; then
   docker image ls --format '{{.Repository}}:{{.Tag}}' |
     grep -E "^${prefix}-(api|web|caddy|backup):" |
     grep -vE ":(${version}|${previous})$" |
     xargs -r docker image rm >/dev/null 2>&1 || true
 fi
-echo "TaskHub $version is running."
+echo "Planwise $version is running."

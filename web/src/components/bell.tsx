@@ -5,11 +5,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiGet, apiPost } from "@/lib/api";
 import { relativeTime } from "@/lib/format";
-import { TICKET_NOTIFICATION_TAG } from "@/lib/tickets";
 import type { NotificationItem, NotificationPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -21,8 +19,7 @@ export function useMarkRead() {
   });
 }
 
-/** `allHref`: where "See all notifications" goes (the help portal has its own page). */
-export function Bell({ allHref = "/notifications" }: { allHref?: string }) {
+export function Bell() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -102,7 +99,7 @@ export function Bell({ allHref = "/notifications" }: { allHref?: string }) {
               list.data!.items.map((item) => <BellItem key={item.id} item={item} onOpen={go} />)
             )}
           </ul>
-          <Link href={allHref} className="block border-t px-3 py-2 text-center text-sm hover:bg-accent" onClick={() => setOpen(false)}>
+          <Link href="/notifications" className="block border-t px-3 py-2 text-center text-sm hover:bg-accent" onClick={() => setOpen(false)}>
             See all notifications
           </Link>
         </div>
@@ -112,7 +109,6 @@ export function Bell({ allHref = "/notifications" }: { allHref?: string }) {
 }
 
 export function BellItem({ item, onOpen }: { item: NotificationItem; onOpen: (item: NotificationItem) => void }) {
-  const tag = TICKET_NOTIFICATION_TAG[item.kind];
   return (
     <li>
       <button
@@ -121,12 +117,7 @@ export function BellItem({ item, onOpen }: { item: NotificationItem; onOpen: (it
         className={cn("flex w-full flex-col gap-0.5 px-3 py-2 text-left text-sm hover:bg-accent", !item.read_at && "bg-accent/40")}
       >
         <span className={cn(!item.read_at && "font-medium")}>
-          {!item.read_at ? <span className="mr-1 inline-block h-2 w-2 rounded-full bg-blue-600" aria-label="Unread" /> : null}
-          {tag ? (
-            <Badge tone={tag.tone} className="mr-1.5 align-middle">
-              {tag.label}
-            </Badge>
-          ) : null}
+          {!item.read_at ? <span className="mr-1 inline-block h-2 w-2 rounded-full bg-primary" aria-label="Unread" /> : null}
           {item.text}
         </span>
         <span className="text-xs text-muted-foreground">{relativeTime(item.created_at)}</span>
@@ -157,7 +148,7 @@ export function NotificationList() {
       ) : items.length === 0 ? (
         <p className="text-muted-foreground">Nothing here.</p>
       ) : (
-        <ul className="divide-y rounded-lg border">
+        <ul className="divide-y rounded-lg border bg-card">
           {items.map((item) => (
             <BellItem
               key={item.id}

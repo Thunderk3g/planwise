@@ -4,6 +4,6 @@ import { Calendar } from "@/components/calendar";
 import { useProject } from "@/components/project/context";
 
 export default function ProjectCalendarPage() {
-  const { project } = useProject();
-  return <Calendar project={project.key} />;
+  const { project, canWrite } = useProject();
+  return <Calendar project={project.key} canAdd={canWrite} />;
 }

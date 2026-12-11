@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-# TaskHub API image (ASP.NET Core). The same image runs every backend process:
+# Planwise API image (ASP.NET Core). The same image runs every backend process:
 #   dotnet TaskHub.Api.dll                 the API on :8000
 #   dotnet TaskHub.Api.dll migrate         SQL migrations, then exits
 #   dotnet TaskHub.Api.dll worker          background jobs
@@ -29,16 +29,16 @@ ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
     DOTNET_gcServer=0 \
     DOTNET_EnableDiagnostics=0 \
     ASPNETCORE_HTTP_PORTS=
-# A new attachments volume takes its owner from /data/attachments, so uploads work on a
-# fresh install.
-RUN groupadd --gid 10001 taskhub \
- && useradd --uid 10001 --gid taskhub --no-create-home --shell /usr/sbin/nologin taskhub \
- && mkdir -p /data/attachments \
- && chown 10001:10001 /data/attachments
+# A new volume takes its owner from the folder it is mounted on, so uploads and meeting
+# recordings work on a fresh install.
+RUN groupadd --gid 10001 planwise \
+ && useradd --uid 10001 --gid planwise --no-create-home --shell /usr/sbin/nologin planwise \
+ && mkdir -p /data/attachments /data/meetings \
+ && chown 10001:10001 /data/attachments /data/meetings
 WORKDIR /app
 COPY --from=build /app ./
-ARG TASKHUB_VERSION=dev
-ENV TASKHUB_VERSION=${TASKHUB_VERSION}
+ARG PLANWISE_VERSION=dev
+ENV PLANWISE_VERSION=${PLANWISE_VERSION}
 USER 10001:10001
 EXPOSE 8000
 ENTRYPOINT ["dotnet", "TaskHub.Api.dll"]

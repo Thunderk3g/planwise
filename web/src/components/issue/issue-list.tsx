@@ -3,7 +3,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
-import { DueDate, IssueLink, LabelChip, Person, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { DueDate, IssueLink, LabelChip, Person, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { apiGet } from "@/lib/api";
@@ -15,12 +15,12 @@ export type SortKey = "updated" | "created" | "key" | "priority" | "due" | "titl
 
 const COLUMNS: { key: SortKey | null; label: string; className?: string }[] = [
   { key: "key", label: "Key", className: "w-24" },
-  { key: "title", label: "Title" },
-  { key: "status", label: "Status", className: "w-36" },
-  { key: null, label: "Assignee", className: "w-44" },
-  { key: "priority", label: "Priority", className: "w-20" },
-  { key: "due", label: "Due", className: "w-32" },
-  { key: "updated", label: "Updated", className: "w-28" },
+  { key: "title", label: "Title", className: "min-w-56" },
+  { key: "status", label: "Status" },
+  { key: null, label: "Assignee" },
+  { key: "priority", label: "Priority" },
+  { key: "due", label: "Due" },
+  { key: "updated", label: "Updated", className: "hidden xl:table-cell" },
 ];
 
 /** A paged, sortable list of issues from any list endpoint ("/projects/MKT/issues?...", "/search?..."). */
@@ -62,12 +62,12 @@ export function IssueList({
   return (
     <div className="flex flex-col gap-3">
       {top}
-      <div className="hidden overflow-x-auto rounded-lg border md:block">
+      <div className="hidden overflow-x-auto rounded-lg border xl:block">
         <table className="w-full text-left text-sm">
           <thead className="bg-muted/50 text-muted-foreground">
             <tr>
               {COLUMNS.map((column) => (
-                <th key={column.label} scope="col" className={cn("px-3 py-2 font-medium", column.className)} aria-sort={column.key && column.key === sort ? (column.key === "updated" || column.key === "key" ? "descending" : "ascending") : undefined}>
+                <th key={column.label} scope="col" className={cn("whitespace-nowrap px-3 py-2 font-medium", column.className)} aria-sort={column.key && column.key === sort ? (column.key === "updated" || column.key === "key" ? "descending" : "ascending") : undefined}>
                   {column.key && onSort ? (
                     <button type="button" className={cn("hover:text-foreground", column.key === sort && "font-semibold text-foreground")} onClick={() => onSort(column.key!)}>
                       {column.label}
@@ -84,7 +84,7 @@ export function IssueList({
             {issues.map((issue) => (
               <tr key={issue.id} className="border-t hover:bg-accent/50">
                 <td className="px-3 py-2 font-mono text-muted-foreground whitespace-nowrap">
-                  <TypeIcon type={issue.type} /> <IssueLink issueKey={issue.key} />
+                  <TypeIcon type={issue.type} /> <IssueLink issueKey={issue.key} /> <RepeatIcon recurrence={issue.recurrence} className="align-middle" />
                 </td>
                 <td className="px-3 py-2">
                   <IssueLink issueKey={issue.key} className="font-medium">
@@ -92,30 +92,30 @@ export function IssueList({
                   </IssueLink>
                   <IssueMeta issue={issue} showProject={showProject} />
                 </td>
-                <td className="px-3 py-2">
+                <td className="whitespace-nowrap px-3 py-2">
                   <StatusBadge status={issue.status} />
                 </td>
-                <td className="px-3 py-2">
+                <td className="whitespace-nowrap px-3 py-2">
                   <Person person={issue.assignee} />
                 </td>
                 <td className="px-3 py-2">
                   <PriorityIcon priority={issue.priority} />
                 </td>
-                <td className="px-3 py-2">
+                <td className="whitespace-nowrap px-3 py-2">
                   <DueDate due={issue.due_date} category={issue.status.category} />
                 </td>
-                <td className="px-3 py-2 text-muted-foreground whitespace-nowrap">{relativeTime(issue.updated_at)}</td>
+                <td className="hidden whitespace-nowrap px-3 py-2 text-muted-foreground xl:table-cell">{relativeTime(issue.updated_at)}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <ul className="flex flex-col gap-2 md:hidden">
+      <ul className="grid gap-2 sm:grid-cols-2 xl:hidden">
         {issues.map((issue) => (
-          <li key={issue.id} className="rounded-lg border p-3">
+          <li key={issue.id} className="rounded-lg border bg-card p-3">
             <div className="flex items-center justify-between gap-2 text-sm">
               <span className="font-mono text-muted-foreground">
-                <TypeIcon type={issue.type} /> {issue.key}
+                <TypeIcon type={issue.type} /> {issue.key} <RepeatIcon recurrence={issue.recurrence} className="align-middle" />
               </span>
               <StatusBadge status={issue.status} />
             </div>

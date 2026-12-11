@@ -1,10 +1,10 @@
-# TaskHub: original requirements
+# Planwise: original requirements
 
 Recorded verbatim from the project owner's brief on 2026-12-01. Answers to clarifying questions and resulting design decisions are in `docs/architecture.md` (sections 4 and 6).
 
 ---
 
-Build "TaskHub", a self-hosted, simplified Jira-like work tracker for 20–30 users (mix of technical and non-technical people). Fully free and self-contained: no third-party SaaS, no SSO providers, no CDNs, no telemetry. Optimise for simplicity and maintainability over feature count.
+Build "Planwise", a self-hosted, simplified Jira-like work tracker for 20–30 users (mix of technical and non-technical people). Fully free and self-contained: no third-party SaaS, no SSO providers, no CDNs, no telemetry. Optimise for simplicity and maintainability over feature count.
 
 ## Stack
 - Frontend: Next.js (App Router, TypeScript), Tailwind, shadcn/ui, TanStack Query, dnd-kit for drag-and-drop. Self-host all fonts/assets.
@@ -54,3 +54,11 @@ Security headers (CSP, HSTS, X-Frame-Options DENY, nosniff), no link previews/un
 7. Hardening, seed/demo data, README with install/upgrade/backup/restore.
 
 Quality: pytest for backend (≥80% on services/authz), Playwright e2e for login, create issue, drag on board, comment, permission denial. No microservices, no GraphQL, no Kubernetes.
+
+---
+
+## Amendment, 2026-12-04
+
+The owner asked for meeting recording with AI-written minutes and tasks, to be used inside the company, and agreed that the "no third-party SaaS" rule above no longer holds for that feature: "remove that part then this can be an optional feature". It is off by default and limited to admins and people an admin names. See `docs/meetings.md`.
+
+The owner also asked for the interface to look as close as possible to Jira; section 3.4 of `docs/architecture.md` describes the current look.

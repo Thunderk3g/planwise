@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
-# TaskHub backups (architecture.md 9.4).
+# Planwise backups (architecture.md 9.4).
 #
-#   taskhub-backup daemon            run nightly at BACKUP_TIME (container default)
-#   taskhub-backup run               one nightly backup now
-#   taskhub-backup safety-dump       verified, encrypted dump before an upgrade (keeps 3)
-#   taskhub-backup fetch TAG         download a GitHub backup and its attachment chain
-#   taskhub-backup restore-db DIR KEY     restore the database from a backup folder
-#   taskhub-backup restore-files DIR KEY  restore attachments and Caddy's CA (run as root)
-#   taskhub-backup post-restore      revoke sessions and tokens after a restore
-#   taskhub-backup list              list local and GitHub backups
-#   taskhub-backup healthcheck       Docker healthcheck
+#   planwise-backup daemon            run nightly at BACKUP_TIME (container default)
+#   planwise-backup run               one nightly backup now
+#   planwise-backup safety-dump       verified, encrypted dump before an upgrade (keeps 3)
+#   planwise-backup fetch TAG         download a GitHub backup and its attachment chain
+#   planwise-backup restore-db DIR KEY     restore the database from a backup folder
+#   planwise-backup restore-files DIR KEY  restore attachments and Caddy's CA (run as root)
+#   planwise-backup post-restore      revoke sessions and tokens after a restore
+#   planwise-backup list              list local and GitHub backups
+#   planwise-backup healthcheck       Docker healthcheck
 #
 # Every backup is verified by restoring it into a scratch Postgres before it counts, and
 # retention runs only after a verified backup has been stored (B5).
@@ -18,11 +18,11 @@ umask 077
 
 readonly BACKUP_ROOT=/backups
 readonly STATE="$BACKUP_ROOT/state"
-readonly SHARE=/usr/local/share/taskhub
-readonly LIB=/usr/local/lib/taskhub-backup
+readonly SHARE=/usr/local/share/planwise
+readonly LIB=/usr/local/lib/planwise-backup
 readonly ATTACHMENTS=/data/attachments
 readonly CADDY_PKI=/caddy-data/caddy/pki
-readonly ENV_FILE=/config/taskhub.env
+readonly ENV_FILE=/config/planwise.env
 readonly SPLIT_BYTES=$((1900 * 1024 * 1024))
 readonly LOCAL_KEEP_DAILY=2
 readonly LOCAL_KEEP_SAFETY=3
@@ -32,7 +32,7 @@ log() { # level message [key value]...
   local level=$1 msg=$2; shift 2
   local args=(--arg ts "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg level "$level" --arg msg "$msg")
   # shellcheck disable=SC2016  # a jq program, not shell
-  local fields='{ts: $ts, level: $level, logger: "taskhub.backup", msg: $msg}'
+  local fields='{ts: $ts, level: $level, logger: "planwise.backup", msg: $msg}'
   while (($# >= 2)); do
     args+=(--arg "k_$1" "$2"); fields+=" + {\"$1\": \$k_$1}"; shift 2
   done
@@ -289,7 +289,7 @@ cmd_run() {
   local out="$work/out"; mkdir -p "$out"
   mv "$work/db.dump" "$out/db.dump"
   [[ -e "$work/attachments.tar.zst" ]] && mv "$work/attachments.tar.zst" "$out/attachments.tar.zst"
-  [[ -r "$ENV_FILE" ]] && cp "$ENV_FILE" "$out/taskhub.env"
+  [[ -r "$ENV_FILE" ]] && cp "$ENV_FILE" "$out/planwise.env"
   [[ -d "$CADDY_PKI" ]] && tar -C "$(dirname "$CADDY_PKI")" -cf - pki | zstd -1 -q -o "$out/caddy-pki.tar.zst"
   local f
   for f in "$out"/*; do encrypt "$recipients" "$f"; split_large "$f.age"; done
@@ -297,7 +297,7 @@ cmd_run() {
   local chain_json; chain_json="$(jq -c '.chain' "$work/chain.json")"
   jq -n \
     --arg tag "$tag" --arg kind nightly --arg created "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-    --arg version "${TASKHUB_VERSION:-dev}" --arg revision "$(cat "$work/revision.txt")" \
+    --arg version "${PLANWISE_VERSION:-dev}" --arg revision "$(cat "$work/revision.txt")" \
     --arg server "$(psql -X -At -c 'SHOW server_version')" --arg pgdump "$(pg_dump --version)" \
     --argjson counts "$(counts_json "$work/counts.txt")" \
     --arg mode "$ATT_MODE" --argjson files "$ATT_FILES" --argjson bytes "$ATT_BYTES" \
@@ -399,20 +399,20 @@ superuser_psql() { PGUSER="${POSTGRES_USER:-postgres}" PGPASSWORD="${POSTGRES_SU
 
 cmd_restore_db() { # dir identity
   local dir=${1:?usage: restore-db DIR KEYFILE} identity=${2:?usage: restore-db DIR KEYFILE}
-  local db="${PGDATABASE:-taskhub}" work
-  : "${TASKHUB_OWNER_PASSWORD:?}" "${TASKHUB_APP_PASSWORD:?}" "${TASKHUB_BACKUP_PASSWORD:?}"
+  local db="${PGDATABASE:-planwise}" work
+  : "${PLANWISE_OWNER_PASSWORD:?}" "${PLANWISE_APP_PASSWORD:?}" "${PLANWISE_BACKUP_PASSWORD:?}"
   check_sha "$dir"
   new_workdir restore; work=$WORKDIR
   decrypt_to "$dir" db.dump "$identity" "$work/db.dump" || die "no database dump in $dir"
   pg_restore --list "$work/db.dump" >/dev/null || die "the dump is unreadable"
   log INFO "restoring database" from "$dir" revision "$(jq -r '.schema_revision // .alembic_revision' "$dir/manifest.json")"
-  superuser_psql -d postgres -v owner_pw="$TASKHUB_OWNER_PASSWORD" -v app_pw="$TASKHUB_APP_PASSWORD" \
-    -v backup_pw="$TASKHUB_BACKUP_PASSWORD" -f "$SHARE/roles.sql" >/dev/null
+  superuser_psql -d postgres -v owner_pw="$PLANWISE_OWNER_PASSWORD" -v app_pw="$PLANWISE_APP_PASSWORD" \
+    -v backup_pw="$PLANWISE_BACKUP_PASSWORD" -f "$SHARE/roles.sql" >/dev/null
   superuser_psql -d postgres -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" \
-    -c "CREATE DATABASE \"$db\" OWNER taskhub_owner" >/dev/null
+    -c "CREATE DATABASE \"$db\" OWNER planwise_owner" >/dev/null
   superuser_psql -d "$db" -f "$SHARE/database.sql" >/dev/null
   PGUSER="${POSTGRES_USER:-postgres}" PGPASSWORD="$POSTGRES_SUPERUSER_PASSWORD" \
-    pg_restore -d "$db" --exit-on-error --no-owner --role=taskhub_owner "$work/db.dump"
+    pg_restore -d "$db" --exit-on-error --no-owner --role=planwise_owner "$work/db.dump"
   log INFO "database restored; run migrate next" revision "$(jq -r '.schema_revision // .alembic_revision' "$dir/manifest.json")"
 }
 
@@ -441,17 +441,17 @@ cmd_restore_files() { # dir identity   (run as root: restores file ownership)
 }
 
 cmd_post_restore() {
-  # taskhub_post_restore() is created by migrations once there are sessions and tokens to
+  # planwise_post_restore() is created by migrations once there are sessions and tokens to
   # revoke (Phase 1). Called through EXECUTE so older schemas without it still work.
-  superuser_psql -d "${PGDATABASE:-taskhub}" -q <<'SQL'
+  superuser_psql -d "${PGDATABASE:-planwise}" -q <<'SQL'
 DO $$
 DECLARE
   result text;
 BEGIN
-  IF to_regproc('taskhub_post_restore') IS NULL THEN
+  IF to_regproc('planwise_post_restore') IS NULL THEN
     RAISE NOTICE 'post-restore: nothing to do in this schema version';
   ELSE
-    EXECUTE 'SELECT taskhub_post_restore()::text' INTO result;
+    EXECUTE 'SELECT planwise_post_restore()::text' INTO result;
     RAISE NOTICE 'post-restore: %', result;
   END IF;
 END

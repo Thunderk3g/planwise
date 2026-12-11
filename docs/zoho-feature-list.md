@@ -1,6 +1,6 @@
 # Zoho Projects demo: feature list
 
-Source: the owner's notes on a 62-minute Zoho Projects demo, copied on 2026-12-03. Each row is one feature and what it does in Zoho. Rows marked (New) belong to Zoho's "Infinity" release. This file is the input list for the TaskHub demo build; it is not a commitment to build every row.
+Source: the owner's notes on a 62-minute Zoho Projects demo, copied on 2026-12-03. Each row is one feature and what it does in Zoho. Rows marked (New) belong to Zoho's "Infinity" release. This file is the input list for the Planwise demo build; it is not a commitment to build every row.
 
 | # | Area | Feature | What it does in Zoho |
 |---|---|---|---|

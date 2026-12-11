@@ -95,7 +95,7 @@ export function History({ issueKey, version }: { issueKey: string; version?: str
       {[...history.data].reverse().map((event) => (
         <li key={event.id} className="flex flex-wrap items-baseline gap-x-2 text-sm">
           <span>
-            <strong>{event.actor?.display_name ?? "TaskHub"}</strong> {describe(event)}
+            <strong>{event.actor?.display_name ?? "Planwise"}</strong> {describe(event)}
           </span>
           <time dateTime={event.created_at} title={formatDateTime(event.created_at)} className="text-xs text-muted-foreground">
             {relativeTime(event.created_at)}

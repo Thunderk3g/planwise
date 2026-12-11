@@ -86,7 +86,7 @@ export function PlanSettings() {
                 </Select>
               )}
             </Field>
-            <Field label="Group" hint="A TaskHub admin creates groups." error={errors.group_id}>
+            <Field label="Group" hint="A Planwise admin creates groups." error={errors.group_id}>
               {(props) => (
                 <Select {...props} value={form.group_id} disabled={project.is_archived} onChange={(e) => set({ group_id: e.target.value })}>
                   <option value="">No group</option>
@@ -134,6 +134,7 @@ const MODULE_HINT: Record<ModuleKey, string> = {
   timesheet: "Hours planned and logged in this project.",
   documents: "Every file attached to a task.",
   pages: "Written pages such as the plan or meeting notes.",
+  meetings: "Recorded meetings turned into minutes and proposed tasks. Shown only to people allowed to use Meetings and AI.",
 };
 
 /** Switch project tabs on and off. The board and settings always stay. */

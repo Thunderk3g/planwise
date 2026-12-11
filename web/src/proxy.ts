@@ -2,7 +2,10 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { buildCsp } from "@/lib/csp";
 
-const SESSION_COOKIE = "__Host-taskhub_session";
+// The second name is used in plain-HTTP mode (CADDY_TLS=off), where __Host- cookies are refused.
+const SESSION_COOKIES = ["__Host-planwise_session", "planwise_session"];
+// Read at request time from the container's environment (docker-compose.yml).
+const PLAIN_HTTP = process.env["CADDY_TLS"]?.trim().toLowerCase() === "off";
 // Pages that work without signing in.
 const PUBLIC_PAGES = ["/login", "/accept", "/reset"];
 
@@ -17,7 +20,7 @@ function isPublic(pathname: string) {
  */
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
-  if (!isPublic(pathname) && !request.cookies.has(SESSION_COOKIE)) {
+  if (!isPublic(pathname) && !SESSION_COOKIES.some((name) => request.cookies.has(name))) {
     const url = request.nextUrl.clone();
     url.pathname = "/login";
     url.search = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname + search)}`;
@@ -25,7 +28,7 @@ export function proxy(request: NextRequest) {
   }
 
   const nonce = Buffer.from(crypto.randomUUID()).toString("base64");
-  const csp = buildCsp(nonce, process.env.NODE_ENV === "development");
+  const csp = buildCsp(nonce, process.env.NODE_ENV === "development", PLAIN_HTTP);
 
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set("x-nonce", nonce);
@@ -39,7 +42,7 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     {
-      source: "/((?!api|_next/static|_next/image|favicon.ico|healthz|robots.txt).*)",
+      source: "/((?!api|_next/static|_next/image|favicon.ico|healthz|robots.txt|brand/).*)",
       missing: [
         { type: "header", key: "next-router-prefetch" },
         { type: "header", key: "purpose", value: "prefetch" },

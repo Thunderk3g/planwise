@@ -12,7 +12,7 @@ services:
   api:
     build: {context: ./api, target: runtime}
     environment:
-      TASKHUB_ENV: development
+      PLANWISE_ENV: development
   worker:
     build: {context: ./api, target: runtime}
   web:
@@ -30,14 +30,14 @@ services:
       TEST_PG_HOST: postgres
       TEST_PG_PORT: "5432"
       POSTGRES_SUPERUSER_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD}
-      TASKHUB_OWNER_PASSWORD: ${TASKHUB_OWNER_PASSWORD}
-      TASKHUB_APP_PASSWORD: ${TASKHUB_APP_PASSWORD}
-      TASKHUB_BACKUP_PASSWORD: ${TASKHUB_BACKUP_PASSWORD}
+      PLANWISE_OWNER_PASSWORD: ${PLANWISE_OWNER_PASSWORD}
+      PLANWISE_APP_PASSWORD: ${PLANWISE_APP_PASSWORD}
+      PLANWISE_BACKUP_PASSWORD: ${PLANWISE_BACKUP_PASSWORD}
       VALKEY_URL: redis://valkey:6379/15
-      TASKHUB_DATABASE_SQL: /taskhub-sql/database.sql
-      TEST_ATTACHMENTS_DIR: /tmp/taskhub-test-attachments
+      PLANWISE_DATABASE_SQL: /planwise-sql/database.sql
+      TEST_ATTACHMENTS_DIR: /tmp/planwise-test-attachments
     volumes:
-      - ./deploy/postgres:/taskhub-sql:ro
+      - ./deploy/postgres:/planwise-sql:ro
     depends_on:
       postgres:
         condition: service_healthy

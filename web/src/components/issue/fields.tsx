@@ -1,14 +1,15 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 
 import { LabelChip } from "@/components/issue/bits";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
-import { apiGet } from "@/lib/api";
+import { outlineKey } from "@/components/project/planning";
+import { apiGet, apiPost, errorText } from "@/lib/api";
 import { PRIORITIES, TYPES } from "@/lib/issues";
-import type { IssuePage, IssueType, Label, Status } from "@/lib/types";
+import type { Issue, IssuePage, IssueType, Label, Phase, Status, TaskList } from "@/lib/types";
 
 type Common = { id?: string; disabled?: boolean; "aria-describedby"?: string };
 
@@ -85,20 +86,172 @@ export function DueDateInput({ value, onChange, ...rest }: Common & { value: str
   return <Input {...rest} type="date" value={value ?? ""} onChange={(e) => onChange(e.target.value || null)} />;
 }
 
+const NEW = "__new__";
+
+/**
+ * A name typed in place, for the "+ New task list" and "+ Create epic" options. Enter creates
+ * it without submitting the surrounding form; Escape cancels.
+ */
+function InlineCreate({
+  label,
+  placeholder,
+  busy,
+  error,
+  onCreate,
+  onCancel,
+}: {
+  label: string;
+  placeholder: string;
+  busy: boolean;
+  error: string | null;
+  onCreate: (name: string) => void;
+  onCancel: () => void;
+}) {
+  const [name, setName] = useState("");
+  const create = () => name.trim() && onCreate(name.trim());
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex gap-2">
+        <Input
+          aria-label={label}
+          placeholder={placeholder}
+          value={name}
+          maxLength={120}
+          autoFocus
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              create();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              onCancel();
+            }
+          }}
+        />
+        <Button type="button" size="sm" className="h-9" disabled={busy || !name.trim()} onClick={create}>
+          {busy ? "Adding…" : "Add"}
+        </Button>
+        <Button type="button" size="sm" variant="ghost" className="h-9" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+      {error ? <p className="text-sm text-danger">{error}</p> : null}
+    </div>
+  );
+}
+
+/** Task lists (optionally inside a phase), with "+ New task list" (F-03). */
+export function TaskListSelect({
+  projectKey,
+  lists,
+  phases,
+  value,
+  onChange,
+  canCreate = true,
+  ...rest
+}: Common & {
+  projectKey: string;
+  lists: Pick<TaskList, "id" | "name" | "phase_id">[];
+  phases: Pick<Phase, "id" | "name">[];
+  value: string | null;
+  onChange: (id: string | null) => void;
+  canCreate?: boolean;
+}) {
+  const queryClient = useQueryClient();
+  const [adding, setAdding] = useState(false);
+  const create = useMutation({
+    mutationFn: (name: string) => apiPost<TaskList>(`/projects/${projectKey}/task-lists`, { name }),
+    onSuccess: async (list) => {
+      await queryClient.invalidateQueries({ queryKey: outlineKey(projectKey) });
+      setAdding(false);
+      onChange(list.id);
+    },
+  });
+  if (adding) {
+    return (
+      <InlineCreate
+        label="Name of the new task list"
+        placeholder="For example: Design, Testing, Launch"
+        busy={create.isPending}
+        error={create.error ? errorText(create.error) : null}
+        onCreate={(name) => create.mutate(name)}
+        onCancel={() => setAdding(false)}
+      />
+    );
+  }
+  return (
+    <Select
+      {...rest}
+      value={value ?? ""}
+      onChange={(e) => {
+        if (e.target.value === NEW) setAdding(true);
+        else onChange(e.target.value || null);
+      }}
+    >
+      <option value="">No task list</option>
+      {lists.map((list) => {
+        const phase = phases.find((p) => p.id === list.phase_id);
+        return (
+          <option key={list.id} value={list.id}>
+            {phase ? `${phase.name} / ` : ""}
+            {list.name}
+          </option>
+        );
+      })}
+      {canCreate ? <option value={NEW}>+ New task list…</option> : null}
+    </Select>
+  );
+}
+
+/** Epics of the project, with "+ Create epic" (F-04). */
 export function EpicSelect({
   projectKey,
   value,
   onChange,
   excludeId,
+  canCreate = true,
   ...rest
-}: Common & { projectKey: string; value: string | null; onChange: (id: string | null) => void; excludeId?: string }) {
+}: Common & { projectKey: string; value: string | null; onChange: (id: string | null) => void; excludeId?: string; canCreate?: boolean }) {
+  const queryClient = useQueryClient();
+  const epicsKey = ["project", projectKey, "epics"];
   const epics = useQuery({
-    queryKey: ["project", projectKey, "epics"],
+    queryKey: epicsKey,
     queryFn: () => apiGet<IssuePage>(`/projects/${projectKey}/issues?type=epic&sort=key&limit=200`),
     staleTime: 60_000,
   });
+  const [adding, setAdding] = useState(false);
+  const create = useMutation({
+    mutationFn: (title: string) => apiPost<Issue>(`/projects/${projectKey}/issues`, { title, type: "epic" }),
+    onSuccess: async (epic) => {
+      await queryClient.invalidateQueries({ queryKey: epicsKey });
+      void queryClient.invalidateQueries({ queryKey: ["issues"] });
+      setAdding(false);
+      onChange(epic.id);
+    },
+  });
+  if (adding) {
+    return (
+      <InlineCreate
+        label="Title of the new epic"
+        placeholder="A bigger goal, for example: Launch the website"
+        busy={create.isPending}
+        error={create.error ? errorText(create.error) : null}
+        onCreate={(title) => create.mutate(title)}
+        onCancel={() => setAdding(false)}
+      />
+    );
+  }
   return (
-    <Select {...rest} value={value ?? ""} onChange={(e) => onChange(e.target.value || null)}>
+    <Select
+      {...rest}
+      value={value ?? ""}
+      onChange={(e) => {
+        if (e.target.value === NEW) setAdding(true);
+        else onChange(e.target.value || null);
+      }}
+    >
       <option value="">No epic</option>
       {(epics.data?.items ?? [])
         .filter((e) => e.id !== excludeId)
@@ -107,6 +260,7 @@ export function EpicSelect({
             {e.key} {e.title}
           </option>
         ))}
+      {canCreate ? <option value={NEW}>+ Create epic…</option> : null}
     </Select>
   );
 }

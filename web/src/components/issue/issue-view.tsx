@@ -9,7 +9,7 @@ import { Comments } from "@/components/issue/comments";
 import { History } from "@/components/issue/history";
 import { DependenciesPanel, FollowButton, PlanningDetails, SubtasksPanel, TimePanel } from "@/components/issue/planning-panels";
 import { useUploader } from "@/components/issue/uploads";
-import { DueDate, IssueLink, LabelChip, Markdown, Person, PriorityIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { DueDate, IssueLink, LabelChip, Markdown, Person, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import {
   DueDateInput,
   EpicSelect,
@@ -30,8 +30,9 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Select } from "@/components/ui/input";
 import { ApiError, apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { refreshProgress } from "@/lib/progress";
 import { useDraft } from "@/lib/drafts";
-import { formatDate, formatDateTime } from "@/lib/format";
+import { formatDate, formatDateTime, formatDueDate } from "@/lib/format";
 import { PRIORITY_LABEL, TYPE_LABEL } from "@/lib/issues";
 import type { IssueDetail, Project, Sprint } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -70,6 +71,10 @@ export function IssueView({ issueKey }: { issueKey: string }) {
     queryClient.setQueryData(issueQueryKey(issueKey), { ...next, role: issue?.role });
     void queryClient.invalidateQueries({ queryKey: ["issues"] });
     void queryClient.invalidateQueries({ queryKey: ["history", issueKey] });
+    // Status, sprint, title, delete and restore all change what the board shows.
+    void queryClient.invalidateQueries({ queryKey: ["board", next.project.key] });
+    // A new status changes the project's percentage complete wherever it is shown.
+    refreshProgress(queryClient, next.project.key);
   };
 
   const patch = useMutation({
@@ -137,6 +142,7 @@ export function IssueView({ issueKey }: { issueKey: string }) {
       {archived ? <Alert tone="warn">This project is archived, so this item can&apos;t be changed.</Alert> : null}
       {role === "viewer" ? <Badge className="self-start">View only</Badge> : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
+      {issue.next_occurrence ? <NextCopy next={issue.next_occurrence} /> : null}
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_18rem]">
         <div className="flex min-w-0 flex-col gap-6">
           <TitleEditor issue={issue} canWrite={canWrite} onSaved={setIssue} />
@@ -268,7 +274,7 @@ export function IssueView({ issueKey }: { issueKey: string }) {
 
 /** A labelled detail. Single controls sit inside a <label>; compound ones in a named group. */
 function Detail({ label, children, group = false }: { label: string; children: ReactNode; group?: boolean }) {
-  const caption = <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>;
+  const caption = <span className="text-xs font-medium text-muted-foreground">{label}</span>;
   if (group) {
     return (
       <div role="group" aria-label={label} className="flex flex-col gap-1">
@@ -282,6 +288,17 @@ function Detail({ label, children, group = false }: { label: string; children: R
       {caption}
       <div className="text-sm">{children}</div>
     </label>
+  );
+}
+
+/** A finished repeating item: say where its next copy went (B-01). */
+function NextCopy({ next }: { next: NonNullable<IssueDetail["next_occurrence"]> }) {
+  return (
+    <Alert tone="info">
+      This item repeats, so finishing it created the next copy: <IssueLink issueKey={next.key} /> in {next.status}
+      {next.due_date ? `, due ${formatDueDate(next.due_date)}` : ""}. To stop the repeats, open that copy and set Repeat to
+      &quot;Does not repeat&quot;.
+    </Alert>
   );
 }
 
@@ -364,6 +381,7 @@ function TitleEditor({ issue, canWrite, onSaved }: { issue: IssueDetail; canWrit
         <h1 className="min-w-0 flex-1 text-2xl font-bold tracking-tight break-words">
           <span className="mr-2 font-mono text-base text-muted-foreground">{issue.key}</span>
           {issue.title}
+          <RepeatIcon recurrence={issue.recurrence} className="ml-2 align-middle" />
         </h1>
         {canWrite ? (
           <Button variant="ghost" size="sm" onClick={() => draft.setValue({ text: issue.title, base: issue.title })}>
@@ -447,11 +465,22 @@ function DescriptionEditor({
   const draft = useDraft<{ text: string; baseHash: string } | null>(me.user.id, `issue:${issue.id}:description`, null);
   const editing = draft.value !== null;
   const [theirs, setTheirs] = useState<{ text: string; hash: string } | null>(null);
+  // Meetings and AI (optional): a draft to read and change. Nothing is saved until Save.
+  const [fromAi, setFromAi] = useState(false);
+  const aiDraft = useMutation({
+    mutationFn: () => apiPost<{ text: string }>(`/issues/${issue.key}/ai/description`),
+    onSuccess: (data) => {
+      setFromAi(true);
+      draft.setValue({ text: data.text, baseHash: issue.description_hash });
+    },
+  });
+  const canDraft = canWrite && me.ai.access && me.ai.ai_ready;
   const save = useMutation({
     mutationFn: (body: { description_md: string; description_base_hash: string }) => apiPatch<IssueDetail>(`/issues/${issue.key}`, body),
     onSuccess: (data) => {
       draft.clear();
       draft.reset(null);
+      setFromAi(false);
       setTheirs(null);
       onSaved(data);
     },
@@ -472,14 +501,26 @@ function DescriptionEditor({
           Description
         </h2>
         {canWrite && !editing ? (
-          <Button variant="ghost" size="sm" onClick={() => draft.setValue({ text: issue.description_md, baseHash: issue.description_hash })}>
-            Edit
-          </Button>
+          <span className="flex gap-1">
+            {canDraft ? (
+              <Button variant="ghost" size="sm" disabled={aiDraft.isPending} title="Sends this task's title and description to the AI service." onClick={() => aiDraft.mutate()}>
+                {aiDraft.isPending ? "Drafting…" : "Draft with AI"}
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={() => draft.setValue({ text: issue.description_md, baseHash: issue.description_hash })}>
+              Edit
+            </Button>
+          </span>
         ) : null}
       </div>
+      {aiDraft.error && !editing ? <Alert tone="danger">{errorText(aiDraft.error)}</Alert> : null}
       {editing ? (
         <div className="flex flex-col gap-2">
-          {draft.restored ? <Alert tone="info">We kept the changes you hadn&apos;t saved.</Alert> : null}
+          {fromAi ? (
+            <Alert tone="info">This draft was written by AI. Read it and change what is wrong; nothing is saved until you press Save. Cancel keeps the description as it was.</Alert>
+          ) : draft.restored ? (
+            <Alert tone="info">We kept the changes you hadn&apos;t saved.</Alert>
+          ) : null}
           <MarkdownEditor
             label="Description"
             value={draft.value!.text}
@@ -503,6 +544,7 @@ function DescriptionEditor({
                   onClick={() => {
                     draft.clear();
                     draft.reset(null);
+                    setFromAi(false);
                     setTheirs(null);
                   }}
                 >
@@ -523,6 +565,7 @@ function DescriptionEditor({
               onClick={() => {
                 draft.clear();
                 draft.reset(null);
+                setFromAi(false);
                 setTheirs(null);
               }}
             >

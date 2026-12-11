@@ -3,17 +3,18 @@ import { cva, type VariantProps } from "class-variance-authority";
 
 import { cn } from "@/lib/utils";
 
+// Lozenges: small, bold, uppercase, one colour per meaning.
 const badgeVariants = cva(
-  "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap",
+  "inline-flex items-center gap-1 rounded-[3px] px-1.5 py-px text-[11px] font-bold uppercase leading-4 tracking-[0.02em] whitespace-nowrap",
   {
     variants: {
       tone: {
-        neutral: "border-border bg-muted text-foreground",
-        todo: "border-transparent bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100",
-        in_progress: "border-transparent bg-blue-100 text-blue-900 dark:bg-blue-900 dark:text-blue-100",
-        done: "border-transparent bg-green-100 text-green-900 dark:bg-green-900 dark:text-green-100",
-        warn: "border-transparent bg-amber-100 text-amber-900 dark:bg-amber-900 dark:text-amber-100",
-        danger: "border-transparent bg-red-100 text-red-900 dark:bg-red-900 dark:text-red-100",
+        neutral: "bg-[#dcdfe4] text-[#44546f] dark:bg-[#454f59] dark:text-[#c7d1db]",
+        todo: "bg-[#dcdfe4] text-[#44546f] dark:bg-[#454f59] dark:text-[#c7d1db]",
+        in_progress: "bg-[#cce0ff] text-[#0055cc] dark:bg-[#09326c] dark:text-[#85b8ff]",
+        done: "bg-[#baf3db] text-[#216e4e] dark:bg-[#164b35] dark:text-[#7ee2b8]",
+        warn: "bg-[#f8e6a0] text-[#7f5f01] dark:bg-[#533f04] dark:text-[#f5cd47]",
+        danger: "bg-[#ffd5d2] text-[#ae2e24] dark:bg-[#5d1f1a] dark:text-[#fd9891]",
       },
     },
     defaultVariants: { tone: "neutral" },

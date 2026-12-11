@@ -13,7 +13,7 @@ export const PRIORITY_LABEL: Record<number, string> = Object.fromEntries(
 );
 
 export const TYPES: { value: IssueType; label: string; symbol: string }[] = [
-  { value: "task", label: "Task", symbol: "✓" },
+  { value: "task", label: "Task", symbol: "📝" },
   { value: "bug", label: "Bug", symbol: "🐞" },
   { value: "story", label: "Story", symbol: "📖" },
   { value: "epic", label: "Epic", symbol: "⚡" },

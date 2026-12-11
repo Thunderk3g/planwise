@@ -8,7 +8,7 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, Input, Select } from "@/components/ui/input";
+import { Field, PasswordInput, Select } from "@/components/ui/input";
 import { apiGet, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
 import type { Prefs } from "@/lib/types";
 
@@ -38,7 +38,7 @@ function NotificationSettings() {
       <CardHeader>
         <CardTitle>Notifications</CardTitle>
         <p className="text-sm text-muted-foreground">
-          You always see notifications under the bell in TaskHub. Choose whether TaskHub also emails you.
+          You always see notifications under the bell in Planwise. Choose whether Planwise also emails you.
           {me.smtp_configured ? "" : " (Email isn't set up on this server yet, so this applies once it is.)"}
         </p>
       </CardHeader>
@@ -108,12 +108,12 @@ function PasswordSettings() {
         >
           <Field label="Current password" error={errors.current_password}>
             {(props) => (
-              <Input {...props} type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
+              <PasswordInput {...props} autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
             )}
           </Field>
           <Field label="New password" hint="At least 10 characters." error={errors.password ?? errors.new_password}>
             {(props) => (
-              <Input {...props} type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
+              <PasswordInput {...props} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
             )}
           </Field>
           {change.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(change.error)}</Alert> : null}

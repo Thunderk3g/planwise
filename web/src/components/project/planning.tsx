@@ -52,9 +52,9 @@ export function Progress({
 }) {
   return (
     <span className={cn("inline-flex items-center gap-2", className)}>
-      <span className="h-2 w-24 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${percent}% complete`}>
+      <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${percent}% complete`}>
         <span
-          className={cn("block h-2 rounded-full", percent >= 100 ? "bg-green-600" : "bg-primary")}
+          className={cn("block h-1.5 rounded-full", percent >= 100 ? "bg-green-600" : "bg-primary")}
           style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
         />
       </span>

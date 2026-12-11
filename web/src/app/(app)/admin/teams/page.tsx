@@ -37,7 +37,7 @@ export default function TeamsPage() {
         <div className="grid gap-4 md:grid-cols-2">
           {teams.data.map((team) => (
             <Card key={team.id}>
-              <CardContent className="flex flex-col gap-2 pt-6">
+              <CardContent className="flex flex-col gap-2 pt-4 sm:pt-5">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <h2 className="text-lg font-semibold">{team.name}</h2>

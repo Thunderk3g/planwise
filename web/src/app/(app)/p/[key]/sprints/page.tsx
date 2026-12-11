@@ -53,7 +53,7 @@ export default function SprintsPage() {
       ) : (
         sprints.data.map((sprint) => (
           <Card key={sprint.id}>
-            <CardContent className="flex flex-col gap-2 pt-6">
+            <CardContent className="flex flex-col gap-2 pt-4 sm:pt-5">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-lg font-semibold">{sprint.name}</h2>
                 <Badge tone={STATE[sprint.state].tone}>{STATE[sprint.state].label}</Badge>

@@ -40,7 +40,7 @@ export default function DocumentsPage() {
         </p>
         <Input aria-label="Find a document" placeholder="Find by file or task name" value={text} onChange={(e) => setText(e.target.value)} className="w-64" />
       </div>
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="overflow-x-auto rounded-lg border bg-card">
         <table className="w-full text-left text-sm">
           <thead className="bg-muted/50 text-muted-foreground">
             <tr>

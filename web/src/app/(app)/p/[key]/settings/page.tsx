@@ -174,7 +174,7 @@ function GeneralSettings() {
         </CardHeader>
         <CardContent className="flex flex-col items-start gap-2">
           <p className="text-sm text-muted-foreground">Every item in this project as a CSV file (opens in Excel; Nepali text included).</p>
-          <a className="inline-flex h-10 items-center rounded-md border px-4 text-sm hover:bg-accent" href={`/api/v1/projects/${project.key}/export.csv`} download>
+          <a className="inline-flex h-9 items-center rounded-md bg-muted px-3.5 text-sm font-medium hover:bg-border" href={`/api/v1/projects/${project.key}/export.csv`} download>
             Download CSV
           </a>
         </CardContent>
@@ -324,7 +324,7 @@ function MembersSettings() {
         <CardHeader>
           <CardTitle>Add people</CardTitle>
           <p className="text-sm text-muted-foreground">
-            People need a TaskHub account first. A TaskHub admin can invite new people.
+            People need a Planwise account first. A Planwise admin can invite new people.
           </p>
         </CardHeader>
         <CardContent className="flex flex-col gap-3">

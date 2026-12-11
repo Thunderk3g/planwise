@@ -26,7 +26,7 @@ export class ApiError extends Error {
   }
 }
 
-const FALLBACK_MESSAGE = "TaskHub is having trouble right now. Try again in a minute.";
+const FALLBACK_MESSAGE = "Planwise is having trouble right now. Try again in a minute.";
 const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const SIGNED_OUT = new Set(["unauthenticated", "session_expired_idle", "session_expired_absolute"]);
 
@@ -150,7 +150,7 @@ async function send(method: string, path: string, options: RequestOptions): Prom
     });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new ApiError("network", "Can't reach TaskHub. Check your connection and try again.", 0, null);
+    throw new ApiError("network", "Can't reach Planwise. Check your connection and try again.", 0, null);
   }
 }
 
