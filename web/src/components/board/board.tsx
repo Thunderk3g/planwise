@@ -25,19 +25,23 @@ import {
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { SquareKanbanIcon, XIcon } from "lucide-react";
 
 import { refreshProgress } from "@/lib/progress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { Avatar, DueDate, LabelChip, PriorityIcon, RepeatLine, TypeIcon } from "@/components/issue/bits";
-import { EmptyState, ErrorState, Loading } from "@/components/page";
+import { Field, SwitchField } from "@/components/form";
+import { DueDate, LabelChip, PriorityIcon, RepeatLine, TypeIcon } from "@/components/issue/bits";
+import { EmptyState, ErrorState } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { UserAvatar } from "@/components/user-avatar";
 import { ApiError, apiPost, errorText, request, toApiError } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
 import type { Issue, IssueDetail, StatusRef } from "@/lib/types";
@@ -161,18 +165,9 @@ export function Board() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  if (board.isPending) return <Loading label="Loading the board…" />;
+  if (board.isPending) return <BoardSkeleton wide={wide} />;
   if (board.error) {
-    return (
-      <div className="flex flex-col gap-3">
-        <ErrorState error={board.error} />
-        {!(board.error instanceof ApiError && board.error.status === 401) ? (
-          <Button variant="outline" className="self-start" onClick={() => void board.refetch()}>
-            Try again
-          </Button>
-        ) : null}
-      </div>
-    );
+    return <ErrorState error={board.error} onRetry={!(board.error instanceof ApiError && board.error.status === 401) ? () => void board.refetch() : undefined} />;
   }
   const data = board.data;
   const columns = data.columns;
@@ -252,47 +247,51 @@ export function Board() {
   const activeIssue = activeId ? issues.get(activeId) : undefined;
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3 text-sm">
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
         {data.sprint ? (
-          <span>
-            <Badge variant="in_progress">Sprint</Badge> <strong>{data.sprint.name}</strong>
-            {data.sprint.end_date ? ` · ends ${formatDueDate(data.sprint.end_date)}` : ""}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <Badge variant="in_progress">Sprint</Badge> <strong className="font-semibold">{data.sprint.name}</strong>
+            {data.sprint.end_date ? <span className="text-muted-foreground">ends {formatDueDate(data.sprint.end_date)}</span> : null}
           </span>
         ) : null}
         {project.sprints_enabled ? (
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={showAll} onChange={(e) => setShowAll(e.target.checked)} />
-            Show items outside the active sprint
-          </label>
+          <SwitchField label="Show items outside the active sprint" checked={showAll} onCheckedChange={setShowAll} className="items-center" />
         ) : null}
-        <span className="text-muted-foreground">Done items stay for {data.done_window_days} days.</span>
-        {move.isPending ? <span role="status">Saving…</span> : null}
+        <span className="text-muted-foreground">Done items stay on the board for {data.done_window_days} days.</span>
+        {move.isPending ? (
+          <span role="status" className="text-muted-foreground">
+            Saving…
+          </span>
+        ) : null}
       </div>
       {error ? <Alert variant="destructive">{error}</Alert> : null}
       {notice ? (
-        <Alert variant="info" className="flex items-start justify-between gap-3">
-          <span>{notice}</span>
-          <button type="button" className="text-muted-foreground hover:text-foreground" aria-label="Dismiss" onClick={() => setNotice(null)}>
-            ×
-          </button>
+        <Alert variant="info">
+          <div className="flex items-start justify-between gap-3">
+            <span>{notice}</span>
+            <Button variant="ghost" size="icon-xs" className="-my-0.5 -mr-1.5 shrink-0" aria-label="Dismiss" title="Dismiss" onClick={() => setNotice(null)}>
+              <XIcon aria-hidden />
+            </Button>
+          </div>
         </Alert>
       ) : null}
       {!wide ? (
-        <label className="flex flex-col gap-1 text-sm font-medium">
-          Column
-          <NativeSelect value={selectedColumn ?? columns[0]?.id} onChange={(e) => setSelectedColumn(e.target.value)}>
-            {columns.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name} ({c.total})
-              </option>
-            ))}
-          </NativeSelect>
-        </label>
+        <Field label="Column" hint={canWrite ? "A phone shows one column at a time. Use “Move to…” on a card to put it in another." : "A phone shows one column at a time."}>
+          {(props) => (
+            <NativeSelect {...props} value={selectedColumn ?? columns[0]?.id} onChange={(e) => setSelectedColumn(e.target.value)}>
+              {columns.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.total})
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+        </Field>
       ) : null}
       {totalCards === 0 ? (
-        <EmptyState title="The board is empty">
-          {canWrite ? "Use the Create button to add the first item. It will appear in the first column." : "Nothing has been added yet."}
+        <EmptyState compact icon={<SquareKanbanIcon />} title="The board is empty">
+          {canWrite ? "Use the Create button at the top to add the first item. It will appear in the first column." : "Nothing has been added yet."}
         </EmptyState>
       ) : null}
       <DndContext
@@ -312,7 +311,7 @@ export function Board() {
           },
         }}
       >
-        <div className={cn("flex gap-3", wide && "overflow-x-auto pb-2")}>
+        <div className={cn("flex gap-3", wide && "overflow-x-auto pb-2")} data-slot="board-columns">
           {visibleColumns.map((column) => (
             <BoardColumn
               key={column.id}
@@ -359,11 +358,14 @@ function BoardColumn({
   return (
     <section
       aria-label={`${column.name} column`}
-      className={cn("flex shrink-0 flex-col gap-2 rounded-md bg-muted p-2", wide ? "max-w-[32rem] min-w-64 flex-1 basis-72" : "w-full", isOver && "ring-2 ring-ring")}
+      className={cn("flex shrink-0 flex-col gap-2 rounded-lg bg-muted p-2", wide ? "max-w-[32rem] min-w-64 flex-1 basis-72" : "w-full", isOver && "ring-2 ring-ring")}
     >
-      <h2 className="flex items-center justify-between px-1 pt-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        <span>{column.name}</span>
-        <span>{column.total}</span>
+      <h2 className="flex items-center justify-between gap-2 px-1 pt-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+        <span className="min-w-0 truncate">{column.name}</span>
+        <span className="tabular-nums">
+          {column.total}
+          <span className="sr-only"> {column.total === 1 ? "item" : "items"}</span>
+        </span>
       </h2>
       <SortableContext id={column.id} items={ids} strategy={verticalListSortingStrategy}>
         <ul ref={setNodeRef} className="flex min-h-16 flex-col gap-2" data-testid={`column-${column.name}`}>
@@ -376,7 +378,7 @@ function BoardColumn({
         </ul>
       </SortableContext>
       {onLoadMore ? (
-        <Button variant="ghost" size="sm" onClick={onLoadMore}>
+        <Button variant="ghost" size="sm" aria-label={`Load more items in ${column.name}`} onClick={onLoadMore}>
           Load more
         </Button>
       ) : null}
@@ -403,7 +405,7 @@ function SortableCard({
     <li
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn(canWrite ? "cursor-grab active:cursor-grabbing" : "cursor-pointer", isDragging && "opacity-40")}
+      className={cn("rounded-md outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50", canWrite ? "cursor-grab active:cursor-grabbing" : "cursor-pointer", isDragging && "opacity-40")}
       onClick={(e) => {
         // The title link and the "Move to…" menu handle their own clicks.
         if ((e.target as HTMLElement).closest("a, select, button")) return;
@@ -427,7 +429,7 @@ function SortableCard({
               value=""
               size="sm"
               wrapperClassName="w-auto"
-              className="h-7 border-0 bg-transparent py-0 pr-7 pl-1 text-xs text-muted-foreground shadow-none md:text-xs dark:bg-transparent"
+              className="h-7 border-0 bg-transparent py-0 pr-7 pl-1 text-xs text-muted-foreground shadow-none hover:text-foreground md:text-xs dark:bg-transparent"
               onPointerDown={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
               onChange={(e) => e.target.value && onMoveTo(issue, e.target.value)}
@@ -460,10 +462,10 @@ function CardBody({
   onTitleClick?: (e: React.MouseEvent<HTMLAnchorElement>) => void;
 }) {
   return (
-    <div className={cn("flex flex-col gap-1.5 rounded-[3px] bg-card px-3 py-2.5 text-sm shadow-[0_1px_1px_rgba(9,30,66,0.25),0_0_1px_rgba(9,30,66,0.31)] hover:bg-muted/60 dark:border", dragging && "rotate-1 shadow-lg")}>
+    <div className={cn("flex flex-col gap-1.5 rounded-md border bg-card px-3 py-2.5 text-sm shadow-xs transition-colors hover:border-ring/70", dragging && "rotate-1 border-ring shadow-md")}>
       <Link
         href={`/i/${issue.key}`}
-        className="font-medium leading-snug hover:underline"
+        className="rounded-sm leading-snug font-medium break-words outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50"
         onClick={onTitleClick}
         draggable={false}
       >
@@ -484,12 +486,31 @@ function CardBody({
         <DueDate due={issue.due_date} category={issue.status.category} />
         <span className="ml-auto flex min-w-0 items-center gap-1">
           {moveMenu}
-          {issue.assignee ? (
-            <span title={issue.assignee.display_name}>
-              <Avatar name={issue.assignee.display_name} />
-            </span>
-          ) : null}
+          {issue.assignee ? <UserAvatar name={issue.assignee.display_name} label /> : null}
         </span>
+      </div>
+    </div>
+  );
+}
+
+/** The board while it loads: the columns it will have, so nothing jumps when the cards arrive. */
+function BoardSkeleton({ wide }: { wide: boolean }) {
+  return (
+    <div role="status" aria-busy="true" className="flex min-w-0 flex-col gap-3">
+      <span className="sr-only">Loading the board</span>
+      <Skeleton className="h-5 w-64 max-w-full" />
+      <div className="flex gap-3 overflow-hidden">
+        {(wide ? [3, 2, 4, 1] : [3]).map((cards, column) => (
+          <div key={column} className={cn("flex shrink-0 flex-col gap-2 rounded-lg bg-muted p-2", wide ? "min-w-64 flex-1 basis-72" : "w-full")}>
+            <Skeleton className="mx-1 mt-1 h-3.5 w-24" />
+            {Array.from({ length: cards }, (_, card) => (
+              <div key={card} className="flex flex-col gap-2 rounded-md border bg-card px-3 py-2.5">
+                <Skeleton className={cn("h-4", card % 2 ? "w-2/3" : "w-11/12")} />
+                <Skeleton className="h-3.5 w-1/3" />
+              </div>
+            ))}
+          </div>
+        ))}
       </div>
     </div>
   );
