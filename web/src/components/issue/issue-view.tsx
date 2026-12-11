@@ -20,6 +20,7 @@ import {
   TypeSelect,
 } from "@/components/issue/fields";
 import { MarkdownEditor } from "@/components/markdown-editor";
+import { TicketPanel } from "@/components/tickets/ticket-panel";
 import { ErrorState, Loading } from "@/components/page";
 import { activePeople, useLabels, useMembers, useStatuses } from "@/components/project/data";
 import { useMe } from "@/components/session";
@@ -91,7 +92,7 @@ export function IssueView({ issueKey }: { issueKey: string }) {
   const people = activePeople(members.data);
   const reload = () => void queryClient.invalidateQueries({ queryKey: issueQueryKey(issueKey) });
   const tabs = [
-    { id: "comments", label: "Comments", content: <Comments issue={issue} canWrite={canWrite} people={people} /> },
+    { id: "comments", label: issue.ticket ? "Conversation" : "Comments", content: <Comments issue={issue} canWrite={canWrite} people={people} /> },
     {
       id: "time",
       label: `Time${issue.logged_hours ? ` (${issue.logged_hours} h)` : ""}`,
@@ -147,104 +148,107 @@ export function IssueView({ issueKey }: { issueKey: string }) {
           <DependenciesPanel issue={issue} canWrite={canWrite} onSaved={setIssue} />
           <ActivityTabs tabs={tabs} />
         </div>
-        <aside className="flex flex-col gap-4 rounded-lg border p-4 lg:self-start" aria-label="Details">
-          <Detail label="Status">
-            {canWrite && statuses.data ? (
-              <StatusSelect statuses={statuses.data} value={issue.status.id} onChange={(id) => patch.mutate({ status_id: id })} />
-            ) : (
-              <StatusBadge status={issue.status} />
-            )}
-          </Detail>
-          <Detail label="Assignee">
-            {canWrite ? (
-              <PersonSelect people={people} current={issue.assignee} value={issue.assignee?.id ?? null} onChange={(id) => patch.mutate({ assignee_id: id })} />
-            ) : (
-              <Person person={issue.assignee} />
-            )}
-          </Detail>
-          <Detail label="Priority">
-            {canWrite ? (
-              <PrioritySelect value={issue.priority} onChange={(priority) => patch.mutate({ priority })} />
-            ) : (
-              <span>
-                <PriorityIcon priority={issue.priority} /> {PRIORITY_LABEL[issue.priority]}
-              </span>
-            )}
-          </Detail>
-          <Detail label="Due date">
-            {canWrite ? (
-              <DueDateInput value={issue.due_date} onChange={(due) => patch.mutate({ due_date: due })} />
-            ) : issue.due_date ? (
-              <DueDate due={issue.due_date} category={issue.status.category} />
-            ) : (
-              <span className="text-muted-foreground">None</span>
-            )}
-          </Detail>
-          <PlanningDetails issue={issue} canWrite={canWrite} patch={(changes) => patch.mutate(changes)} Detail={Detail} />
-          <Detail label="Labels" group>
-            {canWrite ? (
-              <LabelPicker labels={labels.data ?? []} value={issue.labels.map((l) => l.id)} onChange={(ids) => patch.mutate({ label_ids: ids })} />
-            ) : issue.labels.length ? (
-              <div className="flex flex-wrap gap-1">{issue.labels.map((l) => <LabelChip key={l.id} label={l} />)}</div>
-            ) : (
-              <span className="text-muted-foreground">None</span>
-            )}
-          </Detail>
-          <Detail label="Type">
-            {canWrite ? (
-              <TypeSelect value={issue.type} onChange={(type) => patch.mutate({ type })} />
-            ) : (
-              <span>
-                <TypeIcon type={issue.type} /> {TYPE_LABEL[issue.type]}
-              </span>
-            )}
-          </Detail>
-          {issue.type !== "epic" ? (
-            <Detail label="Epic">
+        <div className="flex flex-col gap-4 lg:self-start">
+          {issue.ticket ? <TicketPanel ticket={issue.ticket} category={issue.status.category} /> : null}
+          <aside className="flex flex-col gap-4 rounded-lg border p-4" aria-label="Details">
+            <Detail label="Status">
+              {canWrite && statuses.data ? (
+                <StatusSelect statuses={statuses.data} value={issue.status.id} onChange={(id) => patch.mutate({ status_id: id })} />
+              ) : (
+                <StatusBadge status={issue.status} />
+              )}
+            </Detail>
+            <Detail label="Assignee">
               {canWrite ? (
-                <EpicSelect projectKey={issue.project.key} value={issue.parent?.id ?? null} excludeId={issue.id} onChange={(id) => patch.mutate({ parent_id: id })} />
-              ) : issue.parent ? (
-                <IssueLink issueKey={issue.parent.key}>{`${issue.parent.key} ${issue.parent.title}`}</IssueLink>
+                <PersonSelect people={people} current={issue.assignee} value={issue.assignee?.id ?? null} onChange={(id) => patch.mutate({ assignee_id: id })} />
+              ) : (
+                <Person person={issue.assignee} />
+              )}
+            </Detail>
+            <Detail label="Priority">
+              {canWrite ? (
+                <PrioritySelect value={issue.priority} onChange={(priority) => patch.mutate({ priority })} />
+              ) : (
+                <span>
+                  <PriorityIcon priority={issue.priority} /> {PRIORITY_LABEL[issue.priority]}
+                </span>
+              )}
+            </Detail>
+            <Detail label="Due date">
+              {canWrite ? (
+                <DueDateInput value={issue.due_date} onChange={(due) => patch.mutate({ due_date: due })} />
+              ) : issue.due_date ? (
+                <DueDate due={issue.due_date} category={issue.status.category} />
               ) : (
                 <span className="text-muted-foreground">None</span>
               )}
             </Detail>
-          ) : null}
-          {project?.sprints_enabled ? (
-            <Detail label="Sprint">
+            <PlanningDetails issue={issue} canWrite={canWrite} patch={(changes) => patch.mutate(changes)} Detail={Detail} />
+            <Detail label="Labels" group>
               {canWrite ? (
-                <SprintSelect projectKey={issue.project.key} value={issue.sprint_id} onChange={(id) => patch.mutate({ sprint_id: id })} />
+                <LabelPicker labels={labels.data ?? []} value={issue.labels.map((l) => l.id)} onChange={(ids) => patch.mutate({ label_ids: ids })} />
+              ) : issue.labels.length ? (
+                <div className="flex flex-wrap gap-1">{issue.labels.map((l) => <LabelChip key={l.id} label={l} />)}</div>
               ) : (
-                <SprintName projectKey={issue.project.key} id={issue.sprint_id} />
+                <span className="text-muted-foreground">None</span>
               )}
             </Detail>
-          ) : null}
-          {project?.story_points_enabled ? (
-            <Detail label="Story points">
+            <Detail label="Type">
               {canWrite ? (
-                <Input
-                  type="number"
-                  min={0}
-                  max={999}
-                  defaultValue={issue.story_points ?? ""}
-                  key={`${issue.id}-${issue.story_points}`}
-                  onBlur={(e) => {
-                    const next = e.target.value === "" ? null : Number(e.target.value);
-                    if (next !== issue.story_points) patch.mutate({ story_points: next });
-                  }}
-                />
+                <TypeSelect value={issue.type} onChange={(type) => patch.mutate({ type })} />
               ) : (
-                <span>{issue.story_points ?? "None"}</span>
+                <span>
+                  <TypeIcon type={issue.type} /> {TYPE_LABEL[issue.type]}
+                </span>
               )}
             </Detail>
-          ) : null}
-          <div className="flex flex-col gap-1 border-t pt-3 text-sm text-muted-foreground">
-            <span>Reported by {issue.reporter?.display_name ?? "someone"}</span>
-            <span>Created {formatDateTime(issue.created_at)}</span>
-            <span>Updated {formatDateTime(issue.updated_at)}</span>
-          </div>
-          {isAdmin && !hidden && !archived ? <DeleteIssue issue={issue} onDeleted={setIssue} /> : null}
-        </aside>
+            {issue.type !== "epic" ? (
+              <Detail label="Epic">
+                {canWrite ? (
+                  <EpicSelect projectKey={issue.project.key} value={issue.parent?.id ?? null} excludeId={issue.id} onChange={(id) => patch.mutate({ parent_id: id })} />
+                ) : issue.parent ? (
+                  <IssueLink issueKey={issue.parent.key}>{`${issue.parent.key} ${issue.parent.title}`}</IssueLink>
+                ) : (
+                  <span className="text-muted-foreground">None</span>
+                )}
+              </Detail>
+            ) : null}
+            {project?.sprints_enabled ? (
+              <Detail label="Sprint">
+                {canWrite ? (
+                  <SprintSelect projectKey={issue.project.key} value={issue.sprint_id} onChange={(id) => patch.mutate({ sprint_id: id })} />
+                ) : (
+                  <SprintName projectKey={issue.project.key} id={issue.sprint_id} />
+                )}
+              </Detail>
+            ) : null}
+            {project?.story_points_enabled ? (
+              <Detail label="Story points">
+                {canWrite ? (
+                  <Input
+                    type="number"
+                    min={0}
+                    max={999}
+                    defaultValue={issue.story_points ?? ""}
+                    key={`${issue.id}-${issue.story_points}`}
+                    onBlur={(e) => {
+                      const next = e.target.value === "" ? null : Number(e.target.value);
+                      if (next !== issue.story_points) patch.mutate({ story_points: next });
+                    }}
+                  />
+                ) : (
+                  <span>{issue.story_points ?? "None"}</span>
+                )}
+              </Detail>
+            ) : null}
+            <div className="flex flex-col gap-1 border-t pt-3 text-sm text-muted-foreground">
+              <span>Reported by {issue.reporter?.display_name ?? "someone"}</span>
+              <span>Created {formatDateTime(issue.created_at)}</span>
+              <span>Updated {formatDateTime(issue.updated_at)}</span>
+            </div>
+            {isAdmin && !hidden && !archived ? <DeleteIssue issue={issue} onDeleted={setIssue} /> : null}
+          </aside>
+        </div>
       </div>
     </div>
   );

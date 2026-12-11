@@ -6,7 +6,7 @@ import { LABEL_COLORS, PRIORITIES, TYPES, isOverdue } from "@/lib/issues";
 import type { Assignee, Category, IssueType, Label, StatusRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export function StatusBadge({ status }: { status: StatusRef }) {
+export function StatusBadge({ status }: { status: Pick<StatusRef, "name" | "category"> }) {
   return <Badge tone={status.category}>{status.name}</Badge>;
 }
 

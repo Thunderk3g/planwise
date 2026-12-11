@@ -1,8 +1,11 @@
 /** Shapes returned by the TaskHub API. */
 export type Role = "viewer" | "member" | "admin";
 
+/** "requester": a portal-only account that raises tickets and never sees the internal app. */
+export type AccountType = "staff" | "requester";
+
 export type Me = {
-  user: { id: string; email: string; display_name: string; is_admin: boolean };
+  user: { id: string; email: string; display_name: string; is_admin: boolean; account_type?: AccountType };
   csrf_token: string;
   build: string;
   time_zone: string;
@@ -32,6 +35,8 @@ export type Project = {
   is_strict: boolean;
   modules: Record<ModuleKey, boolean>;
   template_key: string | null;
+  service_desk_enabled?: boolean;
+  portal_intro?: string;
   owner?: UserBrief | null;
   group?: { id: string; name: string } | null;
   task_count?: number;
@@ -67,12 +72,14 @@ export type AdminUser = {
   deactivated_at: string | null;
   projects: number;
   sign_in_locked: boolean;
+  account_type?: AccountType;
 };
 
 export type Invite = {
   id: string;
   email: string;
   make_admin: boolean;
+  account_type?: AccountType;
   project: { id: string; key: string; name: string } | null;
   project_role: Role | null;
   expires_at: string;
@@ -155,6 +162,8 @@ export type IssueDetail = Issue & {
   blocks: LinkedIssue[];
   followers: UserBrief[];
   is_following: boolean;
+  /** Set when the item is a service desk ticket. */
+  ticket?: Ticket | null;
 };
 
 export type Rollup = {
@@ -322,6 +331,8 @@ export type Comment = {
   attachments: Attachment[];
   can_edit: boolean;
   can_delete: boolean;
+  /** Internal notes are never shown to the requester. */
+  is_internal?: boolean;
 };
 
 export type SavedFilter = {
@@ -356,4 +367,109 @@ export type Sprint = {
   issue_count: number;
   done_count: number;
   points: number;
+};
+
+// --- Service desk and help portal (docs/ticketing.md) -------------------------------------
+
+export type SlaState = "none" | "on_track" | "at_risk" | "breached" | "met" | "missed";
+export type SlaTarget = { due_at: string | null; state: SlaState };
+export type WaitingOn = "agent" | "requester";
+
+/** A ticket as agents see it: on the issue (`ticket`) and in the queue. */
+export type Ticket = {
+  requester: { id: string; display_name: string; email: string };
+  request_type: { id: string; name: string } | null;
+  waiting_on: WaitingOn;
+  first_responded_at: string | null;
+  first_response: SlaTarget;
+  resolution: SlaTarget;
+  satisfaction: number | null;
+  satisfaction_comment: string;
+  rated_at: string | null;
+  created_at: string;
+};
+
+export type RequestType = {
+  id: string;
+  name: string;
+  description: string;
+  form_hint: string;
+  default_priority: number;
+  first_response_hours: number | null;
+  resolution_hours: number | null;
+  default_assignee: UserBrief | null;
+  position: number;
+  is_active: boolean;
+  open_tickets: number;
+};
+
+export type ServiceDesk = { enabled: boolean; portal_intro: string; request_types: RequestType[] };
+
+export type QueueView = "open" | "unassigned" | "mine" | "breached" | "waiting_on_requester" | "resolved";
+
+export type QueueItem = {
+  issue: { id: string; key: string; title: string; priority: number; status: StatusRef; assignee: Assignee | null };
+  ticket: Ticket;
+};
+
+export type QueuePage = {
+  items: QueueItem[];
+  counts: Record<Exclude<QueueView, "resolved">, number>;
+  next_cursor: string | null;
+};
+
+/** Portal (requester side). */
+export type PortalRequestType = { id: string; name: string; description: string; form_hint: string };
+
+export type PortalDesk = {
+  key: string;
+  name: string;
+  portal_intro: string;
+  portal_intro_html: string;
+  request_types: PortalRequestType[];
+};
+
+export type PortalTicketState = "open" | "closed" | "all";
+
+export type PortalTicketSummary = {
+  key: string;
+  title: string;
+  desk: { key: string; name: string };
+  request_type: { id: string; name: string } | null;
+  status: { name: string; category: Category };
+  waiting_on: WaitingOn;
+  created_at: string;
+  updated_at: string;
+  resolved: boolean;
+};
+
+export type PortalComment = {
+  id: string;
+  author: { id: string; display_name: string };
+  is_agent: boolean;
+  body: string;
+  body_html: string;
+  created_at: string;
+};
+
+export type PortalTicket = {
+  key: string;
+  title: string;
+  description: string;
+  description_html: string;
+  desk: { key: string; name: string };
+  request_type: { id: string; name: string } | null;
+  status: { name: string; category: Category };
+  assignee: { id: string; display_name: string } | null;
+  requester: { id: string; display_name: string };
+  waiting_on: WaitingOn;
+  resolved: boolean;
+  created_at: string;
+  updated_at: string;
+  resolved_at: string | null;
+  satisfaction: number | null;
+  satisfaction_comment: string;
+  /** The normal attachment shape; `url` points at /api/v1/portal/attachments/{id}/content. */
+  attachments: Attachment[];
+  comments: PortalComment[];
 };
