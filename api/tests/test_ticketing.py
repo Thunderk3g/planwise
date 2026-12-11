@@ -442,3 +442,42 @@ def test_a_made_up_queue_cursor_is_refused(app: FastAPI, db: Session) -> None:
         assert response.status_code == 422, (value, response.text)
     far = desk.agent_api.get("/projects/IT/queue", params={"cursor": cursor(50)})
     assert far.status_code == 200 and far.json()["items"] == []
+
+
+def test_the_queue_counts_every_view_in_one_statement(app: FastAPI, db: Session) -> None:
+    from sqlalchemy import event
+
+    desk = set_up(app, db, first_response_hours=4, resolution_hours=48)
+    for title in ("First", "Second", "Third", "Fourth"):
+        raise_ticket(desk, title)
+    by_number = {issue.number: issue for issue in db.scalars(select(Issue))}
+    db.get_one(Ticket, by_number[2].id).resolution_due_at = datetime.now(UTC) - timedelta(hours=1)
+    by_number[3].assignee_id = desk.agent.id
+    db.get_one(Ticket, by_number[3].id).waiting_on = "requester"
+    db.commit()
+    done = statuses(db, desk.project)["Done"]
+    # A resolved ticket is in no count, whatever else is true of it.
+    by_number[4].assignee_id = desk.agent.id
+    db.commit()
+    assert desk.agent_api.patch("/issues/IT-4", json={"status_id": str(done.id)}).status_code == 200
+
+    statements: list[str] = []
+
+    def note(_c: Any, _cur: Any, statement: str, *_: Any) -> None:
+        statements.append(statement)
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        queue = desk.agent_api.get("/projects/IT/queue").json()
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+    expected = {"open": 3, "unassigned": 2, "mine": 1, "breached": 1, "waiting_on_requester": 1}
+    assert queue["counts"] == expected
+    assert len([s for s in statements if "count(*)" in s and "FROM tickets" in s]) == 1
+    # The counts are of the desk, not of the view that is open.
+    for view in ("mine", "breached", "resolved"):
+        assert desk.agent_api.get(f"/projects/IT/queue?view={view}").json()["counts"] == expected
+    other_type = uuid.uuid4()
+    filtered = desk.agent_api.get(f"/projects/IT/queue?request_type_id={other_type}").json()
+    assert filtered["counts"] == dict.fromkeys(expected, 0)
