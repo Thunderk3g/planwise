@@ -95,6 +95,16 @@ class Issue(Base):
         Index(None, "task_list_id"),
         Index(None, "parent_task_id"),
         Index(None, "reporter_id"),
+        # Home page and projects list (migration 0010, docs/scaling.md).
+        Index(
+            "ix_issues_live_project_status",
+            "project_id",
+            "status_id",
+            postgresql_include=["id"],
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index(None, "created_at"),
+        Index(None, "resolved_at", postgresql_where=text("resolved_at IS NOT NULL")),
         Index(None, "search_vector", postgresql_using="gin"),
         Index(
             "ix_issues_title_trgm",
@@ -172,8 +182,10 @@ class IssueEvent(Base):
     __table_args__ = (
         CheckConstraint(in_list("kind", EVENT_KINDS), name="kind"),
         Index(None, "issue_id", "created_at"),
-        Index(None, "project_id"),
+        Index("ix_issue_events_project_id_created_at", "project_id", text("created_at DESC")),
         Index(None, "actor_id"),
+        Index(None, "created_at"),
+        Index("ix_issue_events_repeat", "issue_id", postgresql_where=text("field = 'repeat'")),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
