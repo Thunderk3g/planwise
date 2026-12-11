@@ -1,26 +1,32 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
+import { useConfirm } from "@/components/confirm-dialog";
+import { DataTable } from "@/components/data-table";
+import { CheckboxField, Field, FormActions, FormSection, SwitchField } from "@/components/form";
+import { PriorityLabel } from "@/components/issue/bits";
 import { PrioritySelect } from "@/components/issue/fields";
 import { MarkdownEditor } from "@/components/markdown-editor";
-import { ErrorState, Loading } from "@/components/page";
+import { Modal } from "@/components/modal";
+import { CardSkeleton, EmptyState, ErrorState, ListSkeleton } from "@/components/page";
 import { projectQueryKey, useProject } from "@/components/project/context";
 import { useMembers } from "@/components/project/data";
+import { SettingsLayout, SettingsSection } from "@/components/settings";
+import { LevelBadge, LevelSelect } from "@/components/tickets/bits";
 import { serviceDeskKey, useServiceDesk } from "@/components/tickets/desk-data";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Modal } from "@/components/modal";
-import { Field } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { apiDelete, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
-import { PRIORITY_LABEL } from "@/lib/issues";
+import { notify } from "@/lib/notify";
 import { SUPPORT_LEVELS } from "@/lib/tickets";
 import type { LevelSla, RequestType, ServiceDesk, SupportLevel } from "@/lib/types";
 
@@ -28,15 +34,22 @@ import type { LevelSla, RequestType, ServiceDesk, SupportLevel } from "@/lib/typ
 export function ServiceDeskSettings() {
   const { project } = useProject();
   const desk = useServiceDesk(project.key);
-  if (desk.isPending) return <Loading />;
-  if (desk.error) return <ErrorState error={desk.error} />;
+  if (desk.isPending) {
+    return (
+      <SettingsLayout className="max-w-4xl">
+        <CardSkeleton lines={4} />
+        <CardSkeleton lines={3} />
+      </SettingsLayout>
+    );
+  }
+  if (desk.error) return <ErrorState error={desk.error} onRetry={() => void desk.refetch()} />;
   return (
-    <div className="flex flex-col gap-4">
+    <SettingsLayout className="max-w-4xl">
       <DeskCard desk={desk.data} />
+      <RequestTypesCard desk={desk.data} />
       <LevelsCard desk={desk.data} />
       <EscalationCard desk={desk.data} />
-      <RequestTypesCard desk={desk.data} />
-    </div>
+    </SettingsLayout>
   );
 }
 
@@ -55,13 +68,12 @@ function DeskCard({ desk }: { desk: ServiceDesk }) {
   const refresh = useRefreshDesk();
   const queryClient = useQueryClient();
   const [intro, setIntro] = useState(desk.portal_intro);
-  const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: (changes: { enabled?: boolean; portal_intro?: string }) =>
       apiPatch<ServiceDesk>(`/projects/${encodeURIComponent(project.key)}/service-desk`, changes),
     onSuccess: (next, changes) => {
       queryClient.setQueryData(serviceDeskKey(project.key), next);
-      if (changes.portal_intro !== undefined) setSaved(true);
+      notify.success(changes.portal_intro !== undefined ? "Introduction saved." : next.enabled ? "The help portal is on for this project." : "The help portal is off for this project.");
       refresh();
     },
   });
@@ -69,73 +81,57 @@ function DeskCard({ desk }: { desk: ServiceDesk }) {
   const activeTypes = desk.request_types.filter((t) => t.is_active).length;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Help portal</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Everyone with a Planwise sign-in can raise a request with this team in the help portal. Each request becomes an
-          item in this project, and the Queue tab lists them with their SLA targets.
+    <SettingsSection
+      title="Help portal"
+      description="Everyone with a Planwise sign-in can raise a request with this team in the help portal. Each request becomes an item in this project, and the Queue tab lists them with their SLA targets."
+      onSubmit={() => save.mutate({ portal_intro: intro })}
+      footer={
+        <Button type="submit" disabled={project.is_archived || save.isPending || intro === desk.portal_intro}>
+          {save.isPending && save.variables?.portal_intro !== undefined ? "Saving…" : "Save introduction"}
+        </Button>
+      }
+    >
+      <SwitchField
+        label="Take requests through the help portal"
+        hint="Turning this off hides the desk from the portal. Existing tickets stay here and requesters can still follow them."
+        checked={desk.enabled}
+        disabled={project.is_archived || save.isPending}
+        onCheckedChange={(enabled) => save.mutate({ enabled })}
+      />
+      {desk.enabled && activeTypes === 0 ? (
+        <Alert variant="warning">The desk only shows in the portal once it has at least one active request type. Add one below.</Alert>
+      ) : null}
+      {desk.enabled ? (
+        <p className="text-sm">
+          Agents work tickets in the{" "}
+          <Link href={`/p/${project.key}/queue`} className="font-medium text-primary underline">
+            Queue
+          </Link>
+          .
         </p>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            className="mt-1 h-4 w-4"
-            checked={desk.enabled}
-            disabled={project.is_archived || save.isPending}
-            onChange={(e) => {
-              setSaved(false);
-              save.mutate({ enabled: e.target.checked });
-            }}
-          />
-          <span className="flex flex-col">
-            <span className="font-medium">Take requests through the help portal</span>
-            <span className="text-sm text-muted-foreground">
-              Turning this off hides the desk from the portal. Existing tickets stay here and requesters can still follow them.
-            </span>
-          </span>
-        </label>
-        {desk.enabled && activeTypes === 0 ? (
-          <Alert variant="warning">The desk only shows in the portal once it has at least one active request type. Add one below.</Alert>
-        ) : null}
-        {desk.enabled ? (
-          <p className="text-sm">
-            Agents work tickets in the{" "}
-            <Link href={`/p/${project.key}/queue`} className="font-medium underline">
-              Queue
-            </Link>
-            .
+      ) : null}
+      <div className="flex flex-col gap-1.5">
+        <span aria-hidden className="text-sm leading-snug font-medium">
+          Introduction shown in the portal
+        </span>
+        <MarkdownEditor
+          label="Introduction shown in the portal"
+          value={intro}
+          onChange={setIntro}
+          rows={4}
+          disabled={project.is_archived}
+          placeholder="For example: We look after laptops, phones, accounts and access. Urgent? Call extension 100."
+        />
+        {errors.portal_intro ? (
+          <p role="alert" className="text-sm text-destructive">
+            {errors.portal_intro}
           </p>
-        ) : null}
-        <form
-          className="flex flex-col gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setSaved(false);
-            save.mutate({ portal_intro: intro });
-          }}
-        >
-          <MarkdownEditor
-            label="Introduction shown in the portal"
-            value={intro}
-            onChange={setIntro}
-            rows={4}
-            disabled={project.is_archived}
-            placeholder="For example: We look after laptops, phones, accounts and access. Urgent? Call extension 100."
-          />
-          <span className="text-sm text-muted-foreground">Introduction shown in the portal (up to 5000 characters).</span>
-          {errors.portal_intro ? <p className="text-sm text-danger">{errors.portal_intro}</p> : null}
-          {save.error && !errors.portal_intro ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
-          {saved ? <Alert variant="success">Saved.</Alert> : null}
-          <div>
-            <Button type="submit" disabled={project.is_archived || save.isPending || intro === desk.portal_intro}>
-              Save introduction
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+        ) : (
+          <p className="text-sm text-muted-foreground">People read this above the desk&apos;s request types. Up to 5000 characters.</p>
+        )}
+      </div>
+      {save.error && !errors.portal_intro ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+    </SettingsSection>
   );
 }
 
@@ -159,7 +155,6 @@ function LevelsCard({ desk }: { desk: ServiceDesk }) {
   const queryClient = useQueryClient();
   const initial = toLevelForm(desk.levels);
   const [form, setForm] = useState<LevelForm>(initial);
-  const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: () =>
       apiPatch<ServiceDesk>(`/projects/${encodeURIComponent(project.key)}/service-desk`, {
@@ -172,96 +167,81 @@ function LevelsCard({ desk }: { desk: ServiceDesk }) {
     onSuccess: (next) => {
       queryClient.setQueryData(serviceDeskKey(project.key), next);
       setForm(toLevelForm(next.levels));
-      setSaved(true);
+      notify.success("Support levels saved.");
     },
   });
   const errors = fieldErrors(save.error);
   const fieldProblem = errors.levels ?? errors.first_response_hours ?? errors.resolution_hours ?? errors.level;
   const changed = JSON.stringify(form) !== JSON.stringify(initial);
   const set = (level: SupportLevel, field: "first_response_hours" | "resolution_hours", value: string) => {
-    setSaved(false);
     setForm({ ...form, [level]: { ...form[level], [field]: value } });
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Support levels</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Every ticket has a level: L1, L2 or L3. Hours set here are the SLA targets for tickets at that level, in calendar
-          hours from when the ticket was raised. Leave a box empty to use the request type&apos;s hours instead.
-        </p>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save.mutate();
-          }}
-        >
-          <div className="relative overflow-x-auto">
-            <table className="w-full max-w-xl text-left text-sm">
-              <caption className="sr-only">SLA targets per support level, in hours</caption>
-              <thead className="text-muted-foreground">
-                <tr className="border-b">
-                  <th scope="col" className="py-2 pr-3 font-medium">Level</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">First response within (hours)</th>
-                  <th scope="col" className="py-2 font-medium">Resolve within (hours)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {SUPPORT_LEVELS.map((level) => (
-                  <tr key={level} className="border-b last:border-0">
-                    <th scope="row" className="py-2 pr-3 font-medium">
-                      {level}
-                    </th>
-                    <td className="py-2 pr-3">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={8760}
-                        step={1}
-                        className="w-32"
-                        aria-label={`${level} first response within (hours)`}
-                        placeholder="No target"
-                        disabled={project.is_archived}
-                        value={form[level].first_response_hours}
-                        onChange={(e) => set(level, "first_response_hours", e.target.value)}
-                      />
-                    </td>
-                    <td className="py-2">
-                      <Input
-                        type="number"
-                        min={1}
-                        max={8760}
-                        step={1}
-                        className="w-32"
-                        aria-label={`${level} resolve within (hours)`}
-                        placeholder="No target"
-                        disabled={project.is_archived}
-                        value={form[level].resolution_hours}
-                        onChange={(e) => set(level, "resolution_hours", e.target.value)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Changing these hours applies to tickets raised from now on, and to tickets whose level an agent changes.
-          </p>
-          {fieldProblem ? <Alert variant="destructive">{fieldProblem}</Alert> : save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
-          {saved ? <Alert variant="success">Saved.</Alert> : null}
-          <div>
-            <Button type="submit" disabled={project.is_archived || save.isPending || !changed}>
-              Save levels
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+    <SettingsSection
+      title="Support levels"
+      description="Every ticket has a level: L1, L2 or L3. Hours set here are the SLA targets for tickets at that level, in calendar hours from when the ticket was raised. Leave a box empty to use the request type's hours instead."
+      onSubmit={() => save.mutate()}
+      footer={
+        <Button type="submit" disabled={project.is_archived || save.isPending || !changed}>
+          {save.isPending ? "Saving…" : "Save levels"}
+        </Button>
+      }
+    >
+      <div className="min-w-0 overflow-hidden rounded-lg border">
+        <Table>
+          <TableCaption className="sr-only">SLA targets per support level, in hours</TableCaption>
+          <TableHeader className="bg-muted/50">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="w-16 px-3">Level</TableHead>
+              <TableHead className="px-3 whitespace-normal">First response within (hours)</TableHead>
+              <TableHead className="px-3 whitespace-normal">Resolve within (hours)</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {SUPPORT_LEVELS.map((level) => (
+              <TableRow key={level} className="hover:bg-transparent">
+                <th scope="row" className="px-3 py-2 text-left align-middle font-medium">
+                  {level}
+                </th>
+                <TableCell className="px-3 py-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={8760}
+                    step={1}
+                    className="w-full max-w-32 min-w-20"
+                    aria-label={`${level} first response within (hours)`}
+                    placeholder="No target"
+                    disabled={project.is_archived}
+                    value={form[level].first_response_hours}
+                    onChange={(e) => set(level, "first_response_hours", e.target.value)}
+                  />
+                </TableCell>
+                <TableCell className="px-3 py-2">
+                  <Input
+                    type="number"
+                    min={1}
+                    max={8760}
+                    step={1}
+                    className="w-full max-w-32 min-w-20"
+                    aria-label={`${level} resolve within (hours)`}
+                    placeholder="No target"
+                    disabled={project.is_archived}
+                    value={form[level].resolution_hours}
+                    onChange={(e) => set(level, "resolution_hours", e.target.value)}
+                  />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+      <p className="text-sm text-muted-foreground">
+        Changing these hours applies to tickets raised from now on, and to tickets whose level an agent changes.
+      </p>
+      {fieldProblem ? <Alert variant="destructive">{fieldProblem}</Alert> : save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+    </SettingsSection>
   );
 }
 
@@ -272,14 +252,13 @@ function EscalationCard({ desk }: { desk: ServiceDesk }) {
   const members = useMembers(project.key);
   const current = desk.escalation_contacts ?? [];
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(current.map((u) => u.id)));
-  const [saved, setSaved] = useState(false);
   const save = useMutation({
     mutationFn: () =>
       apiPatch<ServiceDesk>(`/projects/${encodeURIComponent(project.key)}/service-desk`, { escalation_user_ids: [...chosen] }),
     onSuccess: (next) => {
       queryClient.setQueryData(serviceDeskKey(project.key), next);
       setChosen(new Set((next.escalation_contacts ?? []).map((u) => u.id)));
-      setSaved(true);
+      notify.success("Escalation contacts saved.");
     },
   });
   const errors = fieldErrors(save.error);
@@ -290,66 +269,48 @@ function EscalationCard({ desk }: { desk: ServiceDesk }) {
   const changed = chosen.size !== current.length || current.some((u) => !chosen.has(u.id));
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Escalation contacts</CardTitle>
-        <p className="text-sm text-muted-foreground">
-          Senior people told when a ticket misses its first response or resolution target, as well as the assignee (or the
-          project admins when nobody is assigned). Choose from this project&apos;s members.
-        </p>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="flex flex-col gap-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save.mutate();
-          }}
-        >
-          {members.isPending ? (
-            <Loading />
-          ) : members.error ? (
-            <ErrorState error={members.error} />
-          ) : (
-            <fieldset className="flex flex-col gap-1">
-              <legend className="sr-only">Escalation contacts</legend>
-              {people.length === 0 ? <p className="text-sm text-muted-foreground">This project has no active members.</p> : null}
-              <div className="grid gap-1 sm:grid-cols-2">
-                {people.map((person) => (
-                  <label key={person.id} className="flex items-center gap-2 rounded px-2 py-1.5 text-sm hover:bg-accent">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4"
-                      disabled={project.is_archived}
-                      checked={chosen.has(person.id)}
-                      onChange={(e) => {
-                        setSaved(false);
-                        const next = new Set(chosen);
-                        if (e.target.checked) next.add(person.id);
-                        else next.delete(person.id);
-                        setChosen(next);
-                      }}
-                    />
-                    {person.display_name}
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          )}
-          {errors.escalation_user_ids ? (
-            <Alert variant="destructive">{errors.escalation_user_ids}</Alert>
-          ) : save.error ? (
-            <Alert variant="destructive">{errorText(save.error)}</Alert>
-          ) : null}
-          {saved ? <Alert variant="success">Saved.</Alert> : null}
-          <div>
-            <Button type="submit" disabled={project.is_archived || save.isPending || !changed}>
-              Save contacts
-            </Button>
+    <SettingsSection
+      title="Escalation contacts"
+      description="Senior people told when a ticket misses its first response or resolution target, as well as the assignee (or the project admins when nobody is assigned). Choose from this project's members."
+      onSubmit={() => save.mutate()}
+      footer={
+        <Button type="submit" disabled={project.is_archived || save.isPending || !changed}>
+          {save.isPending ? "Saving…" : "Save contacts"}
+        </Button>
+      }
+    >
+      {members.isPending ? (
+        <ListSkeleton rows={3} />
+      ) : members.error ? (
+        <ErrorState error={members.error} onRetry={() => void members.refetch()} />
+      ) : people.length === 0 ? (
+        <p className="text-sm text-muted-foreground">This project has no active members. Add members first, in the Members tab.</p>
+      ) : (
+        <FormSection title="Tell these people" className="[&>legend]:sr-only">
+          <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">
+            {people.map((person) => (
+              <CheckboxField
+                key={person.id}
+                label={person.display_name}
+                disabled={project.is_archived}
+                checked={chosen.has(person.id)}
+                onCheckedChange={(checked) => {
+                  const next = new Set(chosen);
+                  if (checked) next.add(person.id);
+                  else next.delete(person.id);
+                  setChosen(next);
+                }}
+              />
+            ))}
           </div>
-        </form>
-      </CardContent>
-    </Card>
+        </FormSection>
+      )}
+      {errors.escalation_user_ids ? (
+        <Alert variant="destructive">{errors.escalation_user_ids}</Alert>
+      ) : save.error ? (
+        <Alert variant="destructive">{errorText(save.error)}</Alert>
+      ) : null}
+    </SettingsSection>
   );
 }
 
@@ -364,91 +325,109 @@ function slaSummary(type: RequestType): string {
 function RequestTypesCard({ desk }: { desk: ServiceDesk }) {
   const { project } = useProject();
   const refresh = useRefreshDesk();
+  const confirm = useConfirm();
   const [editing, setEditing] = useState<RequestType | "new" | null>(null);
   const deactivate = useMutation({
     mutationFn: (type: RequestType) => apiDelete(`/projects/${encodeURIComponent(project.key)}/request-types/${encodeURIComponent(type.id)}`),
-    onSuccess: refresh,
+    onSuccess: (_data, type) => {
+      refresh();
+      notify.success(`${type.name} deactivated.`);
+    },
   });
   const reactivate = useMutation({
     mutationFn: (type: RequestType) => apiPatch(`/projects/${encodeURIComponent(project.key)}/request-types/${encodeURIComponent(type.id)}`, { is_active: true }),
-    onSuccess: refresh,
+    onSuccess: (_data, type) => {
+      refresh();
+      notify.success(`${type.name} reactivated.`);
+    },
   });
   const busy = project.is_archived || deactivate.isPending || reactivate.isPending;
   const types = [...desk.request_types].sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.position - b.position);
 
+  const addButton = (
+    <Button variant="outline" disabled={project.is_archived} onClick={() => setEditing("new")}>
+      <PlusIcon aria-hidden />
+      Add request type
+    </Button>
+  );
+
   return (
-    <Card>
-      <CardHeader>
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="flex flex-col gap-1.5">
-            <CardTitle>Request types</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              The kinds of request people choose from. Each sets a priority, who gets the ticket and optional SLA targets in
-              calendar hours.
-            </p>
-          </div>
-          <Button disabled={project.is_archived} onClick={() => setEditing("new")}>
-            Add request type
-          </Button>
-        </div>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {deactivate.error || reactivate.error ? <Alert variant="destructive">{errorText(deactivate.error ?? reactivate.error)}</Alert> : null}
-        {types.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No request types yet. Add one, for example “Laptop problem” or “Access request”.</p>
-        ) : (
-          <div className="relative overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="text-muted-foreground">
-                <tr className="border-b">
-                  <th scope="col" className="py-2 pr-3 font-medium">Name</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">SLA</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">Level</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">Priority</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">Goes to</th>
-                  <th scope="col" className="py-2 pr-3 font-medium">Open</th>
-                  <th scope="col" className="py-2 font-medium">
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {types.map((type) => (
-                  <tr key={type.id} className="border-b align-top last:border-0">
-                    <td className="py-2 pr-3">
-                      <div className="font-medium">
-                        {type.name} {type.is_active ? null : <Badge>Inactive</Badge>}
-                      </div>
-                      {type.description ? <div className="text-muted-foreground">{type.description}</div> : null}
-                    </td>
-                    <td className="py-2 pr-3">{slaSummary(type)}</td>
-                    <td className="py-2 pr-3">{type.default_level ?? "L1"}</td>
-                    <td className="py-2 pr-3 whitespace-nowrap">{PRIORITY_LABEL[type.default_priority]}</td>
-                    <td className="py-2 pr-3">{type.default_assignee?.display_name ?? <span className="text-muted-foreground">Unassigned</span>}</td>
-                    <td className="py-2 pr-3 tabular-nums">{type.open_tickets}</td>
-                    <td className="py-2">
-                      <div className="flex justify-end gap-1">
-                        <Button size="sm" variant="outline" disabled={busy} onClick={() => setEditing(type)}>
-                          Edit
-                        </Button>
-                        {type.is_active ? (
-                          <Button size="sm" variant="ghost" disabled={busy} onClick={() => deactivate.mutate(type)}>
-                            Deactivate
-                          </Button>
-                        ) : (
-                          <Button size="sm" variant="ghost" disabled={busy} onClick={() => reactivate.mutate(type)}>
-                            Reactivate
-                          </Button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </CardContent>
+    <SettingsSection
+      title="Request types"
+      description="The kinds of request people choose from in the portal. Each sets a priority, a level, who gets the ticket and optional SLA targets in calendar hours."
+      action={types.length ? addButton : null}
+    >
+      {deactivate.error || reactivate.error ? <Alert variant="destructive">{errorText(deactivate.error ?? reactivate.error)}</Alert> : null}
+      <DataTable
+        caption="Request types of this help desk, active ones first"
+        rows={types}
+        rowKey={(type) => type.id}
+        columns={[
+          {
+            key: "name",
+            header: "Name",
+            rowHeader: true,
+            cell: (type) => (
+              <div className="flex min-w-0 flex-col gap-0.5">
+                <span className="flex flex-wrap items-center gap-1.5 font-medium">
+                  {type.name}
+                  {type.is_active ? null : <Badge variant="warning">Inactive</Badge>}
+                </span>
+                {type.description ? <span className="text-sm break-words text-muted-foreground">{type.description}</span> : null}
+                <span className="text-xs text-muted-foreground md:hidden">{slaSummary(type)}</span>
+              </div>
+            ),
+          },
+          {
+            key: "sla",
+            header: "SLA",
+            hideBelow: "md",
+            cell: (type) =>
+              type.first_response_hours || type.resolution_hours ? (
+                <div className="flex flex-col text-sm">
+                  {type.first_response_hours ? <span>Respond in {type.first_response_hours} h</span> : null}
+                  {type.resolution_hours ? <span>Resolve in {type.resolution_hours} h</span> : null}
+                </div>
+              ) : (
+                <span className="text-muted-foreground">No SLA</span>
+              ),
+          },
+          { key: "level", header: "Level", hideBelow: "sm", cell: (type) => <LevelBadge level={type.default_level ?? "L1"} /> },
+          { key: "priority", header: "Priority", hideBelow: "lg", cell: (type) => <PriorityLabel priority={type.default_priority} /> },
+          {
+            key: "assignee",
+            header: "Goes to",
+            hideBelow: "md",
+            cell: (type) => type.default_assignee?.display_name ?? <span className="text-muted-foreground">The queue</span>,
+          },
+          { key: "open", header: "Open", align: "right", cell: (type) => type.open_tickets },
+        ]}
+        rowActions={(type) => ({
+          label: `Actions for ${type.name}`,
+          actions: [
+            { label: "Edit", disabled: busy, onSelect: () => setEditing(type) },
+            type.is_active
+              ? {
+                  label: "Deactivate",
+                  disabled: busy,
+                  onSelect: async () => {
+                    const ok = await confirm({
+                      title: `Deactivate ${type.name}?`,
+                      description: "People can no longer choose it in the help portal. Tickets already raised keep it, and you can reactivate it later.",
+                      confirmLabel: "Deactivate",
+                    });
+                    if (ok) deactivate.mutate(type);
+                  },
+                }
+              : { label: "Reactivate", disabled: busy, onSelect: () => reactivate.mutate(type) },
+          ],
+        })}
+        empty={
+          <EmptyState compact title="No request types yet" action={addButton}>
+            Add one for each kind of request the team takes, for example “Laptop problem” or “Access request”.
+          </EmptyState>
+        }
+      />
       <RequestTypeDialog
         key={editing === null ? "closed" : editing === "new" ? "new" : editing.id}
         type={editing}
@@ -458,7 +437,7 @@ function RequestTypesCard({ desk }: { desk: ServiceDesk }) {
           refresh();
         }}
       />
-    </Card>
+    </SettingsSection>
   );
 }
 
@@ -519,7 +498,10 @@ function RequestTypeDialog({
         ? apiPatch<RequestType>(`/projects/${encodeURIComponent(project.key)}/request-types/${encodeURIComponent(existing.id)}`, body)
         : apiPost<RequestType>(`/projects/${encodeURIComponent(project.key)}/request-types`, body);
     },
-    onSuccess: onSaved,
+    onSuccess: (saved) => {
+      onSaved();
+      notify.success(existing ? `${saved.name} saved.` : `${saved.name} added.`);
+    },
   });
   const errors = fieldErrors(save.error);
   const shown = new Set(["name", "description", "form_hint", "default_priority", "first_response_hours", "resolution_hours", "default_assignee_id", "default_level"]);
@@ -532,92 +514,95 @@ function RequestTypeDialog({
     <Modal
       open={type !== null}
       onClose={onClose}
+      size="lg"
       title={existing ? `Edit ${existing.name}` : "Add a request type"}
-      className="w-[min(40rem,calc(100vw-2rem))]"
+      description="People see the name and the short description in the help portal."
     >
       <form
-        className="grid gap-3 sm:grid-cols-2"
+        className="flex flex-col gap-5"
         onSubmit={(e) => {
           e.preventDefault();
           save.mutate();
         }}
       >
-        <Field label="Name" className="sm:col-span-2" error={errors.name}>
-          {(props) => <Input {...props} value={form.name} maxLength={80} required autoFocus onChange={(e) => setForm({ ...form, name: e.target.value })} />}
-        </Field>
-        <Field label="Short description" hint="Shown under the name in the portal." className="sm:col-span-2" error={errors.description}>
-          {(props) => <Input {...props} value={form.description} maxLength={500} onChange={(e) => setForm({ ...form, description: e.target.value })} />}
-        </Field>
-        <Field
-          label="Guidance on the form"
-          hint="Markdown shown above the details box, for example what to include."
-          className="sm:col-span-2"
-          error={errors.form_hint}
-        >
-          {(props) => <Textarea {...props} value={form.form_hint} maxLength={2000} rows={3} onChange={(e) => setForm({ ...form, form_hint: e.target.value })} />}
-        </Field>
-        <Field label="First response within (hours)" hint="Leave empty for no target." error={errors.first_response_hours}>
-          {(props) => (
-            <Input
-              {...props}
-              type="number"
-              min={1}
-              max={8760}
-              value={form.first_response_hours}
-              onChange={(e) => setForm({ ...form, first_response_hours: e.target.value })}
-            />
-          )}
-        </Field>
-        <Field label="Resolve within (hours)" hint="Leave empty for no target." error={errors.resolution_hours}>
-          {(props) => (
-            <Input
-              {...props}
-              type="number"
-              min={1}
-              max={8760}
-              value={form.resolution_hours}
-              onChange={(e) => setForm({ ...form, resolution_hours: e.target.value })}
-            />
-          )}
-        </Field>
-        <Field label="Priority" error={errors.default_priority}>
-          {(props) => <PrioritySelect {...props} value={form.default_priority} onChange={(default_priority) => setForm({ ...form, default_priority })} />}
-        </Field>
-        <Field label="Level" hint="New tickets of this type start at this level." error={errors.default_level}>
-          {(props) => (
-            <NativeSelect {...props} value={form.default_level} onChange={(e) => setForm({ ...form, default_level: e.target.value as SupportLevel })}>
-              {SUPPORT_LEVELS.map((level) => (
-                <option key={level} value={level}>
-                  {level}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-        </Field>
-        <Field label="Assign new tickets to" error={errors.default_assignee_id}>
-          {(props) => (
-            <NativeSelect {...props} value={form.default_assignee_id} onChange={(e) => setForm({ ...form, default_assignee_id: e.target.value })}>
-              <option value="">Nobody (the queue)</option>
-              {currentMissing && existing?.default_assignee ? (
-                <option value={existing.default_assignee.id}>{existing.default_assignee.display_name} (can no longer take tickets)</option>
-              ) : null}
-              {agents.map((m) => (
-                <option key={m.user.id} value={m.user.id}>
-                  {m.user.display_name}
-                </option>
-              ))}
-            </NativeSelect>
-          )}
-        </Field>
-        {otherError ? <Alert variant="destructive" className="sm:col-span-2">{errorText(save.error)}</Alert> : null}
-        <div className="flex justify-end gap-2 sm:col-span-2">
+        <FormSection title="What people see">
+          <Field label="Name" hint="For example: Laptop problem" error={errors.name}>
+            {(props) => <Input {...props} value={form.name} maxLength={80} required autoFocus onChange={(e) => setForm({ ...form, name: e.target.value })} />}
+          </Field>
+          <Field label="Short description" optional hint="One line under the name that says when to choose it." error={errors.description}>
+            {(props) => <Input {...props} value={form.description} maxLength={500} onChange={(e) => setForm({ ...form, description: e.target.value })} />}
+          </Field>
+          <Field
+            label="Guidance on the form"
+            optional
+            hint="Shown above the details box, for example what to include. You can use Markdown."
+            error={errors.form_hint}
+          >
+            {(props) => <Textarea {...props} value={form.form_hint} maxLength={2000} rows={3} onChange={(e) => setForm({ ...form, form_hint: e.target.value })} />}
+          </Field>
+        </FormSection>
+        <FormSection title="What a new ticket starts with">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Priority" error={errors.default_priority}>
+              {(props) => <PrioritySelect {...props} value={form.default_priority} onChange={(default_priority) => setForm({ ...form, default_priority })} />}
+            </Field>
+            <Field label="Level" error={errors.default_level}>
+              {(props) => <LevelSelect {...props} value={form.default_level} onChange={(default_level) => setForm({ ...form, default_level })} />}
+            </Field>
+            <Field label="Assign new tickets to" className="sm:col-span-2" error={errors.default_assignee_id}>
+              {(props) => (
+                <NativeSelect {...props} value={form.default_assignee_id} onChange={(e) => setForm({ ...form, default_assignee_id: e.target.value })}>
+                  <option value="">Nobody (the queue)</option>
+                  {currentMissing && existing?.default_assignee ? (
+                    <option value={existing.default_assignee.id}>{existing.default_assignee.display_name} (can no longer take tickets)</option>
+                  ) : null}
+                  {agents.map((m) => (
+                    <option key={m.user.id} value={m.user.id}>
+                      {m.user.display_name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              )}
+            </Field>
+          </div>
+        </FormSection>
+        <FormSection title="SLA targets" description="Calendar hours from when the ticket is raised. A support level's own hours, when set, win over these.">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="First response within (hours)" optional hint="Leave empty for no target." error={errors.first_response_hours}>
+              {(props) => (
+                <Input
+                  {...props}
+                  type="number"
+                  min={1}
+                  max={8760}
+                  value={form.first_response_hours}
+                  onChange={(e) => setForm({ ...form, first_response_hours: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field label="Resolve within (hours)" optional hint="Leave empty for no target." error={errors.resolution_hours}>
+              {(props) => (
+                <Input
+                  {...props}
+                  type="number"
+                  min={1}
+                  max={8760}
+                  value={form.resolution_hours}
+                  onChange={(e) => setForm({ ...form, resolution_hours: e.target.value })}
+                />
+              )}
+            </Field>
+          </div>
+        </FormSection>
+        {otherError ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+        <FormActions>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" disabled={save.isPending || !form.name.trim()}>
             {save.isPending ? "Saving…" : existing ? "Save" : "Add request type"}
           </Button>
-        </div>
+        </FormActions>
       </form>
     </Modal>
   );
