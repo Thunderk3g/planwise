@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using Microsoft.EntityFrameworkCore;
 using Planwise.Authz;
 using Planwise.Core;
 using Planwise.Http;
@@ -124,6 +125,54 @@ public static class AdminEndpoints
         }).Action("admin.status.test_email");
 
         admin.MapGet("/audit", async (Ctx ctx) => Respond.Ok(await Admin.AuditLogAsync(ctx.Db))).Action("admin.audit");
+
+        // --- the activity log (F-02) --------------------------------------------------------------
+        admin.MapGet("/activity", async (Ctx ctx) =>
+        {
+            var (filters, _) = await ActivityFiltersAsync(ctx);
+            return Respond.Ok((await Activity.ActivityAsync(ctx.Db, filters, ctx.Settings)).Out);
+        }).Action("admin.audit");
+
+        admin.MapGet("/activity.{fmt}", async (Ctx ctx, string fmt) =>
+        {
+            if (fmt is not ("csv" or "xlsx")) throw RequestBody.Invalid("fmt", "Input should be 'csv' or 'xlsx'");
+            var (filters, q) = await ActivityFiltersAsync(ctx);
+            var log = await Activity.ActivityAsync(ctx.Db, filters, ctx.Settings, Activity.ExportLimit);
+            Common.Audit(ctx.Db, ctx.Actor.UserId, $"activity.{fmt}",
+                filters.ProjectId is null ? null : "project", filters.ProjectId, ctx.Ip,
+                new Dictionary<string, object?>
+                {
+                    ["user"] = filters.UserId?.ToString(),
+                    ["start"] = q.Str("start"),
+                    ["end"] = q.Str("end"),
+                    ["rows"] = log.Entries.Count,
+                });
+            var name = $"planwise-activity-{DateTime.UtcNow:yyyyMMdd}.{fmt}";
+            ctx.Http.Response.Headers.ContentDisposition = $"attachment; filename=\"{name}\"";
+            return fmt == "csv"
+                ? Results.Bytes(System.Text.Encoding.UTF8.GetBytes(Activity.ToCsv(log)), "text/csv; charset=utf-8")
+                : Results.Bytes(Activity.ToXlsx(log), Xlsx.ContentType);
+        }).Action("admin.audit");
+    }
+
+    private static async Task<(Activity.Filters Filters, Query Query)> ActivityFiltersAsync(Ctx ctx)
+    {
+        var q = new Query(ctx.Http);
+        var user = q.Guid("user");
+        var project = q.Str("project", maxLength: 10);
+        var start = q.Date("start");
+        var end = q.Date("end");
+        Guid? projectId = null;
+        if (!string.IsNullOrEmpty(project))
+        {
+            var key = project.ToUpperInvariant();
+            var found = await ctx.Db.Projects.FirstOrDefaultAsync(p => p.Key == key)
+                ?? throw new AppError("not_found", "There is no project with that key.");
+            projectId = found.Id;
+        }
+        if (start is not null && end is not null && start > end)
+            throw AppError.Field("start", "The start date is after the end date.");
+        return (new Activity.Filters(user, projectId, start, end), q);
     }
 
     /// <summary>A path UUID; FastAPI answered 422 for a malformed one.</summary>
