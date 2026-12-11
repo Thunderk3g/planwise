@@ -9,7 +9,7 @@ import { useConfirm } from "@/components/confirm-dialog";
 import { DataTable } from "@/components/data-table";
 import { Field, FormActions } from "@/components/form";
 import { Modal } from "@/components/modal";
-import { EmptyState, ErrorState, Section } from "@/components/page";
+import { EmptyState, ErrorState, PageIntro, Section } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -40,23 +40,27 @@ export default function ClientsPage() {
     </Button>
   );
   return (
-    <Section
-      title={`Clients${active === undefined ? "" : ` (${active} active)`}`}
-      description="A client is a company you support. Link people (in People) and projects (in each project's settings) to a client; tickets they raise are then counted against it."
-      // With no clients yet the empty state below carries the button, so it is not shown twice.
-      actions={clients.data?.length === 0 ? null : addButton}
-      className="min-w-0"
-    >
-      {clients.error ? (
-        <ErrorState error={clients.error} onRetry={() => void clients.refetch()} />
-      ) : (
-        <ClientsTable clients={clients.data} loading={clients.isPending} addButton={addButton} />
-      )}
-      <p className="text-sm text-muted-foreground">
-        A deactivated client is no longer offered in pickers. People, projects and tickets already linked to it keep the link.
-      </p>
+    <div className="flex min-w-0 flex-col gap-4">
+      <PageIntro
+        // With no clients yet the empty state below carries the button, so it is not shown twice.
+        actions={clients.data?.length === 0 ? null : addButton}
+      >
+        A client is a company you support. Link people (in People) and projects (in each project&apos;s settings) to a
+        client; tickets they raise are then counted against it.
+      </PageIntro>
+      <Section
+        title="Clients"
+        description={clients.data ? `${active} active, ${clients.data.length} in all. A deactivated client is no longer offered in pickers; what is already linked to it keeps the link.` : undefined}
+        className="min-w-0"
+      >
+        {clients.error ? (
+          <ErrorState error={clients.error} onRetry={() => void clients.refetch()} />
+        ) : (
+          <ClientsTable clients={clients.data} loading={clients.isPending} addButton={addButton} />
+        )}
+      </Section>
       {adding ? <AddClientDialog onClose={() => setAdding(false)} /> : null}
-    </Section>
+    </div>
   );
 }
 

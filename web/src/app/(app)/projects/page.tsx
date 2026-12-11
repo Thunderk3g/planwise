@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderKanbanIcon, PlusIcon } from "lucide-react";
+import { FolderKanbanIcon, PlusIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -95,7 +95,8 @@ export default function ProjectsPage() {
           compact
           title="No project in this group"
           action={
-            <Button variant="outline" onClick={clear}>
+            <Button variant="outline" size="sm" onClick={clear}>
+              <XIcon aria-hidden />
               Clear filters
             </Button>
           }

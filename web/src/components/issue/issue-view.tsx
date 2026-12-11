@@ -101,7 +101,9 @@ export function IssueView({ issueKey }: { issueKey: string }) {
   });
 
   if (issueQuery.isPending) return <IssueSkeleton />;
-  if (issueQuery.error) return <ErrorState error={issueQuery.error} what={issueKey.toUpperCase()} />;
+  if (issueQuery.error) {
+    return <ErrorState error={issueQuery.error} what={issueKey.toUpperCase()} onRetry={() => void issueQuery.refetch()} back={{ href: "/projects", label: "See projects" }} />;
+  }
   if (!issue) return null;
 
   const project = projectQuery.data;

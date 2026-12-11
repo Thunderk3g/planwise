@@ -178,7 +178,8 @@ export function FilterNativeSelect({
 }) {
   const id = useId();
   return (
-    <FilterBox label={label} htmlFor={id} active={active ?? value !== ""} className={className}>
+    // A <select> is as wide as its longest option: one long client name must not stretch the row.
+    <FilterBox label={label} htmlFor={id} active={active ?? value !== ""} className={cn("sm:max-w-72", className)}>
       <NativeSelect id={id} value={value} onChange={(event) => onChange(event.target.value)} wrapperClassName="h-full w-auto flex-1" className={cn(BARE, "pl-1.5")}>
         {children}
       </NativeSelect>

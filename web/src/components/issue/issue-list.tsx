@@ -1,7 +1,7 @@
 "use client";
 
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ListTodoIcon, SearchXIcon } from "lucide-react";
+import { ListTodoIcon, SearchXIcon, XIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { ListMore, SortableHead, TableCard } from "@/components/data-table";
@@ -184,7 +184,8 @@ export function NoIssues({ filtered, children, onClear }: { filtered: boolean; c
       title={filtered ? "Nothing matches these filters" : "Nothing here yet"}
       action={
         filtered && onClear ? (
-          <Button variant="outline" onClick={onClear}>
+          <Button variant="outline" size="sm" onClick={onClear}>
+            <XIcon aria-hidden />
             Clear filters
           </Button>
         ) : null

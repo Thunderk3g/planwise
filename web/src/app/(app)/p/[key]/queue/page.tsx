@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { DataTable, type More } from "@/components/data-table";
-import { FilterBar, FilterSelect } from "@/components/filter-bar";
+import { FilterBar, FilterNativeSelect, FilterSelect } from "@/components/filter-bar";
 import { IssueLink, PriorityIcon, StatusBadge } from "@/components/issue/bits";
 import { EmptyState, ErrorState, TableSkeleton } from "@/components/page";
 import { useProject } from "@/components/project/context";
@@ -15,7 +15,6 @@ import { useServiceDesk } from "@/components/tickets/desk-data";
 import { useQueue } from "@/components/tickets/queue-data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { UserAvatar } from "@/components/user-avatar";
 import { relativeTime } from "@/lib/format";
@@ -117,14 +116,7 @@ export default function QueuePage() {
             onValueChange={(value) => setParam({ request_type_id: value ?? "" })}
             options={types.map((type) => ({ value: type.id, label: `${type.name}${type.is_active ? "" : " (inactive)"}` }))}
           />
-          <NativeSelect
-            aria-label="Client"
-            size="sm"
-            wrapperClassName="w-44"
-            className={cn(clientId && "border-primary")}
-            value={clientId}
-            onChange={(e) => setParam({ client_id: e.target.value })}
-          >
+          <FilterNativeSelect label="Client" value={clientId} onChange={(client_id) => setParam({ client_id })}>
             <option value="">All clients</option>
             <option value={NO_CLIENT}>No client</option>
             {clientChoices.map((client) => (
@@ -132,7 +124,7 @@ export default function QueuePage() {
                 {client.name}
               </option>
             ))}
-          </NativeSelect>
+          </FilterNativeSelect>
           <FilterSelect
             label="Level"
             allLabel="All levels"

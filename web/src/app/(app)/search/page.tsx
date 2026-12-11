@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BookmarkIcon, BookmarkPlusIcon, ChevronDownIcon, SearchIcon, SearchXIcon, Settings2Icon, Trash2Icon } from "lucide-react";
+import { BookmarkIcon, BookmarkPlusIcon, ChevronDownIcon, SearchIcon, SearchXIcon, Settings2Icon, Trash2Icon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
@@ -79,7 +79,8 @@ export default function SearchPage() {
               title="Nothing found"
               action={
                 filtered ? (
-                  <Button variant="outline" onClick={() => set(Object.fromEntries(KEYS.filter((k) => k !== "sort" && k !== "q").map((k) => [k, null])))}>
+                  <Button variant="outline" size="sm" onClick={() => set(Object.fromEntries(KEYS.filter((k) => k !== "sort" && k !== "q").map((k) => [k, null])))}>
+                    <XIcon aria-hidden />
                     Clear filters
                   </Button>
                 ) : null

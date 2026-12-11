@@ -116,15 +116,16 @@ export function Section({
   return (
     <section data-slot="section" aria-labelledby={headingId} className={cn("flex flex-col gap-3", className)}>
       {/* The text takes the room that is left and wraps inside it, so the actions stay on the
-          right however long the description is; they drop under it only when there is no room. */}
+          right however long the description is; they drop under it only when the text would be
+          squeezed into a narrow column (a phone). */}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-40 flex-1 flex-col gap-0.5">
+        <div className="flex min-w-[min(100%,18rem)] flex-1 flex-col gap-0.5">
           <h2 id={headingId} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-lg leading-tight font-semibold">
             {title}
           </h2>
           {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
         </div>
-        {actions ? <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div> : null}
+        {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2 sm:ml-auto sm:justify-end">{actions}</div> : null}
       </div>
       {children}
     </section>
@@ -326,23 +327,45 @@ export function PageSkeleton({ stats = false, children, className }: { stats?: b
  * A failed request. Not-found and no-access read the same (architecture.md 8). Pass the
  * query's `refetch` as `onRetry` so the person can try again without reloading the page.
  */
-export function ErrorState({ error, what, onRetry, className }: { error: unknown; what?: string; onRetry?: () => void; className?: string }) {
+export function ErrorState({
+  error,
+  what,
+  onRetry,
+  back,
+  className,
+}: {
+  error: unknown;
+  what?: string;
+  onRetry?: () => void;
+  /** Where to go when the thing is not there: a whole page that failed (a project, an item) offers a way out. */
+  back?: { href: string; label: string };
+  className?: string;
+}) {
+  const way = back ? (
+    <Button size="sm" variant="outline" asChild>
+      <Link href={back.href}>{back.label}</Link>
+    </Button>
+  ) : null;
   if (error instanceof ApiError && error.status === 404 && what) {
     return (
       <Alert variant="destructive" className={className}>
         We can&apos;t show {what}. It may not exist, or you may not be a member of this project. Ask
         the person who shared the link, or a Planwise admin, to add you.
+        {way ? <AlertActions>{way}</AlertActions> : null}
       </Alert>
     );
   }
   return (
     <Alert variant="destructive" className={className}>
       {errorText(error)}
-      {onRetry ? (
+      {onRetry || way ? (
         <AlertActions>
-          <Button size="sm" variant="outline" onClick={onRetry}>
-            Try again
-          </Button>
+          {onRetry ? (
+            <Button size="sm" variant="outline" onClick={onRetry}>
+              Try again
+            </Button>
+          ) : null}
+          {way}
         </AlertActions>
       ) : null}
     </Alert>

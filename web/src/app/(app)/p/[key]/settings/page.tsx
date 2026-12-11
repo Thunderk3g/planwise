@@ -5,6 +5,7 @@ import { ArchiveIcon, ArchiveRestoreIcon, DownloadIcon, UserPlusIcon } from "luc
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
+import { ChoiceSelect } from "@/components/commit-inputs";
 import { useConfirm } from "@/components/confirm-dialog";
 import { Field, SwitchField } from "@/components/form";
 import { NavTabs } from "@/components/nav-tabs";
@@ -20,7 +21,6 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { UserAvatar } from "@/components/user-avatar";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
@@ -239,11 +239,12 @@ function ClientSettings() {
     >
       <Field label="Client" hint="Saved as soon as you choose." error={errors.client_id}>
         {(props) => (
-          <NativeSelect
+          // One save for the client the person stops on, not one for each the arrow keys pass.
+          <ChoiceSelect
             {...props}
             value={project.client?.id ?? ""}
             disabled={project.is_archived || save.isPending || clients.isPending}
-            onChange={(e) => save.mutate(e.target.value || null)}
+            onChoose={(id) => save.mutate(id || null)}
             wrapperClassName="sm:max-w-sm"
           >
             <option value="">No client</option>
@@ -252,7 +253,7 @@ function ClientSettings() {
                 {c.name}
               </option>
             ))}
-          </NativeSelect>
+          </ChoiceSelect>
         )}
       </Field>
       {clients.error ? <ErrorState error={clients.error} onRetry={() => void clients.refetch()} /> : null}

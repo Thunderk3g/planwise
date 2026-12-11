@@ -110,7 +110,9 @@ export function ProjectFrame({ children }: { children: ReactNode }) {
   });
 
   if (query.isPending) return <ProjectFrameSkeleton />;
-  if (query.error) return <ErrorState error={query.error} what={`the project ${key}`} />;
+  if (query.error) {
+    return <ErrorState error={query.error} what={`the project ${key}`} onRetry={() => void query.refetch()} back={{ href: "/projects", label: "See projects" }} />;
+  }
   const project = query.data;
   const canWrite = !project.is_archived && (project.role === "member" || project.role === "admin");
   const visibleTabs = tabs(project.key, me.ai.access).filter((tab) => !tab.show || tab.show(project));
