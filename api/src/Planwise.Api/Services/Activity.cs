@@ -82,10 +82,10 @@ public static class Activity
         _ => node!.ToJsonString() is not ("0" or "0.0" or "-0" or "-0.0"),
     };
 
-    private static string NumberText(JsonNode node)
+    private static string NumberText(JsonNode node, bool isFloat = false)
     {
         var raw = node.ToJsonString();
-        if (raw.IndexOfAny(['.', 'e', 'E']) < 0) return raw; // an int
+        if (!isFloat && raw.IndexOfAny(['.', 'e', 'E']) < 0) return raw; // an int
         var value = double.Parse(raw, CultureInfo.InvariantCulture);
         var text = value.ToString("R", CultureInfo.InvariantCulture);
         if (text.Contains('E')) return text.Replace("E+", "e+").Replace("E-", "e-");
@@ -139,6 +139,8 @@ public static class Activity
             return "none";
         if (field == "priority" && kind == JsonValueKind.Number && value!.ToJsonString().IndexOfAny(['.', 'e', 'E']) < 0)
             return long.TryParse(value.ToJsonString(), out var level) && Priority.TryGetValue(level, out var name) ? name : Str(value);
+        // The Python release records estimates as floats, so a whole number reads "4.0".
+        if (field == "estimate_hours" && kind == JsonValueKind.Number) return NumberText(value!, isFloat: true);
         if (field == "repeat" && kind == JsonValueKind.Object)
         {
             if (Truthy(Get(value, "repeats"))) return $"repeat of {Str(Get(value, "repeats"))}";

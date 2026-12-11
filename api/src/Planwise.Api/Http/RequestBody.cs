@@ -1,5 +1,6 @@
 using System.Collections;
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -105,21 +106,64 @@ public static class RequestBody
     private static bool IsRequestType(Type type) =>
         type.IsClass && type != typeof(string) && type.Namespace?.StartsWith("Planwise", StringComparison.Ordinal) == true;
 
+    private static string Plural(int count, string noun) => count == 1 ? $"{count} {noun}" : $"{count} {noun}s";
+
+    private static string Number(object bound) => System.Convert.ToString(bound, CultureInfo.InvariantCulture) ?? "";
+
+    /// <summary>
+    /// The problem text for a failed rule, worded as Pydantic words it (the web app shows these
+    /// next to the field). A rule with its own ErrorMessage keeps it.
+    /// </summary>
+    private static string Problem(ValidationAttribute rule, object? value, ValidationResult failure)
+    {
+        if (rule.ErrorMessage is not null) return failure.ErrorMessage ?? rule.ErrorMessage;
+        switch (rule)
+        {
+            case RequiredAttribute:
+                return "Field required";
+            case MaxLengthAttribute max when value is string:
+                return $"String should have at most {Plural(max.Length, "character")}";
+            case MaxLengthAttribute max when value is ICollection items:
+                return $"List should have at most {Plural(max.Length, "item")} after validation, not {items.Count}";
+            case MinLengthAttribute min when value is string:
+                return $"String should have at least {Plural(min.Length, "character")}";
+            case MinLengthAttribute min when value is ICollection items:
+                return $"List should have at least {Plural(min.Length, "item")} after validation, not {items.Count}";
+            case RegularExpressionAttribute pattern:
+                return $"String should match pattern '{pattern.Pattern}'";
+            case RangeAttribute range when value is IConvertible number:
+            {
+                var actual = number.ToDouble(CultureInfo.InvariantCulture);
+                var minimum = System.Convert.ToDouble(range.Minimum, CultureInfo.InvariantCulture);
+                var tooSmall = range.MinimumIsExclusive ? actual <= minimum : actual < minimum;
+                if (tooSmall)
+                    return $"Input should be greater than {(range.MinimumIsExclusive ? "" : "or equal to ")}{Number(range.Minimum)}";
+                return $"Input should be less than {(range.MaximumIsExclusive ? "" : "or equal to ")}{Number(range.Maximum)}";
+            }
+        }
+        return failure.ErrorMessage ?? "Invalid value";
+    }
+
     private static void Validate(object value, string prefix, List<Dictionary<string, object?>> errors)
     {
-        var results = new List<ValidationResult>();
-        Validator.TryValidateObject(value, new ValidationContext(value), results, validateAllProperties: true);
         var properties = value.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        foreach (var result in results)
+        foreach (var property in properties)
         {
-            var member = result.MemberNames.FirstOrDefault();
-            var property = member is null ? null : properties.FirstOrDefault(p => p.Name == member);
-            var name = property is null ? member ?? "body" : JsonName(property);
-            errors.Add(new Dictionary<string, object?>
+            if (property.GetIndexParameters().Length > 0) continue;
+            var rules = property.GetCustomAttributes<ValidationAttribute>(inherit: true).ToList();
+            if (rules.Count == 0) continue;
+            var current = property.GetValue(value);
+            var context = new ValidationContext(value) { MemberName = property.Name };
+            foreach (var rule in rules)
             {
-                ["field"] = prefix + name,
-                ["problem"] = result.ErrorMessage ?? "Invalid value",
-            });
+                var failure = rule.GetValidationResult(current, context);
+                if (failure is null || failure == ValidationResult.Success) continue;
+                errors.Add(new Dictionary<string, object?>
+                {
+                    ["field"] = prefix + JsonName(property),
+                    ["problem"] = Problem(rule, current, failure),
+                });
+            }
         }
         foreach (var property in properties)
         {

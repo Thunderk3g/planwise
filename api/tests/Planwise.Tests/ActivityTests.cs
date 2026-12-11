@@ -115,7 +115,8 @@ public class ActivityTests(TestEnv env) : ApiTest(env)
         Assert.Equal(("Task", "Changed the labels from none to bug, urgent"), Activity.DescribeEvent("field_changed", "labels", J("[]"), J("[\"bug\",\"urgent\"]")));
         Assert.Equal(("Task", "Changed the repeat from every week to every 2 months"), Activity.DescribeEvent("field_changed", "repeat", J("{\"unit\":\"week\",\"interval\":1}"), J("{\"unit\":\"month\",\"interval\":2}")));
         Assert.Equal(("Task", "Changed the repeat from none to repeat of MKT-3"), Activity.DescribeEvent("field_changed", "repeat", null, J("{\"repeats\":\"MKT-3\"}")));
-        Assert.Equal(("Task", "Changed the estimate (hours) from 2.5 to 4.0"), Activity.DescribeEvent("field_changed", "estimate_hours", J("2.5"), J("4.0")));
+        Assert.Equal(("Task", "Changed the estimate (hours) from 2.5 to 4.0"), Activity.DescribeEvent("field_changed", "estimate_hours", J("2.5"), J("4")));
+        Assert.Equal(("Task", "Changed the story points from none to 3"), Activity.DescribeEvent("field_changed", "story_points", null, J("3")));
         Assert.Equal(("Task", "Renamed from “Old” to “New”"), Activity.DescribeEvent("field_changed", "title", J("\"Old\""), J("\"New\"")));
         Assert.Equal(("Task", "Made it wait for MKT-2 Book the hall"), Activity.DescribeEvent("field_changed", "dependency", null, J("{\"key\":\"MKT-2\",\"title\":\"Book the hall\"}")));
         Assert.Equal(("Task", "Removed the wait for MKT-2"), Activity.DescribeEvent("field_changed", "dependency", J("{\"key\":\"MKT-2\"}"), null));

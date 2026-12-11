@@ -147,6 +147,36 @@ public class HealthTests(TestEnv env) : ApiTest(env)
     }
 }
 
+/// <summary>Request validation answers with the same words as the Python API (Pydantic's).</summary>
+public class RequestBodyTests
+{
+    private static List<(string Field, string Problem)> Problems<T>(string json) where T : class
+    {
+        var error = Assert.Throws<AppError>(() => Planwise.Http.RequestBody.Convert<T>(System.Text.Json.Nodes.JsonNode.Parse(json)));
+        Assert.Equal("validation_failed", error.Code);
+        var fields = (IEnumerable<Dictionary<string, object?>>)((Dictionary<string, object?>)error.Details)["fields"]!;
+        return fields.Select(f => ((string)f["field"]!, (string)f["problem"]!)).ToList();
+    }
+
+    [Fact]
+    public void ProblemsAreWordedLikeThePythonRelease()
+    {
+        var longTitle = new string('x', 401);
+        Assert.Equal([("title", "String should have at most 400 characters")],
+            Problems<Planwise.Services.EventIn>($"{{\"title\":\"{longTitle}\",\"on_date\":\"2026-12-01\"}}"));
+        Assert.Equal([("kind", "Input should be 'event' or 'reminder'")],
+            Problems<Planwise.Services.EventIn>("{\"title\":\"x\",\"on_date\":\"2026-12-01\",\"kind\":\"party\"}"));
+        Assert.Equal([("on_date", "Field required")], Problems<Planwise.Services.EventIn>("{\"title\":\"x\"}"));
+        Assert.Equal([("hours", "Input should be greater than 0")], Problems<Planwise.Services.Timelogs.TimeLogIn>("{\"hours\":0}"));
+        Assert.Equal([("hours", "Input should be less than or equal to 24")], Problems<Planwise.Services.Timelogs.TimeLogIn>("{\"hours\":25}"));
+        Assert.Equal([("token", "String should have at least 10 characters")], Problems<Planwise.Endpoints.AuthEndpoints.TokenIn>("{\"token\":\"abc\"}"));
+        Assert.Equal([("attachment_ids", "List should have at least 1 item after validation, not 0")],
+            Problems<Planwise.Endpoints.CollabEndpoints.AttachIn>("{\"attachment_ids\":[]}"));
+        Assert.Equal([("project_role", "String should match pattern '^(viewer|member|admin)$'")],
+            Problems<Planwise.Endpoints.AdminEndpoints.InviteIn>("{\"email\":\"a@example.com\",\"project_role\":\"owner\"}"));
+    }
+}
+
 public class SettingsTests
 {
     private static Dictionary<string, string?> With(params (string, string)[] pairs) => pairs.ToDictionary(p => p.Item1, p => (string?)p.Item2);
