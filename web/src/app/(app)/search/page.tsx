@@ -1,19 +1,23 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { BookmarkIcon, BookmarkPlusIcon, ChevronDownIcon, SearchIcon, SearchXIcon, Settings2Icon, Trash2Icon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { FilterSelect, IssueFilters, filterParams, useUrlFilters } from "@/components/issue/filters";
-import { IssueList, NoIssues, type SortKey } from "@/components/issue/issue-list";
-import { PageHeader } from "@/components/page";
+import { useConfirm } from "@/components/confirm-dialog";
+import { Field, FormActions } from "@/components/form";
+import { FilterDate, FilterSelect, IssueFilters, filterParams, useUrlFilters } from "@/components/issue/filters";
+import { IssueList, type SortKey } from "@/components/issue/issue-list";
+import { Modal } from "@/components/modal";
+import { EmptyState, PageHeader } from "@/components/page";
 import { activePeople, useLabels, useMembers, useStatuses } from "@/components/project/data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/modal";
-import { Field } from "@/components/form";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { apiDelete, apiGet, apiPost, errorText } from "@/lib/api";
+import { apiDelete, apiGet, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { notify } from "@/lib/notify";
 import type { Project, SavedFilter } from "@/lib/types";
 
 const KEYS = ["q", "project", "status", "assignee", "label", "type", "priority", "open_only", "due_from", "due_to", "sort"];
@@ -27,6 +31,8 @@ export default function SearchPage() {
   const members = useMembers(projectKey, !!projectKey);
   const sort = (values.sort || "updated") as SortKey;
   const params = filterParams(values, { sort: "updated", limit: "50" });
+  // Any filter besides the words typed: decides what the "nothing found" message suggests.
+  const filtered = KEYS.some((k) => k !== "sort" && k !== "q" && values[k]);
 
   return (
     <>
@@ -49,14 +55,12 @@ export default function SearchPage() {
                 </option>
               ))}
             </FilterSelect>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              Due from
-              <Input type="date" className="h-9" value={values.due_from} onChange={(e) => set({ due_from: e.target.value })} />
-            </label>
-            <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
-              Due to
-              <Input type="date" className="h-9" value={values.due_to} onChange={(e) => set({ due_to: e.target.value })} />
-            </label>
+          </>
+        }
+        after={
+          <>
+            <FilterDate label="Due from" value={values.due_from} onChange={(due_from) => set({ due_from })} />
+            <FilterDate label="Due to" value={values.due_to} onChange={(due_to) => set({ due_to })} />
           </>
         }
       />
@@ -67,11 +71,26 @@ export default function SearchPage() {
           sort={values.q ? undefined : sort}
           onSort={values.q ? undefined : (next) => set({ sort: next })}
           showProject
-          empty={<NoIssues filtered>Nothing found.</NoIssues>}
+          caption="Items found, with their project, status, assignee, priority and due date"
+          empty={
+            <EmptyState
+              icon={<SearchXIcon />}
+              title="Nothing found"
+              action={
+                filtered ? (
+                  <Button variant="outline" onClick={() => set(Object.fromEntries(KEYS.filter((k) => k !== "sort" && k !== "q").map((k) => [k, null])))}>
+                    Clear filters
+                  </Button>
+                ) : null
+              }
+            >
+              {filtered ? "Try other words, or remove a filter." : "Try other words, or fewer of them. Search looks at keys, titles and descriptions."}
+            </EmptyState>
+          }
           header={(first) =>
             first.jump ? (
               <Alert variant="info">
-                <Link href={`/i/${first.jump}`} className="font-medium underline">
+                <Link href={`/i/${first.jump}`} className="font-medium underline underline-offset-2">
                   Open {first.jump}
                 </Link>
               </Alert>
@@ -81,7 +100,9 @@ export default function SearchPage() {
           }
         />
       ) : (
-        <p className="text-muted-foreground">Type words, or an item key (the code on each card, such as the project key and a number), or choose filters.</p>
+        <EmptyState icon={<SearchIcon />} title="Search every project you are in">
+          Type words or an item key (the code on each card, such as MKT-12), or choose filters.
+        </EmptyState>
       )}
     </>
   );
@@ -110,17 +131,18 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
     }, 350);
   };
   return (
-    <div className="mb-4">
+    <div className="relative mb-3">
       <label htmlFor="search-input" className="sr-only">
         Search
       </label>
+      <SearchIcon aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
       <Input
         id="search-input"
         type="search"
         placeholder="Search, or type an item key"
         value={text}
         autoFocus
-        className="h-12 text-base"
+        className="h-12 pl-11 text-base md:text-base"
         onChange={(e) => {
           setText(e.target.value);
           schedule(e.target.value);
@@ -141,6 +163,8 @@ function SavedFilters({ values, set }: { values: Record<string, string>; set: (p
   const queryClient = useQueryClient();
   const saved = useQuery({ queryKey: ["saved-filters"], queryFn: () => apiGet<SavedFilter[]>("/saved-filters") });
   const [naming, setNaming] = useState(false);
+  const [managing, setManaging] = useState(false);
+  const confirm = useConfirm();
   const [name, setName] = useState("");
   const query: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(values)) {
@@ -156,11 +180,16 @@ function SavedFilters({ values, set }: { values: Record<string, string>; set: (p
       setNaming(false);
       setName("");
       void queryClient.invalidateQueries({ queryKey: ["saved-filters"] });
+      notify.success("Search saved.");
     },
   });
   const remove = useMutation({
     mutationFn: (id: string) => apiDelete(`/saved-filters/${id}`),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["saved-filters"] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["saved-filters"] });
+      notify.success("Saved search deleted.");
+    },
+    onError: (error) => notify.error(error),
   });
 
   function apply(filter: SavedFilter) {
@@ -175,57 +204,85 @@ function SavedFilters({ values, set }: { values: Record<string, string>; set: (p
   return (
     <>
       {saved.data?.length ? (
-        <FilterSelect
-          label="Saved filters"
-          value=""
-          onChange={(id) => {
-            const filter = saved.data?.find((f) => f.id === id);
-            if (filter) apply(filter);
-          }}
-        >
-          <option value="">Choose…</option>
-          {saved.data.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.name}
-            </option>
-          ))}
-        </FilterSelect>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline">
+              <BookmarkIcon aria-hidden />
+              Saved searches
+              <ChevronDownIcon aria-hidden className="text-muted-foreground" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="max-w-72">
+            <DropdownMenuLabel>Run a saved search</DropdownMenuLabel>
+            {saved.data.map((f) => (
+              <DropdownMenuItem key={f.id} onSelect={() => apply(f)}>
+                <span className="truncate">{f.name}</span>
+              </DropdownMenuItem>
+            ))}
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setManaging(true)}>
+              <Settings2Icon aria-hidden />
+              Manage saved searches
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       ) : null}
-      <Button variant="outline" className="self-end" disabled={!Object.keys(query).length} onClick={() => setNaming(true)}>
+      <Button variant="outline" disabled={!Object.keys(query).length} title={Object.keys(query).length ? undefined : "Type words or choose a filter first"} onClick={() => setNaming(true)}>
+        <BookmarkPlusIcon aria-hidden />
         Save this search
       </Button>
-      <Modal open={naming} onClose={() => setNaming(false)} title="Save this search" description="Saved searches are private to you.">
+      <Modal open={naming} onClose={() => setNaming(false)} title="Save this search" description="Keeps the words and filters you have now, so you can run them again from Saved searches. Only you can see your saved searches." size="sm">
         <form
-          className="flex flex-col gap-3"
+          className="flex flex-col gap-4"
           onSubmit={(e) => {
             e.preventDefault();
             create.mutate();
           }}
         >
-          <Field label="Name">{(props) => <Input {...props} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />}</Field>
-          {create.error ? <Alert variant="destructive">{errorText(create.error)}</Alert> : null}
-          {saved.data?.length ? (
-            <div className="flex flex-col gap-1 text-sm">
-              <span className="font-medium">Your saved searches</span>
-              {saved.data.map((f) => (
-                <span key={f.id} className="flex items-center justify-between">
-                  {f.name}
-                  <Button size="sm" variant="ghost" onClick={() => remove.mutate(f.id)}>
-                    Delete
-                  </Button>
-                </span>
-              ))}
-            </div>
-          ) : null}
-          <div className="flex justify-end gap-2">
+          <Field label="Name" hint="For example: My open bugs" error={fieldErrors(create.error).name}>
+            {(props) => <Input {...props} value={name} onChange={(e) => setName(e.target.value)} required autoFocus />}
+          </Field>
+          {create.error && !fieldErrors(create.error).name ? <Alert variant="destructive">{errorText(create.error)}</Alert> : null}
+          <FormActions>
             <Button variant="ghost" onClick={() => setNaming(false)}>
               Cancel
             </Button>
             <Button type="submit" disabled={create.isPending}>
-              Save
+              {create.isPending ? "Saving…" : "Save search"}
             </Button>
-          </div>
+          </FormActions>
         </form>
+      </Modal>
+      <Modal open={managing} onClose={() => setManaging(false)} title="Saved searches" description="Only you can see these. Deleting one does not delete any item." size="sm">
+        {saved.data?.length ? (
+          <ul className="flex flex-col divide-y rounded-lg border">
+            {saved.data.map((f) => (
+              <li key={f.id} className="flex items-center justify-between gap-2 py-1 pr-1 pl-3 text-sm">
+                <span className="min-w-0 truncate">{f.name}</span>
+                <Button
+                  size="icon-sm"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  aria-label={`Delete the saved search ${f.name}`}
+                  title="Delete"
+                  disabled={remove.isPending}
+                  onClick={async () => {
+                    if (await confirm({ title: `Delete the saved search “${f.name}”?`, description: "The items it finds stay as they are. This cannot be undone.", confirmLabel: "Delete", destructive: true })) remove.mutate(f.id);
+                  }}
+                >
+                  <Trash2Icon aria-hidden />
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">You have no saved searches left.</p>
+        )}
+        <FormActions>
+          <Button variant="outline" onClick={() => setManaging(false)}>
+            Done
+          </Button>
+        </FormActions>
       </Modal>
     </>
   );
