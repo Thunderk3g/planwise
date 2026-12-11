@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using TaskHub.Authz;
+using TaskHub.Core;
 using TaskHub.Config;
 using TaskHub.Data;
 
@@ -77,6 +79,55 @@ public static partial class Tickets
                 ["issue_title"] = issue.Title,
                 ["status"] = newStatus.Name,
                 ["category"] = newStatus.Category,
+            },
+            ticketIssueId: issue.Id);
+    }
+
+    /// <summary>A short plain-text excerpt of markdown for notification payloads.</summary>
+    public static string Excerpt(string markdown, int max = 140)
+    {
+        var plain = System.Text.RegularExpressions.Regex.Replace(markdown, @"\s+", " ").Trim();
+        return Text.CodePoints(plain) <= max ? plain : string.Concat(plain.EnumerateRunes().Take(max - 1).Select(r => r.ToString())) + "…";
+    }
+
+    /// <summary>
+    /// Called after a comment is added to an issue (staff app and portal alike). On a ticket, a
+    /// public reply from anyone but the requester is an agent reply: it meets the first-response
+    /// target, waits on the requester and notifies them. A reply from the requester waits on the
+    /// agents and reopens a resolved ticket. Internal notes change nothing here.
+    /// </summary>
+    public static async Task OnCommentAddedAsync(Ctx ctx, Project project, Issue issue, Comment comment)
+    {
+        if (comment.IsInternal) return;
+        var ticket = await ctx.Db.Tickets.FindAsync(issue.Id);
+        if (ticket is null) return;
+        var now = DateTime.UtcNow;
+        ticket.LastPublicActivityAt = now;
+        ticket.UpdatedAt = now;
+        if (comment.AuthorId == ticket.RequesterId)
+        {
+            ticket.WaitingOn = "agent";
+            var status = await ctx.Db.Statuses.FindAsync(issue.StatusId);
+            if (status?.Category == "done")
+            {
+                var reopen = await ctx.Db.Statuses.Where(s => s.ProjectId == project.Id && s.Category == "todo")
+                    .OrderBy(s => s.Position).FirstAsync();
+                await Issues.ApplyStatusAsync(ctx.Db, ctx.Settings, project, issue, reopen, ctx.Actor.UserId, ctx.Actor.DisplayName);
+                issue.UpdatedAt = now;
+            }
+            return;
+        }
+        ticket.FirstRespondedAt ??= comment.CreatedAt;
+        ticket.WaitingOn = "requester";
+        await Notify.SendAsync(ctx.Db, ctx.Settings, "ticket_reply", [ticket.RequesterId], comment.AuthorId, project.Id, issue.Id,
+            new Dictionary<string, object?>
+            {
+                ["issue_key"] = Issues.IssueKey(project, issue),
+                ["title"] = issue.Title,
+                ["issue_title"] = issue.Title,
+                ["author_name"] = ctx.Actor.DisplayName,
+                ["actor_name"] = ctx.Actor.DisplayName,
+                ["excerpt"] = Excerpt(comment.BodyMd),
             },
             ticketIssueId: issue.Id);
     }
