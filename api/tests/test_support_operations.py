@@ -819,7 +819,9 @@ def test_the_sla_report_lists_targets_that_crossed_their_sla(
     assert missed["level"] == "L1"
     assert missed["issue"]["title"] == "Ticket 1"
     assert missed["issue"]["status"]["category"] == "todo"
-    assert missed["project"]["key"] == "IT"
+    # The desk's name and the status's name are different columns of the same row.
+    assert missed["project"] == {"key": "IT", "name": "IT help"}
+    assert missed["issue"]["status"]["name"] != "IT help"
     breached = items[0]
     assert breached["state"] == "breached"
     assert breached["overdue_hours"] == 10.0
