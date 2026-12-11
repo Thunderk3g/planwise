@@ -15,6 +15,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
 import { formatDate } from "@/lib/format";
 import type { WikiPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -116,7 +117,7 @@ export default function PagesPage() {
                   </Button>
                 ) : null}
                 {isAdmin && !project.is_archived ? (
-                  <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(page.data.id)}>
+                  <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => confirmThen(`Delete the page “${page.data.title}”?`, () => remove.mutate(page.data.id))}>
                     Delete
                   </Button>
                 ) : null}

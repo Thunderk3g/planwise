@@ -16,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPost, errorText } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
 import { formatDueDate, todayIso } from "@/lib/format";
 import type { CustomField, IssueDetail, LinkedIssue, Recurrence, TimeLog } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -389,7 +390,7 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
               {log.is_billable ? null : <Badge>Not billable</Badge>}
               <Badge tone={APPROVAL[log.approval].tone}>{APPROVAL[log.approval].label}</Badge>
               {canWrite && ((log.user.id === me.user.id && log.approval !== "approved") || isAdmin) ? (
-                <Button size="sm" variant="ghost" aria-label="Delete this time entry" disabled={remove.isPending} onClick={() => remove.mutate(log.id)}>
+                <Button size="sm" variant="ghost" aria-label="Delete this time entry" disabled={remove.isPending} onClick={() => confirmThen("Delete this time entry?", () => remove.mutate(log.id))}>
                   Delete
                 </Button>
               ) : null}

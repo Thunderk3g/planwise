@@ -8,6 +8,7 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { apiDelete, apiGet, apiPost, errorText } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
 import type { Attachment, IssueDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -127,7 +128,7 @@ export function Attachments({ issue, canWrite, isAdmin }: { issue: IssueDetail; 
                 </span>
               </span>
               {canWrite && (isAdmin || file.uploaded_by?.id === me.user.id) ? (
-                <Button size="sm" variant="ghost" aria-label={`Remove ${file.filename}`} disabled={remove.isPending} onClick={() => remove.mutate(file.id)}>
+                <Button size="sm" variant="ghost" aria-label={`Remove ${file.filename}`} disabled={remove.isPending} onClick={() => confirmThen(`Remove ${file.filename}?`, () => remove.mutate(file.id))}>
                   ✕
                 </Button>
               ) : null}

@@ -12,8 +12,10 @@ import { LabelsSettings, StatusesSettings } from "@/components/project/workflow-
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChoiceSelect } from "@/components/commit-inputs";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
 import type { DirectoryUser, Member, Project, Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -189,7 +191,7 @@ function GeneralSettings() {
           <Button
             variant={project.is_archived ? "default" : "outline"}
             disabled={archive.isPending}
-            onClick={() => archive.mutate(!project.is_archived)}
+            onClick={() => (project.is_archived ? archive.mutate(false) : confirmThen(`Archive ${project.name}? Nobody can change anything in it until it is unarchived.`, () => archive.mutate(true)))}
           >
             {project.is_archived ? "Unarchive project" : "Archive project"}
           </Button>
@@ -346,11 +348,11 @@ function MembersSettings() {
                     <span className="text-sm text-muted-foreground">{m.user.email}</span>
                   </span>
                   <span className="flex items-center gap-2">
-                    <Select
+                    <ChoiceSelect
                       aria-label={`Role for ${m.user.display_name}`}
                       value={m.role}
                       disabled={busy}
-                      onChange={(e) => setRole.mutate({ userId: m.user.id, role: e.target.value as Role })}
+                      onChoose={(role) => setRole.mutate({ userId: m.user.id, role: role as Role })}
                       className="w-40"
                     >
                       {ROLE_OPTIONS.map((o) => (
@@ -358,8 +360,8 @@ function MembersSettings() {
                           {o.label}
                         </option>
                       ))}
-                    </Select>
-                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => remove.mutate(m.user.id)}>
+                    </ChoiceSelect>
+                    <Button variant="ghost" size="sm" disabled={busy} onClick={() => confirmThen(`Remove ${m.user.display_name} from ${project.name}?`, () => remove.mutate(m.user.id))}>
                       Remove
                     </Button>
                   </span>
