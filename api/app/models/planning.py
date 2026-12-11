@@ -108,6 +108,15 @@ class TimeLog(Base):
         Index(None, "issue_id"),
         Index(None, "user_id", "log_date"),
         Index(None, "project_id", "approval"),
+        # Home page hours and the activity log (migration 0010, docs/scaling.md).
+        Index(
+            "ix_time_logs_project_id_log_date",
+            "project_id",
+            "log_date",
+            postgresql_include=["hours", "approval"],
+        ),
+        Index(None, "created_at"),
+        Index(None, "decided_at", postgresql_where=text("decided_at IS NOT NULL")),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
