@@ -185,8 +185,8 @@ Spacing and type:
   ```
 - **`Section`** is a titled part of a page that is not a card: an `<h2>`, an optional
   description, `actions` on the right, then the content. The actions stay on the right
-  however long the description is; on a phone they drop under the text instead of squeezing
-  it. `SettingsSection` does the same for a card (`action`).
+  however long the description is; on a phone they drop under a description instead of
+  squeezing it (a heading alone keeps them beside it). `SettingsSection` does the same for a card (`action`).
 - **Width.** Lists, tables and boards use the full width. A page that is mostly a form or
   prose is capped: `max-w-3xl` (`SettingsLayout` does this).
 

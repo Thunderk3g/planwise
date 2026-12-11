@@ -116,10 +116,10 @@ export function Section({
   return (
     <section data-slot="section" aria-labelledby={headingId} className={cn("flex flex-col gap-3", className)}>
       {/* The text takes the room that is left and wraps inside it, so the actions stay on the
-          right however long the description is; they drop under it only when the text would be
-          squeezed into a narrow column (a phone). */}
+          right however long the description is; they drop under it only when a description
+          would be squeezed into a narrow column (a phone). A heading alone keeps them beside it. */}
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-        <div className="flex min-w-[min(100%,18rem)] flex-1 flex-col gap-0.5">
+        <div className={cn("flex flex-1 flex-col gap-0.5", description ? "min-w-[min(100%,18rem)]" : "min-w-0")}>
           <h2 id={headingId} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-lg leading-tight font-semibold">
             {title}
           </h2>

@@ -52,8 +52,9 @@ export function Field({
     <div data-slot="field" className={cn("flex min-w-0 flex-col", compact ? "gap-1" : "gap-1.5", className)}>
       <Label htmlFor={id} className={cn(compact && "text-xs text-muted-foreground")}>
         {label}
-        {/* The space is for the field's name ("Client (optional)"); the gap of the label draws it. */}
-        {optional ? <span className="-ml-2 font-normal text-muted-foreground"> (optional)</span> : null}
+        {/* The space is for the field's name ("Client (optional)"). A flex item drops it on screen, so the
+            label's gap, narrowed to the width of a space, draws it. */}
+        {optional ? <span className="-ml-1 font-normal text-muted-foreground"> (optional)</span> : null}
       </Label>
       {children({ id, "aria-invalid": error ? true : undefined, "aria-describedby": describedBy })}
       {error ? (
