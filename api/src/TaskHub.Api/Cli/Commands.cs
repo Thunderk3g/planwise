@@ -1,7 +1,223 @@
+using Microsoft.EntityFrameworkCore;
+using TaskHub.Config;
+using TaskHub.Core;
+using TaskHub.Data;
+using TaskHub.Jobs;
+using TaskHub.Services;
+
 namespace TaskHub.Cli;
 
-/// <summary>Admin commands (app/cli.py). TODO: being ported.</summary>
+/// <summary>
+/// Admin command line (app/cli.py), run inside the api container:
+///
+/// docker compose exec api dotnet TaskHub.Api.dll cli invite-admin you@example.com
+///     Prints a one-time link (valid 72 hours) to create the first admin account.
+///     Also creates the "TaskHub feedback" project (architecture.md 1) if it is missing.
+///
+/// docker compose exec api dotnet TaskHub.Api.dll cli create-user EMAIL NAME [--admin] [--requester]
+///     Creates an account directly; the password is read from TASKHUB_NEW_PASSWORD.
+///
+/// docker compose exec api dotnet TaskHub.Api.dll cli seed-demo
+///     Development only: demo people, projects and items. seed-e2e prepares the end-to-end
+///     test accounts and seed-load the accounts for scripts/load-test.sh.
+/// </summary>
 public static class Commands
 {
-    public static Task<int> RunAsync(string[] args) => throw new NotImplementedException();
+    public const string FeedbackKey = "FEED";
+    public const string E2EPassword = "e2e password 123";
+
+    public static readonly (string Email, string Name, bool Admin, string? Role)[] E2EPeople =
+    [
+        ("e2e-admin@example.com", "Erin Admin", true, null),
+        ("e2e-member@example.com", "Manish Member", false, "member"),
+        ("e2e-viewer@example.com", "Vina Viewer", false, "viewer"),
+        ("e2e-outsider@example.com", "Oscar Outsider", false, null),
+    ];
+
+    private const string Usage = """
+        usage: TaskHub.Api cli {invite-admin,create-user,seed-e2e,seed-load,seed-demo} ...
+
+          invite-admin EMAIL                 print a link to create an admin account
+          create-user EMAIL NAME [--admin] [--requester]
+                                             create an account (password from TASKHUB_NEW_PASSWORD)
+          seed-e2e                           development only: people for the end-to-end tests
+          seed-load [PEOPLE]                 development only: people for the load test
+          seed-demo                          development or pilot: demo people, projects and items
+        """;
+
+    /// <summary>A refusal that ends the command with a message (Python's SystemExit).</summary>
+    public sealed class CommandError(string message) : Exception(message);
+
+    private static async Task InTransaction(Settings settings, Func<TaskHubDb, Task> work)
+    {
+        await using var db = JobsDb.Create(settings);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await work(db);
+        await db.SaveChangesAsync();
+        await transaction.CommitAsync();
+    }
+
+    public static Task EnsureFeedbackProjectAsync(Settings settings) => InTransaction(settings, async db =>
+    {
+        if (!await db.Projects.AnyAsync(p => p.Key == FeedbackKey))
+        {
+            await Projects.CreateProjectAsync(db, null, FeedbackKey, "TaskHub feedback",
+                "Team leads file their use cases here before rollout and close each one when it " +
+                "works in TaskHub. Use 'Something's missing' for anything TaskHub can't do yet.");
+        }
+    });
+
+    public static async Task<string> InviteAdminAsync(Settings settings, string email)
+    {
+        await EnsureFeedbackProjectAsync(settings);
+        var link = "";
+        await InTransaction(settings, async db =>
+        {
+            (_, link, _) = await Auth.CreateInviteAsync(db, settings, null, email, makeAdmin: true);
+        });
+        return link;
+    }
+
+    private static async Task<User> AddUserAsync(TaskHubDb db, string email, string name, string password, bool admin, string accountType = "staff")
+    {
+        var user = new User
+        {
+            Email = email.Trim(),
+            DisplayName = name.Trim(),
+            PasswordHash = Security.HashPassword(password),
+            IsAdmin = admin,
+            AccountType = accountType,
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        db.NotificationPrefs.Add(new NotificationPref { UserId = user.Id });
+        return user;
+    }
+
+    public static async Task CreateUserAsync(Settings settings, string email, string name, string password, bool admin, bool requester = false)
+    {
+        Security.CheckPasswordRules(password, email);
+        if (admin && requester) throw new CommandError("A requester account can't be an admin.");
+        await InTransaction(settings, async db =>
+        {
+            if (await Common.FindUserByEmailAsync(db, email) is not null)
+                throw new CommandError($"{email} already has an account");
+            await AddUserAsync(db, email, name, password, admin, requester ? "requester" : "staff");
+        });
+    }
+
+    /// <summary>Development and CI only: fixed people and an E2E project for the Playwright tests.</summary>
+    public static Task SeedE2EAsync(Settings settings) => InTransaction(settings, async db =>
+    {
+        var project = await db.Projects.FirstOrDefaultAsync(p => p.Key == "E2E")
+            ?? await Projects.CreateProjectAsync(db, null, "E2E", "E2E Team");
+        foreach (var (email, name, admin, role) in E2EPeople)
+        {
+            var user = await Common.FindUserByEmailAsync(db, email)
+                ?? await AddUserAsync(db, email, name, E2EPassword, admin);
+            if (role is not null && !await db.ProjectMembers.AnyAsync(m => m.ProjectId == project.Id && m.UserId == user.Id))
+                db.ProjectMembers.Add(new ProjectMember { ProjectId = project.Id, UserId = user.Id, Role = role });
+            await db.SaveChangesAsync();
+        }
+    });
+
+    /// <summary>Development and CI only: one account per simulated person for scripts/load-test.sh.</summary>
+    public static async Task SeedLoadAsync(Settings settings, int people = 30)
+    {
+        await SeedE2EAsync(settings);
+        await InTransaction(settings, async db =>
+        {
+            var project = await db.Projects.FirstAsync(p => p.Key == "E2E");
+            for (var number = 1; number <= people; number++)
+            {
+                var email = $"load-{number:00}@example.com";
+                if (await Common.FindUserByEmailAsync(db, email) is not null) continue;
+                var user = await AddUserAsync(db, email, $"Load Tester {number:00}", E2EPassword, false);
+                db.ProjectMembers.Add(new ProjectMember { ProjectId = project.Id, UserId = user.Id, Role = "member" });
+                await db.SaveChangesAsync();
+            }
+        });
+    }
+
+    public static Task<int> RunAsync(string[] args) => RunAsync(args, Settings.FromEnvironment(), Console.Out, Console.Error);
+
+    public static async Task<int> RunAsync(string[] args, Settings settings, TextWriter output, TextWriter error)
+    {
+        if (args.Length == 0 || args[0] is "-h" or "--help")
+        {
+            (args.Length == 0 ? error : output).WriteLine(Usage);
+            return args.Length == 0 ? 2 : 0;
+        }
+        Security.UseFastHashing(settings.FastPasswordHashing && settings.IsTest);
+        var command = args[0];
+        var rest = args[1..];
+        try
+        {
+            switch (command)
+            {
+                case "invite-admin" when rest.Length == 1:
+                    var link = await InviteAdminAsync(settings, rest[0]);
+                    output.WriteLine($"Open this link within 72 hours to create the admin account:\n\n  {link}\n");
+                    return 0;
+                case "create-user":
+                {
+                    var positional = rest.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToArray();
+                    var flags = rest.Where(a => a.StartsWith("--", StringComparison.Ordinal)).ToHashSet();
+                    if (positional.Length != 2 || flags.Except(["--admin", "--requester"]).Any()) break;
+                    var password = Environment.GetEnvironmentVariable("TASKHUB_NEW_PASSWORD") ?? "";
+                    if (password.Length == 0)
+                    {
+                        error.WriteLine("Set TASKHUB_NEW_PASSWORD to the new account's password.");
+                        return 2;
+                    }
+                    await CreateUserAsync(settings, positional[0], positional[1], password,
+                        flags.Contains("--admin"), flags.Contains("--requester"));
+                    output.WriteLine($"Created {positional[0]}");
+                    return 0;
+                }
+                case "seed-e2e" when rest.Length == 0:
+                    if (settings.Env == "production")
+                    {
+                        error.WriteLine("seed-e2e only runs with TASKHUB_ENV=development.");
+                        return 2;
+                    }
+                    await SeedE2EAsync(settings);
+                    output.WriteLine("End-to-end test people and the E2E project are ready.");
+                    return 0;
+                case "seed-load" when rest.Length <= 1:
+                {
+                    var people = 30;
+                    if (rest.Length == 1 && !int.TryParse(rest[0], out people)) break;
+                    if (settings.Env == "production")
+                    {
+                        error.WriteLine("seed-load only runs with TASKHUB_ENV=development.");
+                        return 2;
+                    }
+                    await SeedLoadAsync(settings, people);
+                    output.WriteLine($"{people} load test people are ready.");
+                    return 0;
+                }
+                case "seed-demo" when rest.Length == 0:
+                    if (settings.Env == "production")
+                    {
+                        error.WriteLine("seed-demo only runs with TASKHUB_ENV=development.");
+                        return 2;
+                    }
+                    error.WriteLine("seed-demo is not available yet in this build.");
+                    return 2;
+            }
+        }
+        catch (CommandError ex)
+        {
+            error.WriteLine(ex.Message);
+            return 1;
+        }
+        catch (AppError ex)
+        {
+            error.WriteLine(ex.Message);
+            return 1;
+        }
+        error.WriteLine(Usage);
+        return 2;
+    }
 }
