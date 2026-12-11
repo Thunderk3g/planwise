@@ -43,7 +43,8 @@ export default function ClientsPage() {
     <Section
       title={`Clients${active === undefined ? "" : ` (${active} active)`}`}
       description="A client is a company you support. Link people (in People) and projects (in each project's settings) to a client; tickets they raise are then counted against it."
-      actions={addButton}
+      // With no clients yet the empty state below carries the button, so it is not shown twice.
+      actions={clients.data?.length === 0 ? null : addButton}
       className="min-w-0"
     >
       {clients.error ? (
