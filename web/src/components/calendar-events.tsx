@@ -8,7 +8,7 @@ import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
-import { apiDelete, apiPatch, apiPost } from "@/lib/api";
+import { apiDelete, apiPatch, apiPost, errorText } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -153,7 +153,7 @@ export function EntryDialog({
         </fieldset>
         <label className="flex flex-col gap-1 text-sm font-medium">
           Title
-          <Input required maxLength={200} value={form.title} onChange={(e) => set({ title: e.target.value })} />
+          <Input required maxLength={400} value={form.title} onChange={(e) => set({ title: e.target.value })} />
         </label>
         <div className="flex flex-wrap gap-3">
           <label className="flex flex-col gap-1 text-sm font-medium">
@@ -178,7 +178,7 @@ export function EntryDialog({
         {badRange ? <p className="text-sm text-danger">The end time must be after the start time.</p> : null}
         <label className="flex flex-col gap-1 text-sm font-medium">
           Note <span className="font-normal text-muted-foreground">(optional)</span>
-          <Textarea maxLength={2000} value={form.note} onChange={(e) => set({ note: e.target.value })} />
+          <Textarea maxLength={4000} value={form.note} onChange={(e) => set({ note: e.target.value })} />
         </label>
         {form.kind === "reminder" ? (
           <p className="text-sm text-muted-foreground">
@@ -186,7 +186,7 @@ export function EntryDialog({
             {entry?.reminded ? " (this one has already gone out; change the date or time to send it again)" : ""}.
           </p>
         ) : null}
-        {error ? <Alert tone="danger">{error.message}</Alert> : null}
+        {error ? <Alert tone="danger">{errorText(error)}</Alert> : null}
         <div className="flex flex-wrap justify-between gap-2">
           {entry ? (
             <Button
