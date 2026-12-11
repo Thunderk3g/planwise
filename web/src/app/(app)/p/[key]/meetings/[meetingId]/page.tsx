@@ -7,7 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { IssueLink, Markdown } from "@/components/issue/bits";
 import { MeetingStatusBadge, STAGE_LABEL } from "@/components/meetings/bits";
@@ -25,7 +25,7 @@ import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
 import { formatDate, formatDueDate } from "@/lib/format";
 import { PRIORITIES } from "@/lib/issues";
 import { clock, megabytes } from "@/lib/meeting-upload";
-import type { MeetingDetail, MeetingProposal, TaskList } from "@/lib/types";
+import type { Meeting, MeetingDetail, MeetingProposal, TaskList } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 type Person = { id: string; display_name: string };
@@ -40,11 +40,30 @@ export default function MeetingPage() {
   const listPath = `/p/${project.key}/meetings`;
   const [confirming, setConfirming] = useState(false);
 
-  const query = useQuery({
-    queryKey,
-    queryFn: () => apiGet<MeetingDetail>(base),
-    refetchInterval: (q) => (q.state.data?.status === "queued" || q.state.data?.status === "processing" ? 4000 : false),
+  const query = useQuery({ queryKey, queryFn: () => apiGet<MeetingDetail>(base) });
+  // While the meeting is being worked on, ask only for its status every few seconds: the
+  // full meeting carries the whole transcript, far too much to fetch fifteen times a minute.
+  const working = query.data?.status === "queued" || query.data?.status === "processing";
+  const progress = useQuery({
+    queryKey: [...queryKey, "status"],
+    queryFn: () => apiGet<Meeting>(`${base}?view=status`),
+    enabled: working,
+    refetchInterval: working ? 4000 : false,
+    staleTime: 0,
+    gcTime: 0,
   });
+  const latest = progress.data;
+  useEffect(() => {
+    if (!latest) return;
+    if (latest.status === "queued" || latest.status === "processing") {
+      // Still working: show the new stage and progress without fetching the rest again.
+      queryClient.setQueryData<MeetingDetail>(queryKey, (old) => (old ? { ...old, ...latest } : old));
+    } else {
+      // Finished or failed: now the minutes and the proposals are worth fetching, once.
+      void queryClient.invalidateQueries({ queryKey, exact: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- queryKey is rebuilt on every render; base identifies it
+  }, [latest, base, queryClient]);
   const members = useMembers(project.key);
   const outline = useOutline(project.key);
 

@@ -471,6 +471,16 @@ def test_a_recording_becomes_minutes_and_proposed_tasks(
     assert detail["usage"]["speech_calls"] == 3 and detail["usage"]["ai_calls"] == 2
     assert detail["audio_available"] is True and detail["open_proposals"] == 2
 
+    # The light view for polling: what the list shows, none of the long text.
+    light = admin.get(f"/projects/MKT/meetings/{meeting_id}", params={"view": "status"}).json()
+    listed = admin.get("/projects/MKT/meetings").json()["meetings"][0]
+    assert light == listed and light["status"] == "ready" and light["open_proposals"] == 2
+    assert not {"transcript", "transcript_clean", "minutes_html", "proposals"} & set(light)
+    full = admin.get(f"/projects/MKT/meetings/{meeting_id}", params={"view": "full"}).json()
+    assert full == detail
+    bad_view = admin.get(f"/projects/MKT/meetings/{meeting_id}", params={"view": "all"})
+    assert bad_view.status_code == 422
+
     first, second = detail["proposals"]
     assert first["assignee"]["display_name"] == "Asha" and first["due_date"] == "2026-12-11"
     assert first["task_list_id"] == str(team["launch"].id) and first["priority"] == 2
