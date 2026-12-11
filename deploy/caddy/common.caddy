@@ -18,25 +18,30 @@
 	request_header X-Request-ID {http.request.uuid}
 	header >X-Request-ID {http.request.uuid}
 
+	# Request sizes: the same two limits as the API's own check (api/app/config.py,
+	# UPLOAD_PATH_RE in api/app/core/middleware.py). Sizes are written in MiB: to Caddy
+	# "26MB" is 26,000,000 bytes, which is less than a 25 MB file as the app counts it.
+	# A file upload from a project or from the help portal: one file of up to 25 MB.
 	@upload {
 		method POST
-		path_regexp upload ^/api/v1/projects/[^/]+/uploads$
+		path_regexp upload ^/api/v1/(?:projects|portal/desks)/[^/]+/uploads$
 	}
 	handle @upload {
 		request_body {
-			max_size 26MB
+			max_size 26MiB
 		}
 		reverse_proxy api:8000
 	}
+	# Everything else, meeting recordings included: they arrive in parts of under 1 MB.
 	handle /api/* {
 		request_body {
-			max_size 1MB
+			max_size 1MiB
 		}
 		reverse_proxy api:8000
 	}
 	handle {
 		request_body {
-			max_size 1MB
+			max_size 1MiB
 		}
 		reverse_proxy web:3000
 	}

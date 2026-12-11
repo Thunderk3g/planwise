@@ -219,7 +219,7 @@ People who only file requests join as Members (O5). History records every change
 
 ### 4.4 Request size and uploads (B3, D5, M15, D12)
 
-* **Caddy body limits:** `request_body max_size` is 26 MB on `POST /api/v1/projects/{key}/uploads` and 1 MB everywhere else. The API's middleware applies the same limits again, both to `Content-Length` and while streaming.
+* **Caddy body limits:** `request_body max_size` is 26 MB on the two file upload routes, `POST /api/v1/projects/{key}/uploads` and the help portal's `POST /api/v1/portal/desks/{key}/uploads`, and 1 MB everywhere else. The API's middleware applies the same limits again, both to `Content-Length` and while streaming. Both write the sizes in binary units (`26MiB` and `1MiB` in `deploy/caddy/common.caddy`, 26 × 1024 × 1024 bytes in `api/app/config.py`): Caddy reads `26MB` as 26,000,000 bytes, which is less than a 25 MB file.
 * **Field limits** (Pydantic): title 255 characters; description and comment 100 KB.
 * **Upload handler:** it takes the raw `Request`, with no `UploadFile` or `Form`. It streams the body to a temporary file on the attachments volume and stops at 25 MB. It detects the type, inserts an `attachments` row in the `staged` state, and only then moves the file into place.
   * A staged file can be seen only by the person who uploaded it.

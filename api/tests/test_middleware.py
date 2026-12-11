@@ -1,16 +1,20 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, Request
 from fastapi.responses import PlainTextResponse
 from fastapi.testclient import TestClient
 
-from app.config import Settings
-from app.core.middleware import BodyLimitMiddleware, PayloadTooLarge
+from app.config import DEFAULT_BODY_LIMIT_BYTES, UPLOAD_LIMIT_BYTES, Settings
+from app.core.middleware import UPLOAD_PATH_RE, BodyLimitMiddleware, PayloadTooLarge
 from app.main import create_app
+from app.services.attachments import MAX_FILE_BYTES
+from app.services.meetings import PART_LIMIT_BYTES
 from tests.conftest import make_settings
 
 
@@ -112,6 +116,34 @@ def test_upload_route_has_larger_limit() -> None:
     # The larger limit applies only to POST on the exact upload path.
     assert client.post("/api/v1/projects/MKT/uploads/x", content=b"x" * 900).status_code == 413
     assert client.put("/api/v1/projects/MKT/uploads", content=b"x" * 900).status_code == 413
+    # The help portal's upload route takes a file of the same size.
+    assert client.post("/api/v1/portal/desks/IT/uploads", content=b"x" * 900).text == "900"
+    assert client.post("/api/v1/portal/desks/IT/uploads", content=b"x" * 1001).status_code == 413
+    assert client.post("/api/v1/portal/desks/IT/tickets", content=b"x" * 900).status_code == 413
+
+
+def test_the_proxy_applies_the_same_request_sizes_to_the_same_routes() -> None:
+    """deploy/caddy/common.caddy against the API's own limits. A route that takes a file
+    and is missing from the proxy's rule is cut off at 1 MB there, whatever the API allows."""
+    caddy = Path(__file__).resolve().parents[2] / "deploy" / "caddy" / "common.caddy"
+    if not caddy.exists():  # the test image holds api/ only
+        pytest.skip("deploy/caddy is not part of this checkout")
+    rules = caddy.read_text(encoding="utf-8")
+    upload = re.search(
+        r"@upload \{\s+method POST\s+path_regexp upload (\S+)\s+\}\s+"
+        r"handle @upload \{\s+request_body \{\s+max_size (\S+)\s+\}",
+        rules,
+    )
+    assert upload is not None, "the @upload rule is no longer where this test looks for it"
+    assert upload.group(1) == f"^{UPLOAD_PATH_RE.pattern}$"
+    # Caddy reads "MB" as 1,000,000 bytes and "MiB" as 1,048,576: only the second matches.
+    assert upload.group(2) == f"{UPLOAD_LIMIT_BYTES // (1024 * 1024)}MiB"
+    assert UPLOAD_LIMIT_BYTES % (1024 * 1024) == 0
+    assert UPLOAD_LIMIT_BYTES > MAX_FILE_BYTES
+    others = re.findall(r"max_size (\S+)", rules)
+    others.remove(upload.group(2))
+    assert others and set(others) == {f"{DEFAULT_BODY_LIMIT_BYTES // (1024 * 1024)}MiB"}
+    assert PART_LIMIT_BYTES <= DEFAULT_BODY_LIMIT_BYTES  # a meeting recording part
 
 
 def test_route_may_set_its_own_csp(small_client: TestClient) -> None:
