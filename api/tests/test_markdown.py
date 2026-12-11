@@ -72,3 +72,15 @@ def test_unchanged_template_lines_are_not_indexed() -> None:
     body = "**What happened?**\n_Describe what went wrong._\n\nThe printer jams"
     assert strip_unchanged("bug", body).strip() == "The printer jams"
     assert strip_unchanged(None, body) == body
+
+
+def test_only_short_texts_are_kept_in_the_render_cache() -> None:
+    from app.core import markdown
+
+    markdown._render_cached.cache_clear()
+    short, long = "**short** text", "long text " * 2_000
+    assert len(long) > markdown.CACHE_MAX_CHARS
+    assert render(short) == render(short) == "<p><strong>short</strong> text</p>\n"
+    assert render(long) == render(long)
+    info = markdown._render_cached.cache_info()
+    assert (info.currsize, info.hits) == (1, 1)

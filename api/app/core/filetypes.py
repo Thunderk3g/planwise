@@ -61,7 +61,10 @@ def _zip_type(path: Path) -> FileType:
                         return kind
                 raise UnsupportedFileError("zip/ooxml-other")
             if "mimetype" in names:
-                declared = archive.read("mimetype")[:100].decode("ascii", "replace").strip()
+                # Only the first bytes: read() would unpack the whole entry into memory, and
+                # a small upload can hold an entry that unpacks to gigabytes.
+                with archive.open("mimetype") as member:
+                    declared = member.read(100).decode("ascii", "replace").strip()
                 if declared in _ODF:
                     return _ODF[declared]
                 raise UnsupportedFileError(f"zip/odf:{declared}")

@@ -66,8 +66,21 @@ def _mention_spans(rendered: str) -> str:
     )
 
 
+# Longer texts are rendered every time. Cached, 2,048 of them at the 200,000 characters the
+# preview accepts would hold over a gigabyte in each API process.
+CACHE_MAX_CHARS = 8_000
+
+
+def _render(source: str) -> str:
+    return _render_cached(source) if len(source) <= CACHE_MAX_CHARS else _render_now(source)
+
+
 @lru_cache(maxsize=2048)
-def _render(source: str, version: int = RENDERER_VERSION) -> str:
+def _render_cached(source: str, version: int = RENDERER_VERSION) -> str:
+    return _render_now(source)
+
+
+def _render_now(source: str) -> str:
     rendered = _mention_spans(_rewrite_attachments(_md.render(source)))
     cleaned = nh3.clean(
         rendered,

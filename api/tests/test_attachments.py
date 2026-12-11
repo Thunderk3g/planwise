@@ -175,6 +175,25 @@ def test_uploads_stop_at_25_mb(people) -> None:
     assert upload(asha, big, "big.pdf").status_code == 413
 
 
+def test_type_check_reads_only_the_start_of_a_zip_entry(tmp_path: Path) -> None:
+    """An OpenDocument look-alike whose `mimetype` entry unpacks to 64 MB."""
+    import tracemalloc
+
+    from app.core.filetypes import detect
+
+    bomb = tmp_path / "bomb.odt"
+    with zipfile.ZipFile(bomb, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("mimetype", b"application/vnd.oasis.opendocument.text" + b" " * 2**26)
+    assert bomb.stat().st_size < 200_000
+    tracemalloc.start()
+    try:
+        assert detect(bomb, "bomb.odt").mime == "application/vnd.oasis.opendocument.text"
+        peak = tracemalloc.get_traced_memory()[1]
+    finally:
+        tracemalloc.stop()
+    assert peak < 8 * 2**20
+
+
 def test_no_database_connection_is_held_while_a_file_arrives(
     app: FastAPI, people, monkeypatch: pytest.MonkeyPatch
 ) -> None:
