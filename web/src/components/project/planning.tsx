@@ -50,13 +50,13 @@ export function Progress({
   className?: string;
   label?: boolean;
 }) {
+  // Spans, not the block-level Progress from ui/progress: this one sits inside table cells,
+  // headings and lines of text. Use ui/progress for a bar on its own line (an upload).
+  const value = Math.min(100, Math.max(0, percent));
   return (
-    <span className={cn("inline-flex items-center gap-2", className)}>
-      <span className="h-1.5 w-24 overflow-hidden rounded-full bg-muted" role="img" aria-label={`${percent}% complete`}>
-        <span
-          className={cn("block h-1.5 rounded-full", percent >= 100 ? "bg-green-600" : "bg-primary")}
-          style={{ width: `${Math.min(100, Math.max(0, percent))}%` }}
-        />
+    <span data-slot="percent-complete" className={cn("inline-flex items-center gap-2", className)}>
+      <span className="h-1.5 w-24 overflow-hidden rounded-full bg-primary/15" role="img" aria-label={`${percent}% complete`}>
+        <span className={cn("block h-1.5 rounded-full transition-[width]", percent >= 100 ? "bg-success" : "bg-primary")} style={{ width: `${value}%` }} />
       </span>
       {label ? <span className="w-9 text-right text-xs tabular-nums text-muted-foreground">{percent}%</span> : null}
     </span>

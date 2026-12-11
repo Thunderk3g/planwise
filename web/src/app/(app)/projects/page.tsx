@@ -1,25 +1,27 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FolderKanbanIcon, PlusIcon } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
+import { FilterBar, FilterSelect } from "@/components/filter-bar";
+import { CheckboxField, ChoiceCards, Field, FormActions, SwitchField } from "@/components/form";
+import { Modal } from "@/components/modal";
+import { CardGridSkeleton, EmptyState, ErrorState, PageHeader } from "@/components/page";
 import { ProjectAvatar } from "@/components/project/avatar";
 import { Progress, dateRange } from "@/components/project/planning";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Modal } from "@/components/modal";
-import { Field } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Textarea } from "@/components/ui/textarea";
 import { apiGet, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { notify } from "@/lib/notify";
 import type { DirectoryUser, Project, ProjectGroup, ProjectTemplate } from "@/lib/types";
-import { cn } from "@/lib/utils";
 
 const ROLE_LABEL = { admin: "Project admin", member: "Member", viewer: "View only" } as const;
 
@@ -35,76 +37,93 @@ export default function ProjectsPage() {
   const groups = useQuery({ queryKey: ["project-groups"], queryFn: () => apiGet<ProjectGroup[]>("/project-groups") });
   const used = (groups.data ?? []).filter((g) => g.project_count > 0);
   const shown = (projects.data ?? []).filter((p) => !group || (group === "none" ? !p.group : p.group?.id === group));
+  const clear = () => {
+    setGroup(null);
+    setShowArchived(false);
+  };
 
   return (
     <>
       <PageHeader
         title="Projects"
-        description="Each team works in its own project."
+        description="Each team works in its own project. Open one to see its tasks, board and people."
         actions={
-          <>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={showArchived}
-                onChange={(e) => setShowArchived(e.target.checked)}
-              />
-              Show archived
-            </label>
-            {me.user.is_admin ? <Button onClick={() => setCreating(true)}>New project</Button> : null}
-          </>
+          me.user.is_admin ? (
+            <Button onClick={() => setCreating(true)}>
+              <PlusIcon aria-hidden />
+              New project
+            </Button>
+          ) : null
         }
       />
-      {used.length ? (
-        <div role="group" aria-label="Project group" className="mb-4 flex flex-wrap gap-2">
-          <Button size="sm" variant={group === null ? "default" : "outline"} aria-pressed={group === null} onClick={() => setGroup(null)}>
-            All groups
-          </Button>
-          {used.map((g) => (
-            <Button key={g.id} size="sm" variant={group === g.id ? "default" : "outline"} aria-pressed={group === g.id} onClick={() => setGroup(g.id)}>
-              {g.name} ({g.project_count})
-            </Button>
-          ))}
-          <Button size="sm" variant={group === "none" ? "default" : "outline"} aria-pressed={group === "none"} onClick={() => setGroup("none")}>
-            No group
-          </Button>
-        </div>
-      ) : null}
+      <FilterBar label="Filter projects" active={group !== null || showArchived} onClear={clear}>
+        {used.length ? (
+          <FilterSelect
+            label="Group"
+            allLabel="All groups"
+            value={group}
+            onValueChange={setGroup}
+            options={[...used.map((g) => ({ value: g.id, label: `${g.name} (${g.project_count})` })), { value: "none", label: "No group" }]}
+          />
+        ) : null}
+        <SwitchField label="Show archived" checked={showArchived} onCheckedChange={setShowArchived} className="items-center" />
+      </FilterBar>
       {projects.isPending ? (
-        <Loading />
+        <CardGridSkeleton />
       ) : projects.error ? (
-        <ErrorState error={projects.error} />
+        <ErrorState error={projects.error} onRetry={() => void projects.refetch()} />
       ) : projects.data.length === 0 ? (
         <EmptyState
+          icon={<FolderKanbanIcon />}
           title="No projects yet"
-          action={me.user.is_admin ? <Button onClick={() => setCreating(true)}>Create the first project</Button> : null}
+          action={
+            me.user.is_admin ? (
+              <Button onClick={() => setCreating(true)}>
+                <PlusIcon aria-hidden />
+                Create the first project
+              </Button>
+            ) : null
+          }
         >
           {me.user.is_admin
             ? "Create a project for each team. You can then invite people and add them as members."
             : "You're not a member of any project yet. Ask your team lead or a Planwise admin to add you."}
         </EmptyState>
       ) : shown.length === 0 ? (
-        <p className="text-muted-foreground">No project in this group.</p>
+        <EmptyState
+          compact
+          title="No project in this group"
+          action={
+            <Button variant="outline" onClick={clear}>
+              Clear filters
+            </Button>
+          }
+        >
+          Choose another group, or clear the filters to see every project.
+        </EmptyState>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3 min-[1800px]:grid-cols-4">
           {shown.map((project) => (
             <li key={project.id}>
               <Link
                 href={`/p/${project.key}`}
-                className="flex h-full flex-col gap-1.5 rounded-lg border bg-card p-4 transition-colors hover:border-ring"
+                className="flex h-full flex-col gap-2 rounded-lg border bg-card p-4 shadow-xs outline-none transition-colors hover:border-ring focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex items-center gap-2"><ProjectAvatar projectKey={project.key} /><span className="font-mono text-sm text-muted-foreground">{project.key}</span></span>
-                  <div className="flex gap-1">
-                    {project.group ? <Badge>{project.group.name}</Badge> : null}
+                <div className="flex items-start justify-between gap-2">
+                  <span className="flex items-center gap-2">
+                    <ProjectAvatar projectKey={project.key} />
+                    <span className="font-mono text-sm text-muted-foreground">{project.key}</span>
+                  </span>
+                  <div className="flex flex-wrap justify-end gap-1">
+                    {project.group ? <Badge variant="outline">{project.group.name}</Badge> : null}
                     {project.is_archived ? <Badge variant="warning">Archived</Badge> : null}
                     {project.role ? <Badge>{ROLE_LABEL[project.role]}</Badge> : null}
                   </div>
                 </div>
-                <h2 className="text-lg font-semibold">{project.name}</h2>
-                {project.description ? (
-                  <p className="line-clamp-2 text-sm text-muted-foreground">{project.description}</p>
-                ) : null}
+                <div className="flex flex-col gap-1">
+                  <h2 className="text-lg leading-snug font-semibold">{project.name}</h2>
+                  {project.description ? <p className="line-clamp-2 text-sm text-muted-foreground">{project.description}</p> : null}
+                </div>
                 <div className="mt-auto flex flex-col gap-1 pt-1 text-sm text-muted-foreground">
                   <span className="flex items-center justify-between gap-2">
                     <Progress percent={project.percent_complete ?? 0} />
@@ -130,6 +149,9 @@ export default function ProjectsPage() {
     </>
   );
 }
+
+// Radix radio items cannot have an empty value; this stands for "no template".
+const BLANK = "blank";
 
 function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups: ProjectGroup[] }) {
   const me = useMe();
@@ -175,6 +197,7 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
       void queryClient.invalidateQueries({ queryKey: ["project-groups"] });
       void queryClient.invalidateQueries({ queryKey: ["home"] });
       onClose();
+      notify.success(`Project ${project.name} created.`);
       router.push(form.template_key ? `/p/${project.key}/tasks` : `/p/${project.key}/settings?tab=members`);
     },
   });
@@ -182,7 +205,7 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
   const chosen = templates.data?.find((t) => t.key === form.template_key);
 
   return (
-    <Modal open onClose={onClose} title="New project" size="xl">
+    <Modal open onClose={onClose} title="New project" description="A project holds one team's tasks, board, documents and people." size="xl">
       <form
         className="flex flex-col gap-4"
         onSubmit={(e) => {
@@ -191,32 +214,21 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
         }}
       >
         {create.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(create.error)}</Alert> : null}
-        <fieldset className="flex flex-col gap-2">
-          <legend className="mb-1 text-sm font-medium">Start from</legend>
-          <div className="grid gap-2 sm:grid-cols-3">
-            <TemplateCard
-              name="Blank project"
-              summary="No phases or tasks. Add your own."
-              selected={form.template_key === ""}
-              onSelect={() => set({ template_key: "" })}
-            />
-            {(templates.data ?? []).map((template) => (
-              <TemplateCard
-                key={template.key}
-                name={template.name}
-                summary={`${template.summary} ${template.phases.length} phases, ${template.phases.reduce((n, p) => n + p.task_count, 0)} tasks, ${template.days} days.`}
-                selected={form.template_key === template.key}
-                onSelect={() => set({ template_key: template.key })}
-              />
-            ))}
-          </div>
-          {chosen ? (
-            <p className="text-sm text-muted-foreground">
-              Phases: {chosen.phases.map((p) => `${p.name} (${p.days} days)`).join(" → ")}. Dates are worked out from the start date.
-            </p>
-          ) : null}
-          {errors.template_key ? <p className="text-sm text-danger">{errors.template_key}</p> : null}
-        </fieldset>
+        <ChoiceCards
+          label="Start from"
+          value={form.template_key || BLANK}
+          onValueChange={(value) => set({ template_key: value === BLANK ? "" : value })}
+          error={errors.template_key}
+          hint={chosen ? `Phases: ${chosen.phases.map((p) => `${p.name} (${p.days} days)`).join(" → ")}. Dates are worked out from the start date.` : undefined}
+          options={[
+            { value: BLANK, label: "Blank project", description: "No phases or tasks. Add your own." },
+            ...(templates.data ?? []).map((template) => ({
+              value: template.key,
+              label: template.name,
+              description: `${template.summary} ${template.phases.length} phases, ${template.phases.reduce((n, p) => n + p.task_count, 0)} tasks, ${template.days} days.`,
+            })),
+          ]}
+        />
         <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
           <Field label="Name" hint="For example: Marketing" error={errors.name}>
             {(props) => <Input {...props} value={form.name} onChange={(e) => set({ name: e.target.value })} required autoFocus />}
@@ -234,7 +246,7 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
             )}
           </Field>
         </div>
-        <Field label="Description (optional)" error={errors.description}>
+        <Field label="Description" optional error={errors.description}>
           {(props) => <Textarea {...props} value={form.description} onChange={(e) => set({ description: e.target.value })} className="min-h-16" />}
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -274,39 +286,21 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
             {(props) => <Input {...props} type="date" value={form.end_date} onChange={(e) => set({ end_date: e.target.value })} />}
           </Field>
         </div>
-        <label className="flex items-start gap-3 text-sm">
-          <input type="checkbox" className="mt-1 h-4 w-4" checked={form.is_strict} onChange={(e) => set({ is_strict: e.target.checked })} />
-          <span>
-            <span className="font-medium">Strict project</span>
-            <span className="block text-muted-foreground">Task dates must fall between the project&apos;s start and end dates.</span>
-          </span>
-        </label>
-        <div className="flex justify-end gap-2">
+        <CheckboxField
+          label={<span className="font-medium">Strict project</span>}
+          hint="Task dates must fall between the project's start and end dates."
+          checked={form.is_strict}
+          onCheckedChange={(is_strict) => set({ is_strict })}
+        />
+        <FormActions>
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" disabled={create.isPending}>
             {create.isPending ? "Creating…" : "Create project"}
           </Button>
-        </div>
+        </FormActions>
       </form>
     </Modal>
-  );
-}
-
-function TemplateCard({ name, summary, selected, onSelect }: { name: string; summary: string; selected: boolean; onSelect: () => void }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={selected}
-      onClick={onSelect}
-      className={cn(
-        "flex flex-col items-start gap-1 rounded-lg border p-3 text-left hover:border-ring focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        selected && "border-primary bg-accent ring-1 ring-primary",
-      )}
-    >
-      <span className="font-semibold">{name}</span>
-      <span className="text-xs text-muted-foreground">{summary}</span>
-    </button>
   );
 }

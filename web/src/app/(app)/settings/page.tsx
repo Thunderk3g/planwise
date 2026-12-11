@@ -3,14 +3,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ErrorState, Loading, PageHeader } from "@/components/page";
+import { CheckboxField, Field, PasswordInput } from "@/components/form";
+import { ErrorState, PageHeader } from "@/components/page";
 import { useMe } from "@/components/session";
+import { SettingsLayout, SettingsSection } from "@/components/settings";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field, PasswordInput } from "@/components/form";
-import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
+import { notify } from "@/lib/notify";
 import type { Prefs } from "@/lib/types";
 
 export default function SettingsPage() {
@@ -18,67 +20,83 @@ export default function SettingsPage() {
   return (
     <>
       <PageHeader title="Your settings" description={`${me.user.display_name} · ${me.user.email}`} />
-      <div className="grid gap-4 lg:grid-cols-2">
+      <SettingsLayout columns={2}>
         <NotificationSettings />
         <PasswordSettings />
-      </div>
+      </SettingsLayout>
     </>
   );
 }
+
+const EMAIL_MODES: { value: Prefs["email_mode"]; label: string }[] = [
+  { value: "immediate", label: "Right away, for each notification" },
+  { value: "daily", label: "Once a day, as a summary at 08:00" },
+  { value: "off", label: "Never" },
+];
 
 function NotificationSettings() {
   const me = useMe();
   const queryClient = useQueryClient();
   const prefs = useQuery({ queryKey: ["prefs"], queryFn: () => apiGet<Prefs>("/me/preferences") });
+  // These save the moment they change, so there is no Save button: a toast confirms it.
   const save = useMutation({
     mutationFn: (next: Prefs) => apiPut<Prefs>("/me/preferences", next),
-    onSuccess: (data) => queryClient.setQueryData(["prefs"], data),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["prefs"], data);
+      notify.success("Notification settings saved.");
+    },
   });
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Notifications</CardTitle>
-        <p className="text-sm text-muted-foreground">
+    <SettingsSection
+      title="Notifications"
+      description={
+        <>
           You always see notifications under the bell in Planwise. Choose whether Planwise also emails you.
           {me.smtp_configured ? "" : " (Email isn't set up on this server yet, so this applies once it is.)"}
-        </p>
-      </CardHeader>
-      <CardContent>
-        {prefs.isPending ? (
-          <Loading />
-        ) : prefs.error ? (
-          <ErrorState error={prefs.error} />
-        ) : (
-          <div className="flex flex-col gap-4">
-            <Field label="Email me">
-              {(props) => (
-                <NativeSelect
-                  {...props}
-                  value={prefs.data.email_mode}
-                  onChange={(e) => save.mutate({ ...prefs.data, email_mode: e.target.value as Prefs["email_mode"] })}
-                >
-                  <option value="immediate">Right away, for each notification</option>
-                  <option value="daily">Once a day, as a summary at 08:00</option>
-                  <option value="off">Never</option>
-                </NativeSelect>
-              )}
-            </Field>
-            <label className="flex items-start gap-3 text-sm">
-              <input
-                type="checkbox"
-                className="mt-0.5 h-4 w-4"
-                checked={prefs.data.mentions_immediately}
-                disabled={prefs.data.email_mode === "off"}
-                onChange={(e) => save.mutate({ ...prefs.data, mentions_immediately: e.target.checked })}
-              />
-              Email me right away when someone @mentions me, even with the daily summary
-            </label>
-            {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
-            {save.isSuccess ? <Alert variant="success">Saved.</Alert> : null}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+        </>
+      }
+    >
+      {prefs.isPending ? (
+        <div role="status" aria-busy="true" className="flex flex-col gap-4">
+          <span className="sr-only">Loading your notification settings</span>
+          <Skeleton className="h-4 w-20" />
+          <Skeleton className="h-9 w-full" />
+          <Skeleton className="h-5 w-4/5" />
+        </div>
+      ) : prefs.error ? (
+        <ErrorState error={prefs.error} onRetry={() => void prefs.refetch()} />
+      ) : (
+        <>
+          <Field label="Email me">
+            {(props) => (
+              <Select
+                value={prefs.data.email_mode}
+                disabled={save.isPending}
+                onValueChange={(value) => save.mutate({ ...prefs.data, email_mode: value as Prefs["email_mode"] })}
+              >
+                <SelectTrigger {...props}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {EMAIL_MODES.map((mode) => (
+                    <SelectItem key={mode.value} value={mode.value}>
+                      {mode.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+          </Field>
+          <CheckboxField
+            label="Email me right away when someone @mentions me, even with the daily summary"
+            checked={prefs.data.mentions_immediately}
+            disabled={prefs.data.email_mode === "off" || save.isPending}
+            onCheckedChange={(mentions_immediately) => save.mutate({ ...prefs.data, mentions_immediately })}
+          />
+          {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+        </>
+      )}
+    </SettingsSection>
   );
 }
 
@@ -90,42 +108,29 @@ function PasswordSettings() {
     onSuccess: () => {
       setCurrent("");
       setNext("");
+      notify.success("Password changed.");
     },
   });
   const errors = fieldErrors(change.error);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Password</CardTitle>
-        <p className="text-sm text-muted-foreground">Changing it signs you out on your other devices.</p>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            change.mutate();
-          }}
-        >
-          <Field label="Current password" error={errors.current_password}>
-            {(props) => (
-              <PasswordInput {...props} autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />
-            )}
-          </Field>
-          <Field label="New password" hint="At least 10 characters." error={errors.password ?? errors.new_password}>
-            {(props) => (
-              <PasswordInput {...props} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />
-            )}
-          </Field>
-          {change.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(change.error)}</Alert> : null}
-          {change.isSuccess ? <Alert variant="success">Password changed.</Alert> : null}
-          <div>
-            <Button type="submit" disabled={change.isPending}>
-              Change password
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+    <SettingsSection
+      title="Password"
+      description="Changing it signs you out on your other devices."
+      onSubmit={() => change.mutate()}
+      footer={
+        <Button type="submit" disabled={change.isPending}>
+          {change.isPending ? "Changing…" : "Change password"}
+        </Button>
+      }
+    >
+      <Field label="Current password" error={errors.current_password}>
+        {(props) => <PasswordInput {...props} autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} required />}
+      </Field>
+      <Field label="New password" hint="At least 10 characters." error={errors.password ?? errors.new_password}>
+        {(props) => <PasswordInput {...props} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />}
+      </Field>
+      {change.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(change.error)}</Alert> : null}
+      {change.isSuccess ? <Alert variant="success">Password changed.</Alert> : null}
+    </SettingsSection>
   );
 }
