@@ -9,7 +9,8 @@ import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { apiGet, apiPost, errorText } from "@/lib/api";
+import { ApiError, apiGet, apiPost, errorText, sleep } from "@/lib/api";
+import { CAPS, cutNote } from "@/lib/caps";
 import { formatDueDate } from "@/lib/format";
 import type { TimeLog } from "@/lib/types";
 
@@ -36,13 +37,54 @@ export default function ApprovalsPage() {
       void queryClient.invalidateQueries({ queryKey: ["timesheet"] });
     },
   });
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  // One request per entry, so a long list can run into the limit on changes per minute and
+  // single entries can be refused. Neither may leave the list half done without saying so:
+  // wait when the server asks for it, carry on past an entry that fails, and report the count.
   const approveAll = useMutation({
     mutationFn: async (items: TimeLog[]) => {
-      for (const log of items) await apiPost(`/projects/${log.issue!.project.key}/time-logs/${log.id}/approve`);
+      const approve = (log: TimeLog) => apiPost(`/projects/${log.issue!.project.key}/time-logs/${log.id}/approve`);
+      const failures: unknown[] = [];
+      let done = 0;
+      setProgress({ done, total: items.length });
+      for (const log of items) {
+        try {
+          try {
+            await approve(log);
+          } catch (problem) {
+            if (!(problem instanceof ApiError) || problem.status !== 429) throw problem;
+            await sleep((problem.retryAfter ?? 30) * 1000 + 250);
+            await approve(log);
+          }
+          done += 1;
+          setProgress({ done, total: items.length });
+        } catch (problem) {
+          // Signed out or offline: nothing after this would go through either.
+          if (problem instanceof ApiError && (problem.status === 401 || problem.status === 0)) {
+            failures.push(problem);
+            break;
+          }
+          failures.push(problem);
+        }
+      }
+      if (failures.length) {
+        throw new ApiError(
+          "partly_done",
+          `Approved ${done} of ${items.length} entries. The rest were not approved: ${errorText(failures[0])}`,
+          0,
+          null,
+        );
+      }
     },
-    onSettled: () => void queryClient.invalidateQueries({ queryKey: ["approvals"] }),
+    onSettled: () => {
+      setProgress(null);
+      void queryClient.invalidateQueries({ queryKey: ["approvals"] });
+      void queryClient.invalidateQueries({ queryKey: ["home"] });
+      void queryClient.invalidateQueries({ queryKey: ["timesheet"] });
+    },
   });
   const error = decide.error ?? approveAll.error;
+  const cut = cutNote(logs.data?.items.length ?? 0, CAPS.approvals, "entries", "Older ones appear once these are decided.");
 
   return (
     <>
@@ -60,13 +102,14 @@ export default function ApprovalsPage() {
             {logs.data.items.length} entries · <strong className="tabular-nums">{logs.data.total_hours} h</strong>
             {state === "pending" ? (
               <Button size="sm" disabled={approveAll.isPending} onClick={() => approveAll.mutate(logs.data.items)}>
-                {approveAll.isPending ? "Approving…" : "Approve all"}
+                {approveAll.isPending ? (progress ? `Approving ${progress.done} of ${progress.total}…` : "Approving…") : "Approve all"}
               </Button>
             ) : null}
           </span>
         ) : null}
       </div>
       {error ? <Alert tone="danger" className="mb-3">{errorText(error)}</Alert> : null}
+      {cut ? <Alert tone="warn" className="mb-3">{cut}</Alert> : null}
       {logs.isPending ? (
         <Loading />
       ) : logs.error ? (

@@ -15,7 +15,7 @@ import { ErrorState, Loading, StatStrip } from "@/components/page";
 import { Progress, hours } from "@/components/project/planning";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { SavedDateInput } from "@/components/commit-inputs";
 import { apiGet } from "@/lib/api";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
 import type { Report, ReportColumn, ReportFigure, ReportRow, ReportTable } from "@/lib/types";
@@ -107,21 +107,11 @@ export function ReportFrame({
         {controls}
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           From
-          <Input
-            type="date"
-            className="h-9 text-foreground"
-            value={values.start || data?.period.start_date || ""}
-            onChange={(event) => set({ start: event.target.value })}
-          />
+          <SavedDateInput className="h-9 text-foreground" value={values.start || data?.period.start_date || null} onSave={(day) => set({ start: day ?? "" })} />
         </label>
         <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
           To
-          <Input
-            type="date"
-            className="h-9 text-foreground"
-            value={values.end || data?.period.end_date || ""}
-            onChange={(event) => set({ end: event.target.value })}
-          />
+          <SavedDateInput className="h-9 text-foreground" value={values.end || data?.period.end_date || null} onSave={(day) => set({ end: day ?? "" })} />
         </label>
         <div className="flex flex-wrap gap-1">
           {presets(todayIso()).map((preset) => (

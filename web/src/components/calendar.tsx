@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Select } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
+import { CAPS, cutNote } from "@/lib/caps";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
 import type { Issue, Project } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -156,6 +157,7 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
   const loading = (show.tasks && items.isPending) || ((show.events || show.reminders) && events.isPending);
   const error = items.error ?? events.error;
   const nothing = !show.tasks && !show.events && !show.reminders;
+  const cut = show.tasks ? cutNote(items.data?.length ?? 0, CAPS.calendar, "tasks", "Later days of the month may be missing some: choose one project or Only my tasks.") : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -213,6 +215,7 @@ export function Calendar({ project, canAdd = false }: { project?: string; canAdd
           </label>
         </div>
       </div>
+      {cut ? <p className="text-sm text-muted-foreground" role="status">{cut}</p> : null}
       {nothing ? (
         <p className="rounded-lg border border-dashed p-6 text-center text-muted-foreground">Choose Tasks, Events or Reminders above to see them here.</p>
       ) : loading ? (

@@ -12,8 +12,9 @@ import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
-import { useDraft } from "@/lib/drafts";
+import { useDraft, useTextDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/format";
+import { composerMode, restoredDraftNote } from "@/lib/tickets";
 import type { Comment, IssueDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -45,16 +46,23 @@ export function Comments({ issue, canWrite, people }: { issue: IssueDetail; canW
 
 function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: MentionPerson[]; onSaved: () => void }) {
   const me = useMe();
-  const draft = useDraft<string>(me.user.id, `issue:${issue.id}:comment`, "");
+  // Who the text is for (the requester, or the team only) is kept in the draft with the text.
+  // Kept apart, a note written for the team came back after a reload under "Reply to
+  // requester", one click away from being sent to the customer.
+  const draft = useTextDraft<{ internal: boolean | null }>(me.user.id, `issue:${issue.id}:comment`, { internal: null });
   const uploader = useUploader(issue.project.key);
   const isTicket = !!issue.ticket;
-  const [internal, setInternal] = useState(false);
+  const restoredText = draft.restored && draft.text.trim() !== "";
+  const mode = composerMode(isTicket, draft.extra.internal, restoredText);
+  const internal = mode.internal;
+  const restoredNote = isTicket && restoredText ? restoredDraftNote(mode, issue.ticket!.requester.display_name) : null;
   const save = useMutation({
-    mutationFn: () =>
-      apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: draft.value, is_internal: internal } : { body_md: draft.value }),
-    onSuccess: () => {
-      draft.clear();
-      draft.reset("");
+    mutationFn: (sent: { text: string; internal: boolean }) =>
+      apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: sent.text, is_internal: sent.internal } : { body_md: sent.text }),
+    onSuccess: (_comment, sent) => {
+      // The next one starts in the mode just used, as before; nothing is stored until it is typed.
+      // Text typed while this one was on its way is already the next one: it stays, with its mode.
+      if (draft.text === sent.text) draft.clear(isTicket ? { internal } : undefined);
       onSaved();
     },
   });
@@ -64,7 +72,7 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
       className={cn("flex flex-col gap-2", isTicket && internal && "rounded-lg border border-amber-400/70 bg-amber-50/60 p-3 dark:bg-amber-950/40")}
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate();
+        save.mutate({ text: draft.text, internal });
       }}
     >
       {isTicket ? (
@@ -87,7 +95,7 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
                   name={`comment-visibility-${issue.id}`}
                   className="sr-only"
                   checked={internal === option.value}
-                  onChange={() => setInternal(option.value)}
+                  onChange={() => draft.setExtra({ internal: option.value })}
                 />
                 {option.label}
               </label>
@@ -102,16 +110,17 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
       ) : null}
       <MarkdownEditor
         label={label}
-        value={draft.value}
-        onChange={draft.setValue}
+        value={draft.text}
+        onChange={(text) => (isTicket && !mode.unknown ? draft.setBoth(text, { internal }) : draft.setText(text))}
         people={people}
         onUpload={uploader}
         rows={4}
         placeholder={isTicket && !internal ? "Write a reply to the requester." : "Add a comment. Type @ to mention someone."}
       />
+      {restoredNote ? <Alert tone={internal ? "warn" : "info"}>{restoredNote}</Alert> : null}
       {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
       <div>
-        <Button type="submit" disabled={save.isPending || !draft.value.trim()}>
+        <Button type="submit" disabled={save.isPending || !draft.text.trim()}>
           {save.isPending ? "Posting…" : !isTicket ? "Comment" : internal ? "Add internal note" : "Send reply"}
         </Button>
       </div>

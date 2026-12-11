@@ -8,10 +8,13 @@ import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { apiDelete, apiGet, apiPost, errorText } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
 import type { Attachment, IssueDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-type Progress = { name: string; fraction: number };
+type Progress = { id: number; name: string; fraction: number };
+
+let nextProgressId = 0;
 
 export function Attachments({ issue, canWrite, isAdmin }: { issue: IssueDetail; canWrite: boolean; isAdmin: boolean }) {
   const me = useMe();
@@ -30,24 +33,28 @@ export function Attachments({ issue, canWrite, isAdmin }: { issue: IssueDetail; 
   async function upload(files: File[]) {
     setError(null);
     const ids: string[] = [];
+    const problems: string[] = [];
     for (const file of files) {
-      setProgress((p) => [...p, { name: file.name, fraction: 0 }]);
+      // Two files may have the same name: each upload has its own row.
+      const row = ++nextProgressId;
+      setProgress((p) => [...p, { id: row, name: file.name, fraction: 0 }]);
       try {
         const uploaded = await uploadFile(issue.project.key, file, (fraction) =>
-          setProgress((p) => p.map((item) => (item.name === file.name ? { ...item, fraction } : item))),
+          setProgress((p) => p.map((item) => (item.id === row ? { ...item, fraction } : item))),
         );
         ids.push(uploaded.id);
       } catch (err) {
-        setError(errorText(err));
+        problems.push(files.length > 1 && !errorText(err).includes(file.name) ? `${file.name}: ${errorText(err)}` : errorText(err));
+        setError(problems.join(" "));
       } finally {
-        setProgress((p) => p.filter((item) => item.name !== file.name));
+        setProgress((p) => p.filter((item) => item.id !== row));
       }
     }
     if (ids.length) {
       try {
         await apiPost(`/issues/${issue.key}/attachments`, { attachment_ids: ids });
       } catch (err) {
-        setError(errorText(err));
+        setError([...problems, errorText(err)].join(" "));
       }
       refresh();
     }
@@ -95,7 +102,7 @@ export function Attachments({ issue, canWrite, isAdmin }: { issue: IssueDetail; 
       </div>
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {progress.map((item) => (
-        <div key={item.name} className="flex flex-col gap-1 text-sm" role="status">
+        <div key={item.id} className="flex flex-col gap-1 text-sm" role="status">
           <span>Uploading {item.name}…</span>
           <progress value={item.fraction} max={1} className="h-2 w-full" />
         </div>
@@ -121,7 +128,7 @@ export function Attachments({ issue, canWrite, isAdmin }: { issue: IssueDetail; 
                 </span>
               </span>
               {canWrite && (isAdmin || file.uploaded_by?.id === me.user.id) ? (
-                <Button size="sm" variant="ghost" aria-label={`Remove ${file.filename}`} disabled={remove.isPending} onClick={() => remove.mutate(file.id)}>
+                <Button size="sm" variant="ghost" aria-label={`Remove ${file.filename}`} disabled={remove.isPending} onClick={() => confirmThen(`Remove ${file.filename}?`, () => remove.mutate(file.id))}>
                   ✕
                 </Button>
               ) : null}

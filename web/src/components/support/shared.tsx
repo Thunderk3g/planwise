@@ -4,11 +4,12 @@
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
+import { SavedDateInput } from "@/components/commit-inputs";
 import { useClients } from "@/components/tickets/client-data";
-import { Input, Select } from "@/components/ui/input";
+import { Select } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
 import { NO_CLIENT } from "@/lib/tickets";
-import type { ClientRef, Project, SupportOverview } from "@/lib/types";
+import type { ClientRef, SupportOverview } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export type Desk = { key: string; name: string };
@@ -34,19 +35,12 @@ export function useOverview(from: string, to: string, enabled = true) {
 }
 
 /**
- * Service desks the person can see: projects with the help portal on, plus any desk that has
- * tickets in the overview (a desk whose portal was turned off still has tickets).
+ * Service desks the person can see, by name: one short list from the server. It used to be put
+ * together here from the whole project list and an all-time overview, on every support tab.
  */
 export function useDesks(): { desks: Desk[]; isPending: boolean } {
-  const projects = useQuery({ queryKey: ["projects", { archived: false }], queryFn: () => apiGet<Project[]>("/projects") });
-  const overview = useOverview("", "");
-  const desks = new Map<string, Desk>();
-  for (const p of projects.data ?? []) if (p.service_desk_enabled) desks.set(p.key, { key: p.key, name: p.name });
-  for (const row of overview.data?.by_desk ?? []) desks.set(row.project.key, { key: row.project.key, name: row.project.name });
-  return {
-    desks: [...desks.values()].sort((a, b) => a.name.localeCompare(b.name)),
-    isPending: projects.isPending || overview.isPending,
-  };
+  const desks = useQuery({ queryKey: ["support", "desks"], queryFn: () => apiGet<Desk[]>("/support/desks") });
+  return { desks: desks.data ?? [], isPending: desks.isPending };
 }
 
 export function FilterField({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
@@ -75,14 +69,14 @@ export function DateFilter({
 }) {
   return (
     <FilterField label={label}>
-      <Input
-        type="date"
+      {/* The filters are in the address: one change when the date is whole, not one per typed part. */}
+      <SavedDateInput
         className="h-9 w-40 text-foreground"
-        value={value}
+        value={value || null}
         required={required}
         min={min || undefined}
         max={max || undefined}
-        onChange={(e) => onChange(e.target.value)}
+        onSave={(day) => onChange(day ?? "")}
       />
     </FilterField>
   );

@@ -24,7 +24,7 @@ export default function MyWorkPage() {
       <PageHeader title="My work" description={`Hello ${first}. Here is what needs you.`} />
       {work.isPending ? (
         <Loading />
-      ) : work.error ? (
+      ) : work.error && !work.data ? (
         <ErrorState error={work.error} />
       ) : SECTIONS.every((s) => work.data[s.key].length === 0) ? (
         <EmptyState title="Nothing needs you right now">

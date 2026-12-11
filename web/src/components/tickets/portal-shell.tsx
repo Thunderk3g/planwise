@@ -35,7 +35,10 @@ export function PortalShell({ children }: { children: ReactNode }) {
   const staff = me.user.account_type !== "requester";
   const links = staff
     ? [{ href: "/settings", label: "Your settings" }]
-    : [{ href: "/portal/notifications", label: "Notifications" }];
+    : [
+        { href: "/portal/notifications", label: "Notifications" },
+        { href: "/portal/settings", label: "Your settings" },
+      ];
 
   // Close the phone menu after navigating.
   const lastPath = useRef(pathname);

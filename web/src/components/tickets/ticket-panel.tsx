@@ -3,13 +3,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
+import { ChoiceSelect } from "@/components/commit-inputs";
 import { spanHours } from "@/components/issue/planning-panels";
 import { hours } from "@/components/project/planning";
 import { SlaBadge, Stars, WaitingOnBadge } from "@/components/tickets/bits";
 import { clientOptions, useClients } from "@/components/tickets/client-data";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Input, Select } from "@/components/ui/input";
+import { Input } from "@/components/ui/input";
 import { apiPatch, apiPost, errorText } from "@/lib/api";
 import { formatDateTime, todayIso } from "@/lib/format";
 import { SUPPORT_LEVELS, clientName } from "@/lib/tickets";
@@ -38,6 +39,9 @@ export function TicketPanel({
 }) {
   const queryClient = useQueryClient();
   const clients = useClients(canWrite);
+  // Client and level are ChoiceSelects: one save for the option the person stops on. A plain
+  // select saved every option an arrow key passed, and each save writes history and moves
+  // the SLA targets.
   const update = useMutation({
     mutationFn: (changes: { client_id?: string | null; level?: SupportLevel }) =>
       apiPatch<Ticket>(`/issues/${encodeURIComponent(issueKey)}/ticket`, changes),
@@ -67,11 +71,11 @@ export function TicketPanel({
       {canWrite ? (
         <>
           <ControlRow label="Client">
-            <Select
+            <ChoiceSelect
               className="h-9 py-1"
               value={ticket.client?.id ?? ""}
               disabled={update.isPending || clients.isPending}
-              onChange={(e) => update.mutate({ client_id: e.target.value || null })}
+              onChoose={(id) => update.mutate({ client_id: id || null })}
             >
               <option value="">No client</option>
               {clientOptions(clients.data, ticket.client).map((c) => (
@@ -79,21 +83,21 @@ export function TicketPanel({
                   {c.name}
                 </option>
               ))}
-            </Select>
+            </ChoiceSelect>
           </ControlRow>
           <ControlRow label="Level">
-            <Select
+            <ChoiceSelect
               className="h-9 py-1"
               value={ticket.level}
               disabled={update.isPending}
-              onChange={(e) => update.mutate({ level: e.target.value as SupportLevel })}
+              onChoose={(level) => update.mutate({ level: level as SupportLevel })}
             >
               {SUPPORT_LEVELS.map((level) => (
                 <option key={level} value={level}>
                   {level}
                 </option>
               ))}
-            </Select>
+            </ChoiceSelect>
           </ControlRow>
           {update.error ? <Alert tone="danger">{errorText(update.error)}</Alert> : null}
         </>

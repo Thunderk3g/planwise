@@ -3,12 +3,20 @@
  * Each part is small, so a dropped connection costs seconds, not the whole recording:
  * a part that fails is sent again until it goes through.
  */
-import { ApiError, apiPost, errorText } from "@/lib/api";
+import { ApiError, apiPost, errorText, sleep } from "@/lib/api";
 
 /** Under the server's 1 MB limit for one request. */
 export const PART_BYTES = 768 * 1024;
 
-export type UploadState = { sentBytes: number; waiting: number; retrying: boolean; error: string | null };
+export type UploadState = {
+  sentBytes: number;
+  waiting: number;
+  /** The last part failed (connection or server error) and is being sent again. */
+  retrying: boolean;
+  /** The server asked to slow down (429); sending continues after the wait it named. */
+  held?: boolean;
+  error: string | null;
+};
 
 export class PartUploader {
   private queue: Blob[] = [];
@@ -66,7 +74,7 @@ export class PartUploader {
         this.seq = reply.next_seq;
         this.queue.shift();
         failures = 0;
-        this.update({ sentBytes: this.state.sentBytes + blob.size, waiting: this.queue.length, retrying: false });
+        this.update({ sentBytes: this.state.sentBytes + blob.size, waiting: this.queue.length, retrying: false, held: false });
       } catch (error) {
         const temporary = error instanceof ApiError && (error.status === 0 || error.status >= 500 || error.status === 429);
         if (!temporary) {
@@ -75,8 +83,14 @@ export class PartUploader {
           break;
         }
         failures += 1;
-        this.update({ retrying: true });
-        await new Promise((resolve) => window.setTimeout(resolve, Math.min(15_000, 1000 * 2 ** Math.min(failures, 4))));
+        if (error instanceof ApiError && error.status === 429) {
+          // Not a dropped connection: the server said how long to wait, so wait that long.
+          this.update({ retrying: false, held: true });
+          await sleep((error.retryAfter ?? 5) * 1000 + 250);
+        } else {
+          this.update({ retrying: true, held: false });
+          await sleep(Math.min(15_000, 1000 * 2 ** Math.min(failures, 4)));
+        }
       }
     }
     this.busy = false;

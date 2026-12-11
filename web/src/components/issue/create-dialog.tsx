@@ -70,6 +70,8 @@ export function CreateButton() {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
+      // Not while another dialog is open, and not when something else already used the key.
+      if (event.defaultPrevented || document.querySelector("dialog[open], [aria-modal='true']")) return;
       if (event.key === "c" && !event.metaKey && !event.ctrlKey && !event.altKey && !/input|textarea|select/i.test(target.tagName) && !target.isContentEditable) {
         event.preventDefault();
         setOpen(true);

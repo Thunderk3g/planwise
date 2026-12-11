@@ -585,6 +585,11 @@ export type QueuePage = {
   next_cursor: string | null;
 };
 
+/** One client's open tickets on each desk (`GET /support/client-tickets`). */
+export type ClientTickets = {
+  desks: { project: { key: string; name: string }; items: QueueItem[]; more: boolean }[];
+};
+
 /** Portal (requester side). */
 export type PortalRequestType = { id: string; name: string; description: string; form_hint: string };
 
@@ -682,14 +687,16 @@ export type SlaReportItem = {
   overdue_hours: number;
 };
 
-export type SlaReport = { items: SlaReportItem[]; summary: Record<SupportLevel, number> };
+/** `items` is one page when the request had a limit; `total` and `summary` count every item. */
+export type SlaReport = { items: SlaReportItem[]; total?: number; summary: Record<SupportLevel, number> };
 
 export type WorkKind = "support" | "implementation";
 
 export type KindHours = { support_hours: number; implementation_hours: number };
 
 export type TimeReport = {
-  rows: { date: string; user: UserBrief; client: ClientRef | null; kind: WorkKind; hours: number }[];
+  /** Left out when the report is asked for with `include_rows=false`, as the support page does. */
+  rows?: { date: string; user: UserBrief; client: ClientRef | null; kind: WorkKind; hours: number }[];
   by_user_day: (KindHours & {
     date: string;
     user: UserBrief;

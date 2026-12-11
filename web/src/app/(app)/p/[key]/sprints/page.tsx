@@ -13,6 +13,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
 import { formatDueDate } from "@/lib/format";
 import type { Sprint } from "@/lib/types";
 
@@ -76,7 +77,7 @@ export default function SprintsPage() {
                   {sprint.state === "planned" ? (
                     <>
                       <Button size="sm" onClick={() => start.mutate(sprint.id)}>Start sprint</Button>
-                      <Button size="sm" variant="ghost" onClick={() => remove.mutate(sprint.id)}>Delete</Button>
+                      <Button size="sm" variant="ghost" onClick={() => confirmThen(`Delete the sprint “${sprint.name}”?`, () => remove.mutate(sprint.id))}>Delete</Button>
                     </>
                   ) : null}
                   {sprint.state === "active" ? <Button size="sm" onClick={() => setCompleting(sprint)}>Complete sprint…</Button> : null}
