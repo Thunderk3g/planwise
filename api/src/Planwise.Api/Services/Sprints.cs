@@ -134,11 +134,28 @@ public static class Sprints
         return SprintOut(sprint);
     }
 
+    /// <summary>
+    /// The sprint as it is now, read under the project lock. The copy the permission check
+    /// loaded may be out of date by the time the lock is granted (someone else started,
+    /// completed or deleted the sprint while this request waited).
+    /// </summary>
+    private static async Task<Sprint> LockedSprintAsync(Ctx ctx)
+    {
+        await Workflow.LockProjectAsync(ctx.Db, ctx.P.Id);
+        var sprint = ctx.Res<Sprint>();
+        var entry = ctx.Db.Entry(sprint);
+        if (entry.State == EntityState.Detached)
+            return await ctx.Db.Sprints.FirstOrDefaultAsync(s => s.Id == sprint.Id) ?? throw new AppError("not_found");
+        await entry.ReloadAsync();
+        // A row that is gone leaves the entity detached.
+        if (entry.State == EntityState.Detached) throw new AppError("not_found");
+        return sprint;
+    }
+
     public static async Task<Dictionary<string, object?>> StartSprintAsync(Ctx ctx)
     {
         RequireEnabled(ctx);
-        await Workflow.LockProjectAsync(ctx.Db, ctx.P.Id);
-        var sprint = ctx.Res<Sprint>();
+        var sprint = await LockedSprintAsync(ctx);
         if (sprint.State != "planned") throw new AppError("conflict", "Only a planned sprint can be started.");
         var projectId = ctx.P.Id;
         var active = await ctx.Db.Sprints.FirstOrDefaultAsync(s => s.ProjectId == projectId && s.State == "active");
@@ -154,8 +171,7 @@ public static class Sprints
     public static async Task<Dictionary<string, object?>> CompleteSprintAsync(Ctx ctx, Guid? carryTo)
     {
         var db = ctx.Db;
-        await Workflow.LockProjectAsync(db, ctx.P.Id);
-        var sprint = ctx.Res<Sprint>();
+        var sprint = await LockedSprintAsync(ctx);
         if (sprint.State != "active") throw new AppError("conflict", "Only the active sprint can be completed.");
         Sprint? target = null;
         if (carryTo is not null)
@@ -188,7 +204,7 @@ public static class Sprints
 
     public static async Task DeleteSprintAsync(Ctx ctx)
     {
-        var sprint = ctx.Res<Sprint>();
+        var sprint = await LockedSprintAsync(ctx);
         if (sprint.State != "planned") throw new AppError("conflict", "Only a planned sprint can be deleted.");
         var now = DateTime.UtcNow;
         await ctx.Db.Issues.Where(i => i.SprintId == sprint.Id)

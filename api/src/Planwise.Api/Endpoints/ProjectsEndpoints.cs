@@ -122,8 +122,18 @@ public static class ProjectsEndpoints
             return Respond.NoContent();
         }).Action("members.remove");
 
-        api.MapGet("/users", async (Ctx ctx, string? q) => Respond.Ok(await Projects.DirectoryAsync(ctx.Db, q)))
-            .Action("users.list");
+        // Active people by name. X-Total-Count says how many match, whatever the page.
+        api.MapGet("/users", async (Ctx ctx) =>
+        {
+            var q = Query.Collect(ctx.Http);
+            var search = q.Str("q");
+            var limit = q.Int("limit", 50, min: 1, max: 200);
+            var offset = q.Offset();
+            q.Check();
+            var (people, total) = await Projects.DirectoryAsync(ctx.Db, search, limit, offset);
+            ctx.Http.Response.Headers["X-Total-Count"] = total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Respond.Ok(people);
+        }).Action("users.list");
 
         api.MapGet("/me/preferences", async (Ctx ctx) =>
             Respond.Ok(PrefsOut(await ctx.Db.NotificationPrefs.FirstOrDefaultAsync(p => p.UserId == ctx.Actor.UserId))))

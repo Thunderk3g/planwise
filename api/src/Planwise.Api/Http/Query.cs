@@ -85,6 +85,23 @@ public sealed class Query(HttpContext http)
 
     public string Str(string name, string fallback, int? maxLength = null) => Str(name, maxLength) ?? fallback;
 
+    /// <summary>A text parameter that must be sent ("Field required" when it is not).</summary>
+    public string? RequiredStr(string name, int? minLength = null, int? maxLength = null)
+    {
+        if (!_q.ContainsKey(name))
+        {
+            Fail(name, "Field required");
+            return null;
+        }
+        var value = Str(name, maxLength);
+        if (value is not null && minLength is not null && Text.CodePoints(value) < minLength)
+        {
+            Fail(name, $"String should have at least {minLength} character{(minLength == 1 ? "" : "s")}");
+            return null;
+        }
+        return value;
+    }
+
     public List<string> List(string name) =>
         _q.TryGetValue(name, out var values) ? values.Where(v => v is not null).Select(v => v!).ToList() : [];
 
@@ -153,6 +170,12 @@ public sealed class Query(HttpContext http)
     }
 
     public int Int(string name, int fallback, int? min = null, int? max = null) => Int(name, min, max) ?? fallback;
+
+    /// <summary>The furthest <c>offset</c> a paged list takes. No real list is this long.</summary>
+    public const int MaxOffset = 1_000_000;
+
+    /// <summary>The <c>offset</c> of a paged list: 0 to <see cref="MaxOffset"/>, default 0.</summary>
+    public int Offset(string name = "offset") => Int(name, 0, min: 0, max: MaxOffset);
 
     public bool Bool(string name, bool fallback = false)
     {

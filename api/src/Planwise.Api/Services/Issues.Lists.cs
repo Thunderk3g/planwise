@@ -104,6 +104,11 @@ public static partial class Issues
         return Convert.ToBase64String(Encoding.UTF8.GetBytes(payload)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
     }
 
+    /// <summary>
+    /// The cursor comes back from the browser, so its value is checked like any other input: a
+    /// cursor this list did not make (wrong sort, wrong type, a number or text the database
+    /// cannot take) is a 422 on <c>cursor</c>, never an error from the database.
+    /// </summary>
     public static (TKey Value, Guid Id) DecodeCursor<TKey>(string cursor, string sort)
     {
         try
@@ -111,15 +116,45 @@ public static partial class Issues
             var padded = cursor.Replace('-', '+').Replace('_', '/');
             padded += new string('=', (4 - padded.Length % 4) % 4);
             var array = JsonSerializer.Deserialize<JsonElement[]>(Convert.FromBase64String(padded))!;
-            if (array.Length != 3 || array[0].GetString() != sort) throw new FormatException("sort changed");
-            var value = array[1].Deserialize<TKey>()!;
-            if (value is DateTime dt) value = (TKey)(object)DateTime.SpecifyKind(dt.ToUniversalTime(), DateTimeKind.Utc);
-            return (value, Guid.Parse(array[2].GetString()!));
+            if (array.Length != 3 || array[0].ValueKind != JsonValueKind.String || array[0].GetString() != sort)
+                throw new FormatException("sort changed");
+            var id = array[2].ValueKind == JsonValueKind.String && Guid.TryParse(array[2].GetString(), out var parsed)
+                ? parsed
+                : throw new FormatException("not an id");
+            return ((TKey)DecodeValue(typeof(TKey), array[1]), id);
         }
-        catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or ArgumentException or NullReferenceException or InvalidCastException)
+        catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or ArgumentException or NullReferenceException or InvalidCastException or OverflowException)
         {
             throw AppError.Field("cursor", "This list changed. Reload the page.");
         }
+    }
+
+    /// <summary>The cursor's value as the sort key's type; a FormatException for anything else.</summary>
+    private static object DecodeValue(Type type, JsonElement raw)
+    {
+        if (type == typeof(int) || type == typeof(short))
+        {
+            // A whole number that fits the database's integer (true, 1.5 and "1" are not numbers here).
+            if (raw.ValueKind != JsonValueKind.Number || !raw.TryGetInt32(out var number)) throw new FormatException("wrong type");
+            if (type == typeof(int)) return number;
+            // No stored value is outside the column's range: the nearest end compares the same way.
+            return (short)Math.Clamp(number, short.MinValue, short.MaxValue);
+        }
+        if (raw.ValueKind != JsonValueKind.String) throw new FormatException("wrong type");
+        var text = raw.GetString()!;
+        if (type == typeof(string))
+        {
+            if (text.Contains('\0') || Text.CodePoints(text) > 1000) throw new FormatException("not a value this list produced");
+            return text;
+        }
+        if (type == typeof(DateOnly))
+            return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (type == typeof(DateTime))
+        {
+            var moment = raw.GetDateTime();
+            return DateTime.SpecifyKind(moment.ToUniversalTime(), DateTimeKind.Utc);
+        }
+        throw new FormatException("unknown sort key");
     }
 
     public static partial Task<Dictionary<string, object?>> ListIssuesAsync(PlanwiseDb db, Actor actor, IssueFilters filters, string sort, string? cursor, int limit)
