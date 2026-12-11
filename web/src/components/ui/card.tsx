@@ -3,13 +3,14 @@ import { cn } from "@/lib/utils"
 
 // Planwise: tighter than the shadcn default (a work tracker shows a lot on one screen), no
 // shadow to speak of, and CardTitle is a real heading (h2 unless `as` says otherwise) so
-// screen-reader users can jump between cards.
+// screen-reader users can jump between cards. min-w-0 lets a card in a grid or a row be
+// narrower than a wide table inside it, so the table scrolls and the page does not.
 function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="card"
       className={cn(
-        "flex flex-col gap-3 rounded-lg border bg-card py-4 text-card-foreground shadow-xs sm:py-5",
+        "flex min-w-0 flex-col gap-3 rounded-lg border bg-card py-4 text-card-foreground shadow-xs sm:py-5",
         className
       )}
       {...props}

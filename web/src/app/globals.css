@@ -187,6 +187,13 @@
   :focus-visible {
     outline-color: var(--ring);
   }
+  /* A box that scrolls sideways holds what is inside it. Without this, text hidden for
+     screen readers (sr-only is position: absolute) in a wide table escapes the box and
+     makes the whole page scroll sideways on a phone. Any position utility still wins. */
+  .overflow-x-auto,
+  .overflow-auto {
+    position: relative;
+  }
   /* Tailwind 4 leaves buttons with the arrow cursor. */
   button:not(:disabled),
   [role="button"]:not([aria-disabled="true"]),

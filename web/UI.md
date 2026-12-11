@@ -375,7 +375,11 @@ stay open while the request runs and show its error (deleting an item does this)
 
 **Phones** (check at 390px and 360px).
 
-- Nothing scrolls sideways except inside a table card or a tab bar.
+- Nothing scrolls sideways except inside a table card or a tab bar. Two things make a page
+  scroll sideways by accident, and both are handled in shared code, so keep using it: a wide
+  table inside a grid or flex item (the item needs `min-w-0`; `Card` has it, give it to your
+  own wrappers), and `sr-only` text inside a box that scrolls sideways (the box needs
+  `relative`; `Table` and every `overflow-x-auto` box get it from `globals.css`).
 - Touch targets are at least 36px high; menu items in the side menu are 44px.
 - Inputs and selects are 16px text on phones (the components do this) so iOS does not zoom.
 - Grids collapse to one column; a side panel moves under the title (the item page shows its
