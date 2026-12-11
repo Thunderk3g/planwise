@@ -184,8 +184,9 @@ public partial class AuthzTests(TestEnv env) : ApiTest(env)
             await db.SaveChangesAsync();
         }
         var leadApi = await SignedIn(lead);
-        // The routes arrive with the meetings port; every one of them is then checked here.
-        foreach (var (method, pattern, _) in ProjectRoutes().Where(r => r.Action!.Capability == "ai"))
+        var gated = ProjectRoutes().Where(r => r.Action!.Capability == "ai").ToList();
+        Assert.True(gated.Count >= 12, $"{gated.Count} routes need the capability");
+        foreach (var (method, pattern, _) in gated)
         {
             var url = Fill(pattern, world.Values);
             foreach (var api in new[] { world.Member, leadApi })
@@ -194,6 +195,9 @@ public partial class AuthzTests(TestEnv env) : ApiTest(env)
                 Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{method} {pattern}: {(int)response.StatusCode}");
             }
         }
+        await using (var db = Env.Db())
+            await db.Users.Where(u => u.Id == lead.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.AiAccess, true));
+        await (await SignedIn(lead)).Get("/projects/PRJ/meetings").Expect(HttpStatusCode.OK);
     }
 
     [Fact]

@@ -15,8 +15,8 @@ namespace Planwise.Tests;
 /// everything that lists or exports activity, and ticket time next to time of day and approvals.
 ///
 /// The Python tests also walk the Reports pages (/reports/projects, /reports/time and their
-/// downloads, /projects/{key}/reports/status), the meetings routes, the two AI draft routes and
-/// /admin/integrations. Add those paths to the lists below when the routes exist here.
+/// downloads, /projects/{key}/reports/status). Add those paths to the lists below when the
+/// routes exist here.
 /// </summary>
 public partial class SupportOperationsTests
 {
@@ -49,12 +49,17 @@ public partial class SupportOperationsTests
             (HttpMethod.Post, "/projects/IT/events"),
             (HttpMethod.Patch, $"/projects/IT/events/{Id(planned)}"),
             (HttpMethod.Delete, $"/projects/IT/events/{Id(planned)}"),
+            (HttpMethod.Get, "/projects/IT/meetings"),
+            (HttpMethod.Post, "/projects/IT/meetings"),
+            (HttpMethod.Post, "/issues/IT-1/ai/description"),
+            (HttpMethod.Post, "/issues/IT-1/ai/subtasks"),
             (HttpMethod.Get, "/issues/IT-1/time-logs"),
             (HttpMethod.Post, "/issues/IT-1/time-logs"),
             (HttpMethod.Get, "/approvals"),
             (HttpMethod.Get, "/admin/activity"),
             (HttpMethod.Get, "/admin/activity.csv"),
             (HttpMethod.Get, "/admin/activity.xlsx"),
+            (HttpMethod.Get, "/admin/integrations"),
             (HttpMethod.Get, "/admin/clients"),
         ];
         foreach (var (method, path) in calls)
@@ -118,6 +123,30 @@ public partial class SupportOperationsTests
             var response = await desk.BossApi.Get(path).Expect(HttpStatusCode.OK);
             Assert.DoesNotContain(Secret, await response.Content.ReadAsStringAsync(Ct));
         }
+    }
+
+    [Fact]
+    public async Task AiDraftsOnATicketDoNotSendTheConversation()
+    {
+        var desk = await SetUp();
+        await Talk(desk);
+        var outside = new FakeOutside
+        {
+            Handler = _ => FakeOutside.Answer(200, JsonNode.Parse(
+                """{"choices": [{"message": {"content": "## Goal\nFix it."}, "finish_reason": "stop"}], "usage": {"prompt_tokens": 10, "completion_tokens": 5}}""")),
+        };
+        using var installed = outside.Install();
+        await desk.BossApi.Put("/admin/integrations/ai", new { provider = "xai", model = "grok", api_key = FakeOutside.AiKey }).Ok();
+        // The agent has no AI access until an admin gives it.
+        await desk.AgentApi.Post("/issues/IT-1/ai/description").Expect(HttpStatusCode.Forbidden);
+        await desk.BossApi.Patch($"/admin/users/{desk.Agent.Id}", new { ai_access = true }).Ok();
+
+        var drafted = await (await As(desk.Agent)).Post("/issues/IT-1/ai/description").Ok();
+        Assert.Equal("""{"text":"## Goal\nFix it."}""", drafted.ToJsonString());
+        var sent = Assert.Single(outside.Calls);
+        Assert.Contains("Screen flickers", sent.Text); // the ticket's title is what the draft is about
+        Assert.DoesNotContain(Secret, sent.Text);
+        Assert.DoesNotContain(Public, sent.Text);
     }
 
     [Fact]
