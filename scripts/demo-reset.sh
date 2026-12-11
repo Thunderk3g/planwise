@@ -42,7 +42,7 @@ echo "Building and starting..."
 docker compose up -d --build --wait postgres valkey
 docker compose up -d --build migrate api worker web caddy
 tries=0
-until docker compose exec -T api python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)" >/dev/null 2>&1; do
+until docker compose exec -T api dotnet TaskHub.Api.dll healthcheck api >/dev/null 2>&1; do
   tries=$((tries + 1))
   if [ "$tries" -gt 90 ]; then
     echo "The API did not become healthy. See: docker compose logs migrate api" >&2
@@ -52,5 +52,5 @@ until docker compose exec -T api python -c "import urllib.request; urllib.reques
 done
 
 echo "Seeding the demo..."
-docker compose exec -T api python -m app.cli seed-demo
+docker compose exec -T api dotnet TaskHub.Api.dll cli seed-demo
 echo "Done. Open https://${TASKHUB_DOMAIN:-localhost}/ and sign in as demo-admin@example.com / demo password 1"

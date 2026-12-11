@@ -49,7 +49,7 @@ No telemetry leaves the VM.
 
 * **Jira:** no import from Jira, and no copies of Jira's custom fields, automations, issue links (beyond the epic parent), sub-tasks, components, versions or time tracking.
 * **Real-time collaboration:** no WebSockets, presence, co-editing, edit locks or automatic merging of text.
-* **Scale and availability:** no high availability, no scaling beyond one VM, no zero-downtime upgrades, and no `alembic downgrade` in production. No point-in-time recovery, and no recovery point shorter than 24 hours.
+* **Scale and availability:** no high availability, no scaling beyond one VM, no zero-downtime upgrades, and no migration downgrade in production. No point-in-time recovery, and no recovery point shorter than 24 hours.
 * **Monitoring:** no telemetry, product analytics, metrics or log stack, and no external monitoring or error-tracking service.
 * **Language:** no translated UI and no Bikram Sambat dates.
 * **Search:** no search inside comments or file contents, and no matching between Latin and Devanagari script (owner decision O2).
@@ -70,14 +70,14 @@ Browser (desktop or phone)
    │  HTTPS :443   (:80 redirects to HTTPS; it also serves /trust in internal-CA mode)
    ▼
 caddy    TLS, security headers, body-size limits, request IDs, error pages for 502/503
-   ├── /api/*  → api     FastAPI + uvicorn, 2 processes, sync SQLAlchemy
+   ├── /api/*  → api     ASP.NET Core (Kestrel) + EF Core, one process
    │                      ├── postgres   the only system of record (D1)
    │                      ├── valkey     job wake-ups and rate-limit counters; nothing durable
    │                      └── attachments volume (only api reads or writes it)
    └── /*      → web     Next.js standalone server; renders pages and sets the CSP nonce, never reads data
 
 worker   RQ SimpleWorker plus a 60 s ticker thread → postgres, valkey, SMTP (optional)
-migrate  one-shot: collation check → alembic upgrade head → exits (restart: "no")
+migrate  one-shot: collation check → SQL migrations (schema_migrations) → exits (restart: "no")
 backup   postgres:16 image plus age, zstd and gh: nightly verified backup → ./backups and GitHub releases
 ```
 
@@ -90,7 +90,7 @@ Start order: `postgres` and `valkey` must be healthy → `migrate` must complete
 | postgres | `postgres:16.16-trixie` |
 | valkey | `valkey/valkey:9.2.1-trixie` (BSD licence, O7) |
 | caddy | `caddy:2.11.9-alpine` |
-| api | built on `python:3.12.16-slim-trixie` |
+| api | built on `mcr.microsoft.com/dotnet/aspnet:10.0` (SDK 10.0 to build) |
 | web | built on `node:24.23.0-trixie-slim` |
 | backup | built `FROM` the same postgres image |
 
@@ -114,23 +114,22 @@ Connection pools: api uses 5 connections plus 2 overflow per process (14 at most
 ### 3.3 Backend structure
 
 ```
-api/app/
-  main.py            app factory; middleware: request ID → body limit → session/CSRF → routers
-  config.py          pydantic-settings; secrets come only from the environment
-  db.py              engine, sessions, pool sizes
-  logging.py         JSON-lines logs to stdout; never logs bodies, Markdown or tokens
-  core/              errors (one error catalogue), pagination, passwords, tokens, rate limits, Markdown
-  authz/             action registry and policy (4.1)
-  models/  schemas/  SQLAlchemy 2 models; Pydantic v2 schemas (including versioned JSONB payloads)
-  services/          all business logic and all writes
-  routers/           thin layer: parse → policy → service → response
-  jobs/              worker entry point, ticker, periodic tasks
-  migrate.py         collation check, then Alembic
-api/alembic/         migrations: additive only once the first production install exists
-api/tests/
+api/src/TaskHub.Api/
+  Program.cs         one executable, by mode: api (default), migrate, worker, cli <command>, healthcheck
+  ApiApp.cs          host and middleware: request ID → body limit → session/CSRF → endpoints
+  Config/            settings; secrets come only from the environment
+  Data/              EF Core entities and DbContext; Migrator plus the embedded SQL migrations
+  Core/              errors (one error catalogue), passwords, tokens, rate limits, Markdown, rank
+  Authz/             action registry and policy (4.1)
+  Http/              request bodies and query validation, unit-of-work transaction filter
+  Services/          all business logic and all writes (Tickets*.cs is the help desk)
+  Endpoints/         thin layer: parse → policy → service → response
+  Jobs/              worker host, ticker, periodic tasks, email
+  Cli/               admin commands (invite-admin, seed-demo, seed-e2e, seed-load)
+api/tests/TaskHub.Tests/   xUnit tests against a real Postgres and Valkey
 ```
 
-The backend uses sync FastAPI endpoints with sync SQLAlchemy and psycopg 3. Thirty users will never fill the threadpool, and sync code is simpler to test and debug.
+The backend is ASP.NET Core minimal APIs with EF Core and Npgsql. Each request runs in one database transaction that commits after the handler (the unit-of-work filter); work that must wait for the commit, such as email, runs after it. The JSON contract (`/api/v1`, snake_case fields, error codes) is the same as the original Python backend's, so the web app did not change for the port.
 
 ### 3.4 Frontend
 
@@ -192,7 +191,7 @@ People who only file requests join as Members (O5). History records every change
 
 ### 4.3 Rate limits (M18)
 
-* **Client IP:** uvicorn trusts `X-Forwarded-For` only from Caddy's fixed address on the compose network (`--forwarded-allow-ips`).
+* **Client IP:** the API trusts `X-Forwarded-For` only from Caddy's fixed address on the compose network (`FORWARDED_ALLOW_IPS`).
 * **Per account:** 5 failed logins in 15 minutes locks the account. The message says when to try again ("Try again after 14:35"), and admins have a **Clear sign-in lock** action.
 * **Per IP and overall:** login slows down with increasing delays rather than blocking, so an office behind one public IP isn't locked out. A test checks that two users behind one IP can still sign in while a third user's attempts are failing.
 * **Writes:** a per-user write limit that normal use never reaches.
@@ -202,7 +201,7 @@ People who only file requests join as Members (O5). History records every change
 ### 4.4 Request size and uploads (B3, D5, M15, D12)
 
 * **Caddy body limits:** `request_body max_size` is 26 MB on `POST /api/v1/projects/{key}/uploads` and 1 MB everywhere else. The API's middleware applies the same limits again, both to `Content-Length` and while streaming.
-* **Field limits** (Pydantic): title 255 characters; description and comment 100 KB.
+* **Field limits** (validated in the endpoints): title 255 characters; description and comment 100 KB.
 * **Upload handler:** it takes the raw `Request`, with no `UploadFile` or `Form`. It streams the body to a temporary file on the attachments volume and stops at 25 MB. It detects the type, inserts an `attachments` row in the `staged` state, and only then moves the file into place.
   * A staged file can be seen only by the person who uploaded it.
   * Saving an issue or comment claims every `attachment:<uuid>` it references.
@@ -235,7 +234,7 @@ There are no Open Graph tags and the server never fetches URLs, so links never g
 
 * Primary keys are UUIDs with `gen_random_uuid()` as the default (N1). Every table has `created_at`, and `updated_at` where rows change. All times are stored in UTC.
 * Enum-like fields are `text` with `CHECK` constraints. Priority is a `smallint` from 1 to 5 (N2).
-* JSONB payloads carry a `schema_version` and are validated by versioned Pydantic models (M20).
+* JSONB payloads carry a `schema_version` and are validated by versioned payload models (M20).
 
 **Database roles** (M11, D8), created by the init SQL in Phase 0 and shipped in the backup image for restores:
 
@@ -556,7 +555,7 @@ LIMIT 50
   * To move a card, the client sends `{status_id, after_id?, before_id?}`. The server locks the project row and computes a key between `after` and the next key after it anywhere in the project, never past `before`.
   * Rebalancing rewrites a project's ranks under `SET CONSTRAINTS … DEFERRED`.
   * Moves that only change rank don't create history entries. New issues go to the bottom of their column.
-  * A property test checks that Python's `sorted()` gives the same order as Postgres `ORDER BY rank`.
+  * A test checks that .NET ordinal string ordering gives the same order as Postgres `ORDER BY rank`.
 * **Editing** (M13, D9):
   * `PATCH` sends only the fields that changed, each with the value the user started from. For the description, it sends a hash of the starting text.
   * The server applies every field whose stored value still matches. It returns a 409 only for fields that someone else changed meanwhile, along with their current values.
@@ -624,7 +623,7 @@ All settings live in `.env`. `.env.example` documents every key. Secrets exist o
 
 * Migrations are additive only. A drop or rename ships one release after the code stops using the column.
 * Each migration runs in one transaction.
-* There is no `alembic downgrade` in production.
+* There is no migration downgrade in production.
 
 **Rollback:** run `upgrade.sh <previous>` (migrate finds nothing to do). A release that breaks the additive rule says "rollback = restore" in its notes.
 
@@ -642,11 +641,11 @@ The backup container runs `backup.sh` nightly at 02:00 `TASKHUB_TZ`. The script 
    * start a scratch Postgres inside the backup container;
    * `pg_restore --exit-on-error` the dump into it;
    * compare every table's row count with the snapshot counts;
-   * compare the Alembic revision with the live one.
+   * compare the schema revision (`schema_migrations`) with the live one.
 
    Any difference marks the run as failed.
 4. **Archive attachments:** list the files after the dump finishes. The 1st of each month gets a full archive; other nights archive only files not in the current chain. Database and files therefore restore to the same night (O3).
-5. **Write a manifest:** app version, Alembic revision, Postgres and `pg_dump` versions, row counts, a sha256 for each part, the attachment chain it needs, and the verification result.
+5. **Write a manifest:** app version, schema revision, Postgres and `pg_dump` versions, row counts, a sha256 for each part, the attachment chain it needs, and the verification result.
 6. **Encrypt and upload.** Everything (dump, attachment archive, manifest, `.env`, Caddy `pki`) is encrypted with `age` to every recipient in `BACKUP_AGE_RECIPIENTS`. The recipients are one key per key holder plus one offline key. Files are split at 1.9 GiB. They are uploaded with `gh release create` to the private backup repo, and the upload is confirmed by reading the release back.
 7. **Apply retention,** only after steps 3 and 6 succeed:
    * GitHub keeps 7 daily and 4 weekly database dumps, plus the attachment chains they need (this month's and last month's);
@@ -706,7 +705,7 @@ The README states a minimum disk size and a growth formula: database plus attach
 
 ```
 /            docker-compose.yml, .env.example, .gitattributes (eol=lf), README.md
-api/         FastAPI app, Alembic migrations, tests, Dockerfile, pyproject.toml, uv.lock
+api/         ASP.NET Core app (src/TaskHub.Api), SQL migrations, xUnit tests (tests/TaskHub.Tests), Dockerfile
 web/         Next.js app, Dockerfile, package.json, package-lock.json
 e2e/         Playwright tests, run against the compose stack
 deploy/      caddy/ (Dockerfile, Caddyfile, error pages, trust page); postgres/ (init SQL);
@@ -719,12 +718,11 @@ docs/        requirements.md, architecture.md, ops.md (Phase 7)
 **CI** runs on GitHub Actions, with third-party actions pinned to commit SHAs.
 
 * **On every push:**
-  * ruff and pytest, with coverage gates (≥ 80 % on `services/` and `authz/` from Phase 1);
+  * a .NET build with analyzer warnings as errors, the xUnit tests and a NuGet vulnerability audit;
   * ESLint, a typecheck and a build for the web app;
-  * `pip-audit` and `npm audit --audit-level=high`;
+  * `npm audit --audit-level=high` for the web app;
   * the compose file validated with the Compose 2.7.0 binary;
-  * Alembic: exactly one head, and `alembic check` reports no difference;
-  * an Alembic upgrade on an empty database.
+  * the SQL migrations applied to an empty database (every test run does this).
 * **On pull requests to `main` and on version tags:**
   * all images built and the full stack started;
   * Playwright end-to-end tests;
@@ -781,7 +779,7 @@ The software is all free.
 Every phase passes the same exit check before it stops for the owner's OK:
 
 * migrations upgrade both an empty database and the previous phase's seeded snapshot;
-* `alembic check` reports no difference, and there is a single Alembic head;
+* the SQL migrations apply cleanly to an empty database;
 * the route-walk test and the permission matrix pass;
 * the phase's Playwright flows pass;
 * CI builds the images;
@@ -837,5 +835,5 @@ Where the built system differs from, or adds detail to, the sections above:
 | Email health (9.6) | — | The sweep records its last result in `job_runs` (`email_health`), shown on the status page. |
 | Calendar (2, 4) | list endpoint with a due range | A `/calendar` endpoint (at most two months per request) used by the global and project calendars. |
 | UI components (3.4) | shadcn/ui via its CLI | The same shadcn style, written by hand: the CLI's registry is blocked on the build network. Dialogs and selects use native `<dialog>` and `<select>` for built-in accessibility. |
-| FastAPI 0.165 | — | Its built-in OpenTelemetry hooks are switched off explicitly (no telemetry). |
+| ASP.NET Core 10 | — | No telemetry: no OpenTelemetry exporters are configured and `DOTNET_CLI_TELEMETRY_OPTOUT=1` is set. |
 | Sign-in page | — | Shows the system status line that the Phase 0 home page had. |

@@ -21,7 +21,7 @@ TaskHub runs its own jobs: email, reminders, the daily digest, clean-up and the 
 6. Run `scripts/preflight.sh`, then `docker compose up -d --wait`.
 7. Create the first admin and open the link it prints:
    ```
-   docker compose exec api python -m app.cli invite-admin you@example.com
+   docker compose exec api dotnet TaskHub.Api.dll cli invite-admin you@example.com
    ```
    This also creates the **TaskHub feedback** project, where team leads file their use cases.
 8. In internal-CA mode, open `http://<host>/trust` on each device once and follow the steps there.
@@ -109,7 +109,7 @@ docker compose up -d --wait
 ## Demo data (development only)
 
 ```
-docker compose exec api python -m app.cli seed-demo
+docker compose exec api dotnet TaskHub.Api.dll cli seed-demo
 ```
 
 Creates demo people (password `demo password 1`), project groups and teams, the Marketing and Operations projects, a flagship project part-way through its plan (`APP`, "Mobile app launch": phases, task lists, sub-tasks, links, time logs, bugs, pages, documents, custom fields and rules) and two projects built from the gallery (`WEB`, `EVT`). It refuses to run when `TASKHUB_ENV=production`. Running it again adds only what is missing.

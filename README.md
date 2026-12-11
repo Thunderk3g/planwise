@@ -2,11 +2,12 @@
 
 TaskHub is a self-hosted work tracker for small teams (20–30 people), built to replace Jira. It runs as one Docker Compose stack on a single 2 vCPU / 4 GB VM. It uses no outside services at runtime: no SaaS, no CDNs, no telemetry.
 
-**Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, CSV export, admin screens, and verified encrypted backups. The operations guide is [`docs/ops.md`](docs/ops.md).
+**Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, CSV export, admin screens, a help desk ticketing portal, and verified encrypted backups. The backend is ASP.NET Core (.NET 10) with EF Core on PostgreSQL. The operations guide is [`docs/ops.md`](docs/ops.md).
 
 * What the owner asked for: [`docs/requirements.md`](docs/requirements.md)
 * How it is built and why: [`docs/architecture.md`](docs/architecture.md)
 * Design review findings: [`concepts_brief.md`](concepts_brief.md)
+* The help desk (service desk, ticket portal, SLAs): [`docs/ticketing.md`](docs/ticketing.md)
 * Running it day to day (install, email, backups, restore, upgrades, problems): [`docs/ops.md`](docs/ops.md)
 
 ## Using TaskHub (for everyone)
@@ -19,13 +20,21 @@ TaskHub is a self-hosted work tracker for small teams (20–30 people), built to
 * **Find things** with the search box: words in English or Nepali (either script), or an item key like `MKT-42` to jump straight to it. Save searches you use often.
 * **View only** members can read everything but not change anything. Ask a project admin if you need more.
 
+## The help desk (ticketing portal)
+
+* **Any project can be a service desk.** A project admin turns it on under *Project settings → Service desk*, writes a short intro and adds request types (for example *Laptop problem* or *Access request*), each with a default priority, an optional default assignee and SLA targets in hours for the first response and for resolution.
+* **Everyone in the company can raise a ticket** at `/portal`. Staff use their normal account. People who only need help get a **requester** account (Admin → People → invite, account type *Requester*): they see only the portal and their own tickets.
+* **Agents work tickets as normal issues** on the board, and in the project's **Queue** (`/p/<KEY>/queue`), sorted by the nearest SLA deadline, with views for unassigned, mine, breached, waiting on the requester and resolved.
+* **Replies or internal notes:** an agent's comment on a ticket is a public reply unless they switch it to *Internal*. Requesters never see internal notes.
+* The requester is notified when an agent replies or the ticket's status changes. A requester reply reopens a resolved ticket. Requesters can mark a ticket resolved and rate it from 1 to 5. Every hour the worker tells the assignee (or the desk admins) about tickets that have missed an SLA target.
+
 ## What runs
 
 | Service | What it does |
 |---|---|
 | `caddy` | HTTPS, security headers, request size limits, the "restarting" page |
 | `web` | Next.js pages (no data access; the browser calls the API) |
-| `api` | FastAPI REST API under `/api/v1` |
+| `api` | ASP.NET Core REST API under `/api/v1` (the same image runs `migrate` and `worker`) |
 | `worker` | Background jobs: email, daily digest, due-soon reminders, status alerts, clean-up; a tick every 60 s |
 | `migrate` | Runs database migrations, then exits |
 | `postgres` | PostgreSQL 16, the only system of record |
@@ -53,13 +62,13 @@ export COMPOSE_FILE="docker-compose.yml:compose.dev.yml"   # Git Bash on Windows
 docker compose up -d --wait
 ```
 
-Create an admin with `docker compose exec api python -m app.cli invite-admin you@example.com` and open the printed link, or load demo data with `docker compose exec api python -m app.cli seed-demo` (sign in as `demo-admin@example.com`, password `demo password 1`). Open https://localhost and accept the development certificate. If ports 80 or 443 are already in use, set `TASKHUB_HTTP_PORT=8080` and `TASKHUB_HTTPS_PORT=8443` before `docker compose up`, then open https://localhost:8443.
+Create an admin with `docker compose exec api dotnet TaskHub.Api.dll cli invite-admin you@example.com` and open the printed link, or load demo data with `docker compose exec api dotnet TaskHub.Api.dll cli seed-demo` (sign in as `demo-admin@example.com`, or as the portal-only `demo-requester@example.com`; the password is `demo password 1`). Open https://localhost and accept the development certificate. If ports 80 or 443 are already in use, set `TASKHUB_HTTP_PORT=8080` and `TASKHUB_HTTPS_PORT=8443` before `docker compose up`, then open https://localhost:8443.
 
 **Tests**
 
 | What | Command |
 |---|---|
-| API tests with coverage | `docker compose --profile test run --rm api-test pytest --cov=app` |
+| API tests (xUnit) | `docker compose --profile test run --rm api-test`, or with the .NET 10 SDK: `cd api && dotnet test` (needs the dev Postgres and Valkey on ports 55432 and 56379) |
 | Web lint, typecheck, build | `cd web && npm ci && npm run lint && npm run typecheck && npm run build` |
 | End-to-end (Playwright) | Start the stack with `TASKHUB_DOMAIN=taskhub.test`, then run `scripts/e2e.sh` |
 | Backup and restore round trip | `scripts/test-backup-roundtrip.sh` |
@@ -69,7 +78,7 @@ The web `package-lock.json` must be generated on Linux, for example inside `node
 
 **CI** (GitHub Actions):
 
-* **Every push:** API lint, tests with an 80 % coverage gate (overall, and on `services/` and `authz/`), `pip-audit`; web lint, typecheck, build, `npm audit`; shellcheck; backup retention tests; a compose file check with Docker Compose 2.7.0.
+* **Every push:** API build with analyzer warnings as errors, xUnit tests, a NuGet vulnerability audit; web lint, typecheck, build, `npm audit`; shellcheck; backup retention tests; a compose file check with Docker Compose 2.7.0.
 * **Pull requests:** additionally build the full stack and run the end-to-end tests, the backup round trip and the memory check.
 * **Version tags** (`v1.2.3`): publish the images to GHCR and attach a deploy bundle to a GitHub release.
 
@@ -85,7 +94,7 @@ The web `package-lock.json` must be generated on Linux, for example inside `node
    * The backup settings (next section).
 3. Sign Docker in to GHCR with a read-only token (`read:packages`) from a machine account: `docker login ghcr.io`.
 4. Run `scripts/preflight.sh`, then `docker compose up -d --wait`.
-5. Create the first admin: `docker compose exec api python -m app.cli invite-admin you@example.com`, and open the link it prints. Then invite everyone else from Admin → People.
+5. Create the first admin: `docker compose exec api dotnet TaskHub.Api.dll cli invite-admin you@example.com`, and open the link it prints. Then invite everyone else from Admin → People.
 
 ## Backups
 

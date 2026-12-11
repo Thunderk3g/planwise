@@ -107,7 +107,7 @@ SELECT pg_export_snapshot();
 \o $work/counts.txt
 $COUNT_SQL
 \o $work/revision.txt
-SELECT version_num FROM alembic_version;
+SELECT coalesce(max(version), '') FROM schema_migrations;
 \o
 \! touch $work/ready
 SQL
@@ -303,7 +303,7 @@ cmd_run() {
     --arg mode "$ATT_MODE" --argjson files "$ATT_FILES" --argjson bytes "$ATT_BYTES" \
     --argjson chain "$chain_json" \
     --argjson sha "$(cd "$out" && sha256sum -- * | jq -Rn '[inputs | split("  ") | {(.[1]): .[0]}] | add // {}')" \
-    '{tag: $tag, kind: $kind, created: $created, app_version: $version, alembic_revision: $revision,
+    '{tag: $tag, kind: $kind, created: $created, app_version: $version, schema_revision: $revision,
       postgres: $server, pg_dump: $pgdump, row_counts: $counts, verified: true,
       attachments: {mode: $mode, files: $files, bytes: $bytes, chain: $chain}, sha256: $sha}' \
     >"$out/manifest.json"
@@ -348,7 +348,7 @@ cmd_safety_dump() {
   jq -n --arg tag "$stamp" --arg revision "$(cat "$work/revision.txt")" \
     --argjson counts "$(counts_json "$work/counts.txt")" \
     --arg sha "$(sha256sum "$out/db.dump.age" | cut -d' ' -f1)" \
-    '{tag: $tag, kind: "safety", alembic_revision: $revision, row_counts: $counts, verified: true,
+    '{tag: $tag, kind: "safety", schema_revision: $revision, row_counts: $counts, verified: true,
       sha256: {"db.dump.age": $sha}, attachments: {chain: []}}' >"$out/manifest.json"
   mv "$out" "$BACKUP_ROOT/safety/$stamp"
   apply_local_retention "$BACKUP_ROOT/safety" "$LOCAL_KEEP_SAFETY"
@@ -405,7 +405,7 @@ cmd_restore_db() { # dir identity
   new_workdir restore; work=$WORKDIR
   decrypt_to "$dir" db.dump "$identity" "$work/db.dump" || die "no database dump in $dir"
   pg_restore --list "$work/db.dump" >/dev/null || die "the dump is unreadable"
-  log INFO "restoring database" from "$dir" revision "$(jq -r .alembic_revision "$dir/manifest.json")"
+  log INFO "restoring database" from "$dir" revision "$(jq -r '.schema_revision // .alembic_revision' "$dir/manifest.json")"
   superuser_psql -d postgres -v owner_pw="$TASKHUB_OWNER_PASSWORD" -v app_pw="$TASKHUB_APP_PASSWORD" \
     -v backup_pw="$TASKHUB_BACKUP_PASSWORD" -f "$SHARE/roles.sql" >/dev/null
   superuser_psql -d postgres -c "DROP DATABASE IF EXISTS \"$db\" WITH (FORCE)" \
@@ -413,7 +413,7 @@ cmd_restore_db() { # dir identity
   superuser_psql -d "$db" -f "$SHARE/database.sql" >/dev/null
   PGUSER="${POSTGRES_USER:-postgres}" PGPASSWORD="$POSTGRES_SUPERUSER_PASSWORD" \
     pg_restore -d "$db" --exit-on-error --no-owner --role=taskhub_owner "$work/db.dump"
-  log INFO "database restored; run migrate next" revision "$(jq -r .alembic_revision "$dir/manifest.json")"
+  log INFO "database restored; run migrate next" revision "$(jq -r '.schema_revision // .alembic_revision' "$dir/manifest.json")"
 }
 
 cmd_restore_files() { # dir identity   (run as root: restores file ownership)
