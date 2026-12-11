@@ -87,6 +87,40 @@ def test_filters_without_text_page_with_a_cursor(api: Api) -> None:
     assert second["items"][0]["key"] != first["items"][0]["key"]
 
 
+def test_a_made_up_cursor_is_refused_not_an_error(api: Api) -> None:
+    import base64
+    import json
+
+    def cursor(*parts: object) -> str:
+        return base64.urlsafe_b64encode(json.dumps(parts).encode()).decode().rstrip("=")
+
+    some_id = "00000000-0000-0000-0000-000000000001"
+    made_up = {
+        "updated": [
+            cursor("updated", "2026-12-01T00:00:00+00:00", 5),
+            cursor("updated", 5, some_id),
+        ],
+        "priority": [cursor("priority", {"a": 1}, some_id), cursor("priority", 2**40, some_id)],
+        "key": [cursor("key", "1; --", some_id), cursor("key", True, some_id)],
+        "title": [cursor("title", ["x"], some_id), cursor("title", "a\u0000b", some_id)],
+        "rank": [cursor("rank", 7, some_id), "!!!", cursor("rank")],
+    }
+    for sort, cursors in made_up.items():
+        for value in cursors:
+            response = api.get("/search", params={"sort": sort, "cursor": value})
+            assert response.status_code == 422, (sort, value, response.text)
+    # A real one still works for every order.
+    _new(api, "First")
+    _new(api, "Second")
+    for sort in ("updated", "created", "key", "priority", "due", "title", "status", "rank"):
+        first = api.get("/search", params={"sort": sort, "limit": 1}).json()
+        again = api.get(
+            "/search", params={"sort": sort, "limit": 1, "cursor": first["next_cursor"]}
+        )
+        assert again.status_code == 200, (sort, again.text)
+        assert again.json()["items"][0]["key"] != first["items"][0]["key"]
+
+
 def test_my_work_sections(api: Api, db: Session) -> None:
     me = api.user["id"]  # type: ignore[index]
     today = date.today()
