@@ -106,7 +106,8 @@ public static partial class MeetingJobs
             UPDATE meetings SET attempts = attempts + 1, updated_at = now() WHERE id = {meetingId}
             RETURNING attempts AS "Value"
             """).ToListAsync();
-        return rows[0];
+        // No row: the meeting was deleted while a step ran. Nothing is left to count or fail.
+        return rows.Count > 0 ? rows[0] : 0;
     }
 
     // --- audio -----------------------------------------------------------------------------
@@ -134,20 +135,34 @@ public static partial class MeetingJobs
         return source;
     }
 
-    /// <summary>The arguments of the one ffmpeg run (the same as the Python release's).</summary>
-    internal static string[] FfmpegArguments(string source, string folder) =>
-    [
-        "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-        "-protocol_whitelist", "file", "-i", source,
-        "-map", "0:a:0", "-vn", "-ac", "1", "-c:a", "libopus", "-b:a", "32k",
-        Path.Combine(folder, "master.webm"),
-        "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
-        "-f", "segment", "-segment_time", Meetings.PieceSeconds.ToString(CultureInfo.InvariantCulture),
-        Path.Combine(folder, "pieces", "p_%05d.wav"),
-    ];
+    /// <summary>
+    /// The arguments of the one ffmpeg run (the same as the Python release's). Both outputs
+    /// stop one piece past the longest meeting allowed.
+    /// </summary>
+    internal static string[] FfmpegArguments(string source, string folder, int maxSeconds)
+    {
+        var limit = (maxSeconds + Meetings.PieceSeconds).ToString(CultureInfo.InvariantCulture);
+        return
+        [
+            "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+            "-protocol_whitelist", "file", "-i", source,
+            "-map", "0:a:0", "-vn", "-ac", "1", "-c:a", "libopus", "-b:a", "32k", "-t", limit,
+            Path.Combine(folder, "master.webm"),
+            "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", limit,
+            "-f", "segment", "-segment_time", Meetings.PieceSeconds.ToString(CultureInfo.InvariantCulture),
+            Path.Combine(folder, "pieces", "p_%05d.wav"),
+        ];
+    }
 
-    /// <summary>One ffmpeg run: a compact master for playback, and 16 kHz mono WAV pieces.</summary>
-    public static async Task ConvertAsync(Settings settings, ILogger log, string folder, Func<Task> beat)
+    /// <summary>
+    /// One ffmpeg run: a compact master for playback, and 16 kHz mono WAV pieces.
+    ///
+    /// Both outputs stop one piece past the longest meeting allowed
+    /// (<paramref name="maxSeconds"/>): enough for the caller to see that the recording is too
+    /// long, without writing it all out first. A small file can hold days of near-silence, and
+    /// the pieces are uncompressed (115 MB an hour).
+    /// </summary>
+    public static async Task ConvertAsync(Settings settings, ILogger log, string folder, Func<Task> beat, int maxSeconds)
     {
         var source = JoinParts(folder);
         var pieces = Path.Combine(folder, "pieces");
@@ -162,7 +177,7 @@ public static partial class MeetingJobs
             RedirectStandardError = true,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var argument in FfmpegArguments(source, folder)) start.ArgumentList.Add(argument);
+        foreach (var argument in FfmpegArguments(source, folder, maxSeconds)) start.ArgumentList.Add(argument);
         using var process = Process.Start(start) ?? throw new InvalidOperationException("ffmpeg did not start");
         process.StandardInput.Close();
         var output = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null);
@@ -197,20 +212,26 @@ public static partial class MeetingJobs
         File.Delete(source);
     }
 
-    private static double WavSeconds(string path) => Math.Max(0.0, (new FileInfo(path).Length - 44) / 32000.0);
+    internal static double WavSeconds(string path) => Math.Max(0.0, (new FileInfo(path).Length - 44) / 32000.0);
 
     private static async Task AudioAsync(Settings settings, ILogger log, Guid meetingId, Func<Task> beat)
     {
         var folder = Meetings.Folder(settings, meetingId);
         Directory.CreateDirectory(folder);
-        await ConvertAsync(settings, log, folder, beat);
+        await ConvertAsync(settings, log, folder, beat, settings.MeetingMaxSeconds);
         var files = Directory.GetFiles(Path.Combine(folder, "pieces"), "p_*.wav").Order(StringComparer.Ordinal).ToList();
         var seconds = (int)Math.Round(files.Sum(WavSeconds), MidpointRounding.ToEven);
-        if (files.Count == 0 || seconds < 2) throw new Fail("no_speech", "There is no sound in this recording.");
-        if (seconds > settings.MeetingMaxSeconds)
+        if (files.Count == 0 || seconds < 2 || seconds > settings.MeetingMaxSeconds)
         {
-            var hours = settings.MeetingMaxSeconds / 3600;
-            throw new Fail("too_long", $"A meeting can be up to {hours} hours long. Split the recording.");
+            // Nothing here will be used again (the upload is gone once it is converted), and
+            // nothing else removes the files of a meeting that failed.
+            Meetings.DeleteFiles(settings, meetingId);
+            if (seconds > settings.MeetingMaxSeconds)
+            {
+                var hours = settings.MeetingMaxSeconds / 3600;
+                throw new Fail("too_long", $"A meeting can be up to {hours} hours long. Split the recording.");
+            }
+            throw new Fail("no_speech", "There is no sound in this recording.");
         }
         await using var db = JobsDb.Create(settings);
         await using var transaction = await db.Database.BeginTransactionAsync();

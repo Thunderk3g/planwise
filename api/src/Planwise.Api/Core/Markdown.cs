@@ -64,6 +64,15 @@ public static partial class Markdown
     private static readonly ConcurrentDictionary<string, string> Cache = new();
     private const int CacheSize = 2048;
 
+    /// <summary>
+    /// Longer texts are rendered every time. Cached, 2,048 of them at the 200,000 characters
+    /// the preview accepts would hold over a gigabyte in the API process.
+    /// </summary>
+    public const int CacheMaxChars = 8_000;
+
+    /// <summary>Whether the rendered form of this text is kept (tests).</summary>
+    internal static bool IsCached(string source) => Cache.ContainsKey(source);
+
     private static HtmlSanitizer CreateSanitizer()
     {
         var sanitizer = new HtmlSanitizer();
@@ -114,7 +123,16 @@ public static partial class Markdown
 
     private static string RenderCached(string source)
     {
+        if (source.Length > CacheMaxChars && Text.CodePoints(source) > CacheMaxChars) return RenderNow(source);
         if (Cache.TryGetValue(source, out var cached)) return cached;
+        var cleaned = RenderNow(source);
+        if (Cache.Count >= CacheSize) Cache.Clear();
+        Cache[source] = cleaned;
+        return cleaned;
+    }
+
+    private static string RenderNow(string source)
+    {
         var rendered = Markdig.Markdown.ToHtml(source, Pipeline);
         // Written as the Python API's renderer wrote it: struck-out text in <s>, and a list
         // item that starts with a paragraph or a heading opens on its own line. Raw HTML is
@@ -127,8 +145,6 @@ public static partial class Markdown
         // The rendered HTML ends with one line break, as every block the renderer writes does.
         var cleaned = _sanitizer.Sanitize(rendered).Trim();
         if (cleaned.Length > 0) cleaned += "\n";
-        if (Cache.Count >= CacheSize) Cache.Clear();
-        Cache[source] = cleaned;
         return cleaned;
     }
 

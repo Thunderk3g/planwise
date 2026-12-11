@@ -409,10 +409,11 @@ public partial class MeetingsTests
         [
             "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file",
             "-i", "/m/source.bin",
-            "-map", "0:a:0", "-vn", "-ac", "1", "-c:a", "libopus", "-b:a", "32k", "/m/master.webm",
-            "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-f", "segment", "-segment_time", "29",
+            "-map", "0:a:0", "-vn", "-ac", "1", "-c:a", "libopus", "-b:a", "32k", "-t", "14429", "/m/master.webm",
+            "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", "14429",
+            "-f", "segment", "-segment_time", "29",
             "/m/pieces/p_%05d.wav",
-        ], MeetingJobs.FfmpegArguments("/m/source.bin", "/m"));
+        ], MeetingJobs.FfmpegArguments("/m/source.bin", "/m", 4 * 3600));
         Assert.Equal("ffmpeg", TestEnv.MakeSettings(new Dictionary<string, string?> { ["IMAGEIO_FFMPEG_EXE"] = "" }).FfmpegExe);
         Assert.Equal("/opt/ffmpeg", TestEnv.MakeSettings(new Dictionary<string, string?> { ["IMAGEIO_FFMPEG_EXE"] = "/opt/ffmpeg" }).FfmpegExe);
     }

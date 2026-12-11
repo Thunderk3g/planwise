@@ -97,6 +97,63 @@ public static class Probes
     }
 }
 
+/// <summary>Every SQL statement the API's requests send, in order.</summary>
+public sealed class StatementLog : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
+{
+    private readonly List<string> _statements = [];
+
+    public IReadOnlyList<string> Statements
+    {
+        get { lock (_statements) return _statements.ToList(); }
+    }
+
+    public void Clear()
+    {
+        lock (_statements) _statements.Clear();
+    }
+
+    /// <summary>For <c>AppWith(services: ...)</c>.</summary>
+    public Action<IServiceCollection> Install => services =>
+        services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(this);
+
+    private void Note(System.Data.Common.DbCommand command)
+    {
+        lock (_statements) _statements.Add(command.CommandText);
+    }
+
+    public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader>> ReaderExecutingAsync(
+        System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+        Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result, CancellationToken cancellationToken = default)
+    {
+        Note(command);
+        return ValueTask.FromResult(result);
+    }
+
+    public override Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> ReaderExecuting(
+        System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+        Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<System.Data.Common.DbDataReader> result)
+    {
+        Note(command);
+        return result;
+    }
+
+    public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> NonQueryExecutingAsync(
+        System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+        Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    {
+        Note(command);
+        return ValueTask.FromResult(result);
+    }
+
+    public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object>> ScalarExecutingAsync(
+        System.Data.Common.DbCommand command, Microsoft.EntityFrameworkCore.Diagnostics.CommandEventData eventData,
+        Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<object> result, CancellationToken cancellationToken = default)
+    {
+        Note(command);
+        return ValueTask.FromResult(result);
+    }
+}
+
 /// <summary>Keeps what the API logs, for tests about what is and is not written to the log.</summary>
 public sealed class LogSink : ILoggerProvider
 {

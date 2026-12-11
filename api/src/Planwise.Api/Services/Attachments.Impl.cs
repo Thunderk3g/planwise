@@ -109,7 +109,11 @@ public static partial class Attachments
         var log = ctx.Services.GetRequiredService<ILoggerFactory>().CreateLogger("planwise.attachments");
         CheckDisk(settings, log);
         await CheckDailyCapAsync(ctx.Db, settings, ctx.Actor.UserId);
+        // Give the database connection back while the file arrives. A slow upload would hold
+        // one of the few pooled connections, and Postgres ends a transaction left idle for 60 s.
+        await ctx.Db.ReleaseAsync();
         var (temp, size, sha) = await ReceiveToTempAsync(settings, ctx.Http.Request.Body, ctx.Http.RequestAborted);
+        await ctx.Db.EnsureTransactionAsync();
         var rawName = ctx.Http.Request.Headers["X-Filename"].ToString();
         return await StoreUploadAsync(ctx, projectId, temp, size, sha, string.IsNullOrEmpty(rawName) ? "file" : rawName, portal, log);
     }

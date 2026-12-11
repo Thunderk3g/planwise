@@ -109,10 +109,12 @@ public static class ApiApp
     {
         services.AddSingleton(settings);
         services.AddSingleton<ConnectionGauge>();
+        services.AddSingleton<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>(sp => sp.GetRequiredService<ConnectionGauge>());
         services.AddDbContext<PlanwiseDb>((sp, options) =>
         {
             PlanwiseDb.Configure(options, settings.AppConnectionString);
-            options.AddInterceptors(sp.GetRequiredService<ConnectionGauge>());
+            // The gauge, and whatever the tests add to watch the statements.
+            options.AddInterceptors(sp.GetServices<Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor>());
         });
         services.AddSingleton(sp => new RateLimiter(settings.ValkeyUrl, sp.GetRequiredService<ILogger<RateLimiter>>()));
     }

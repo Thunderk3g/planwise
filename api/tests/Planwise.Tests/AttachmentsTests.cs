@@ -6,6 +6,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Planwise.Core;
 using Planwise.Data;
 using Planwise.Services;
 using Planwise.Tests.Support;
@@ -212,5 +213,52 @@ public class AttachmentsTests(TestEnv env) : ApiTest(env)
         await db.Attachments.Where(a => a.Id == oldId).ExecuteUpdateAsync(s => s.SetProperty(a => a.CreatedAt, when));
         Assert.Equal(1, await Attachments.SweepStagedAsync(db, Env.Settings));
         Assert.Equal([Guid.Parse((string)kept["id"]!)], await db.Attachments.Select(a => a.Id).ToListAsync());
+    }
+
+    [Fact]
+    public void TypeCheckReadsOnlyTheStartOfAZipEntry()
+    {
+        // An OpenDocument look-alike whose `mimetype` entry unpacks to 64 MB.
+        var bomb = Path.Combine(Path.GetTempPath(), $"bomb-{Guid.NewGuid():N}.odt");
+        try
+        {
+            using (var archive = ZipFile.Open(bomb, ZipArchiveMode.Create))
+            {
+                using var entry = archive.CreateEntry("mimetype", CompressionLevel.Optimal).Open();
+                entry.Write(B("application/vnd.oasis.opendocument.text"));
+                var spaces = Enumerable.Repeat((byte)' ', 1 << 20).ToArray();
+                for (var i = 0; i < 64; i++) entry.Write(spaces);
+            }
+            Assert.True(new FileInfo(bomb).Length < 200_000);
+            FileTypes.Detect(bomb, "warm-up.odt"); // what the first call loads is not what is measured
+            GC.Collect();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            Assert.Equal("application/vnd.oasis.opendocument.text", FileTypes.Detect(bomb, "bomb.odt").Mime);
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(allocated < 8 * (1 << 20), $"{allocated} bytes allocated");
+        }
+        finally
+        {
+            File.Delete(bomb);
+        }
+    }
+
+    [Fact]
+    public async Task NoDatabaseConnectionIsHeldWhileAFileArrives()
+    {
+        // A slow upload must not keep one of the pool's few connections (or leave a
+        // transaction idle until Postgres ends it).
+        var held = new List<int>();
+        var app = AppWith(services: Probes.HeldWhileReceiving(held, path => path.EndsWith("/uploads", StringComparison.Ordinal)));
+        _asha = await MakeUser("asha@example.com");
+        await MakeProject("MKT", new Dictionary<User, string> { [_asha] = "member" });
+        var asha = await Env.SignInDirect(Client(app), _asha);
+        var uploaded = await Upload(asha, Png, "shot.png").Ok(HttpStatusCode.Created);
+        Assert.NotEmpty(held); // the file was read ...
+        Assert.All(held, count => Assert.Equal(0, count)); // ... with no connection in use
+        // And it was stored as before.
+        Assert.Equal("shot.png", (string?)uploaded["filename"]);
+        await using var db = Env.Db();
+        Assert.Equal(1, await db.Attachments.CountAsync(TestContext.Current.CancellationToken));
     }
 }

@@ -32,8 +32,12 @@ public static class MeetingsEndpoints
             return Respond.Created(await Meetings.CreateAsync(ctx, body));
         }).Action("meetings.create");
 
+        // view=status is for polling while a meeting is worked on: the list's fields only.
         api.MapGet("/projects/{key}/meetings/{meeting_id}", async (Ctx ctx) =>
-            Respond.Ok(await Meetings.DetailAsync(ctx))).Action("meeting.read");
+        {
+            var view = new Query(ctx.Http).Enum("view", "full", "status") ?? "full";
+            return Respond.Ok(view == "status" ? await Meetings.StatusAsync(ctx) : await Meetings.DetailAsync(ctx));
+        }).Action("meeting.read");
 
         // Raw body: one numbered part of the recording, under 1 MB.
         api.MapPost("/projects/{key}/meetings/{meeting_id}/parts/{seq}", async (Ctx ctx, string seq) =>

@@ -67,6 +67,29 @@ public class MarkdownTests
     }
 
     [Fact]
+    public void OnlyShortTextsAreKeptInTheRenderCache()
+    {
+        // Texts no other test renders: the cache is shared by everything running now.
+        var mark = Guid.NewGuid().ToString("N");
+        var brief = $"**short** text {mark}";
+        var lengthy = string.Concat(Enumerable.Repeat($"long text {mark} ", 400));
+        Assert.True(lengthy.Length > Markdown.CacheMaxChars);
+        Assert.Equal($"<p><strong>short</strong> text {mark}</p>\n", Markdown.Render(brief));
+        Assert.True(Markdown.IsCached(brief));
+        Assert.Same(Markdown.Render(brief), Markdown.Render(brief)); // the kept answer, not a new one
+        var first = Markdown.Render(lengthy);
+        Assert.Equal(first, Markdown.Render(lengthy));
+        Assert.NotSame(first, Markdown.Render(lengthy)); // rendered again each time
+        Assert.False(Markdown.IsCached(lengthy));
+        // A text of exactly the limit is still kept; one character more is not.
+        var atLimit = mark + new string('a', Markdown.CacheMaxChars - mark.Length);
+        Markdown.Render(atLimit);
+        Markdown.Render(atLimit + "a");
+        Assert.True(Markdown.IsCached(atLimit));
+        Assert.False(Markdown.IsCached(atLimit + "a"));
+    }
+
+    [Fact]
     public void LinksAreSafeAndPlainUrlsBecomeLinks()
     {
         var html = Markdown.Render("See https://example.com/page and [docs](https://example.org)");

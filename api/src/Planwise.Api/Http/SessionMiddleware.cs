@@ -16,8 +16,12 @@ namespace Planwise.Http;
 /// Only unsafe methods count as activity (including POST /auth/activity, which the browser
 /// sends while someone is typing or scrolling). GET requests never extend a session.
 /// </summary>
-public sealed class SessionMiddleware(RequestDelegate next, Settings settings, RateLimiter limiter, ILogger<SessionMiddleware> log)
+public sealed partial class SessionMiddleware(RequestDelegate next, Settings settings, RateLimiter limiter, ILogger<SessionMiddleware> log)
 {
+    /// <summary>POST .../meetings/{id}/parts/{seq}: counted by its own limit (see <see cref="RateLimiter"/>).</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"^/api/v1/projects/[^/]+/meetings/[^/]+/parts/[^/]+$")]
+    private static partial System.Text.RegularExpressions.Regex RecordingPartPath();
+
     public const string CookieName = "__Host-planwise_session";
     /// <summary>CADDY_TLS=off (plain HTTP): browsers refuse __Host- and Secure cookies without HTTPS.</summary>
     public const string HttpCookieName = "planwise_session";
@@ -93,7 +97,8 @@ public sealed class SessionMiddleware(RequestDelegate next, Settings settings, R
         }
         if (unsafeMethod)
         {
-            var wait = await limiter.CheckWriteAsync(actor.UserId);
+            var isPart = http.Request.Method == "POST" && RecordingPartPath().IsMatch(path);
+            var wait = isPart ? await limiter.CheckRecordingPartAsync(actor.UserId) : await limiter.CheckWriteAsync(actor.UserId);
             if (wait > 0)
             {
                 await Errors.WriteAsync(http, "rate_limited", headers: new Dictionary<string, string> { ["Retry-After"] = wait.ToString() });

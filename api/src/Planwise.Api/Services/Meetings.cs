@@ -120,7 +120,8 @@ public static partial class Meetings
 
     // --- reading ---------------------------------------------------------------------------
 
-    private static int Progress(Meeting meeting)
+    /// <summary><paramref name="cleaned"/>: how many windows of the transcript are corrected, when the caller did not load them.</summary>
+    private static int Progress(Meeting meeting, int? cleaned = null)
     {
         if (meeting.Status == "ready") return 100;
         if (meeting.Status != "processing") return 0;
@@ -133,12 +134,12 @@ public static partial class Meetings
         if (meeting.Stage == "correcting")
         {
             var windows = Math.Max(1, (meeting.PiecesTotal + 19) / 20);
-            return 65 + (int)Math.Round((double)meeting.CleanParts.Count / windows * 20, MidpointRounding.ToEven);
+            return 65 + (int)Math.Round((double)(cleaned ?? meeting.CleanParts.Count) / windows * 20, MidpointRounding.ToEven);
         }
         return 90;
     }
 
-    public static Dictionary<string, object?> MeetingOut(Meeting meeting, User? creator, int openProposals = 0) => new()
+    public static Dictionary<string, object?> MeetingOut(Meeting meeting, User? creator, int openProposals = 0, int? cleaned = null) => new()
     {
         ["id"] = meeting.Id,
         ["title"] = meeting.Title,
@@ -148,7 +149,7 @@ public static partial class Meetings
         ["source"] = meeting.Source,
         ["status"] = meeting.Status,
         ["stage"] = meeting.Stage,
-        ["progress"] = Progress(meeting),
+        ["progress"] = Progress(meeting, cleaned),
         ["error_code"] = meeting.ErrorCode,
         ["error"] = meeting.Error,
         ["duration_seconds"] = meeting.DurationSeconds,
@@ -182,9 +183,51 @@ public static partial class Meetings
     {
         var db = ctx.Db;
         var projectId = ctx.P.Id;
-        var meetings = await db.Meetings.Where(m => m.ProjectId == projectId)
-            .OrderByDescending(m => m.HeldOn).ThenByDescending(m => m.CreatedAt).Take(200).ToListAsync();
+        // The list shows none of the long texts; a few hours of speech is hundreds of kilobytes
+        // per meeting, and this list is asked for again and again while a recording is
+        // processed. So the transcript, the minutes, the decisions, the corrected parts and
+        // the usage stay in the database.
+        var meetings = await db.Meetings.AsNoTracking().Where(m => m.ProjectId == projectId)
+            .OrderByDescending(m => m.HeldOn).ThenByDescending(m => m.CreatedAt).Take(200)
+            .Select(m => new Meeting
+            {
+                Id = m.Id,
+                ProjectId = m.ProjectId,
+                CreatedBy = m.CreatedBy,
+                Title = m.Title,
+                HeldOn = m.HeldOn,
+                Language = m.Language,
+                MinutesLanguage = m.MinutesLanguage,
+                Source = m.Source,
+                Filename = m.Filename,
+                Status = m.Status,
+                Stage = m.Stage,
+                ErrorCode = m.ErrorCode,
+                Error = m.Error,
+                NextSeq = m.NextSeq,
+                SizeBytes = m.SizeBytes,
+                DurationSeconds = m.DurationSeconds,
+                PiecesTotal = m.PiecesTotal,
+                PiecesDone = m.PiecesDone,
+                ConsentAt = m.ConsentAt,
+                Summary = m.Summary,
+                Attempts = m.Attempts,
+                HeartbeatAt = m.HeartbeatAt,
+                AudioState = m.AudioState,
+                AudioDeleteAfter = m.AudioDeleteAfter,
+                ProcessedAt = m.ProcessedAt,
+                CreatedAt = m.CreatedAt,
+                UpdatedAt = m.UpdatedAt,
+            }).ToListAsync();
         var ids = meetings.Select(m => m.Id).ToList();
+        // Progress while the transcript is corrected counts the corrected parts: only their
+        // number is read, and only for the meetings at that step.
+        var correcting = meetings.Where(m => m.Status == "processing" && m.Stage == "correcting").Select(m => m.Id).ToArray();
+        var cleaned = correcting.Length == 0
+            ? []
+            : await db.Database.SqlQuery<CleanedCount>($"""
+                SELECT id AS "Id", jsonb_array_length(clean_parts) AS "Count" FROM meetings WHERE id = ANY({correcting})
+                """).ToDictionaryAsync(row => row.Id, row => row.Count);
         var waiting = await db.MeetingProposals.Where(p => ids.Contains(p.MeetingId) && p.Status == "proposed")
             .GroupBy(p => p.MeetingId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count);
         var people = await Common.UsersByIdAsync(db, meetings.Select(m => m.CreatedBy));
@@ -197,8 +240,23 @@ public static partial class Meetings
             ["max_bytes"] = ctx.Settings.MeetingMaxBytes,
             ["services"] = await ServicesAsync(db, ctx.Settings),
             ["meetings"] = meetings.Select(m => MeetingOut(
-                m, m.CreatedBy is { } by ? people.GetValueOrDefault(by) : null, waiting.GetValueOrDefault(m.Id))).ToList(),
+                m, m.CreatedBy is { } by ? people.GetValueOrDefault(by) : null, waiting.GetValueOrDefault(m.Id),
+                cleaned.TryGetValue(m.Id, out var count) ? count : 0)).ToList(),
         };
+    }
+
+    private sealed record CleanedCount(Guid Id, int Count);
+
+    /// <summary>
+    /// The meeting as the list shows it: status, stage and progress, without the transcript,
+    /// the minutes or the proposals. A page that waits for a meeting polls this every few
+    /// seconds; the full meeting is tens of kilobytes once there is a transcript.
+    /// </summary>
+    public static async Task<Dictionary<string, object?>> StatusAsync(Ctx ctx)
+    {
+        var meeting = ctx.Res<Meeting>();
+        var waiting = await ctx.Db.MeetingProposals.CountAsync(p => p.MeetingId == meeting.Id && p.Status == "proposed");
+        return MeetingOut(meeting, await CreatorAsync(ctx.Db, meeting), waiting);
     }
 
     private static Dictionary<string, object?> ProposalOut(
