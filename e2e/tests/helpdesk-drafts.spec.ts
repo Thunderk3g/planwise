@@ -101,3 +101,55 @@ test("a draft saved before the choice was kept with it comes back as an internal
 
   await closeTicket(page);
 });
+
+/**
+ * A comment that is on its way to the server and the box below it: the answer used to empty
+ * the box, whatever it held by then. An agent who sends a reply and goes straight on with a
+ * note for the team lost the start of that note.
+ */
+test("a note started while the reply is still being sent is not wiped when the reply arrives", async ({ browser, page }) => {
+  const key = await newTicket(browser, unique("Badge reader beeps twice"));
+  await signIn(page, "agent", `/i/${key}`);
+
+  // The server's answer to the reply is held back until the agent has gone on typing.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(
+    (url) => url.pathname.endsWith(`/issues/${key}/comments`),
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      const response = await route.fetch();
+      await held;
+      await route.fulfill({ response });
+    },
+  );
+
+  const reply = unique("We are sending someone over");
+  await page.getByLabel("Reply to Rita Requester", { exact: true }).fill(reply);
+  const posted = page.waitForRequest((request) => request.method() === "POST" && request.url().endsWith(`/issues/${key}/comments`));
+  await page.getByRole("button", { name: "Send reply" }).click();
+  await posted;
+  const note = unique("Internal: second reader this month, ask the supplier");
+  await page.getByText("Internal note", { exact: true }).click();
+  await page.getByLabel("Add an internal note", { exact: true }).fill(note);
+  release();
+
+  // The reply is in the conversation; the note is still in the box, still for the team only.
+  await expect(page.getByRole("listitem").filter({ hasText: reply })).toBeVisible();
+  await expect(page.getByLabel("Add an internal note", { exact: true })).toHaveValue(note);
+  await expect(page.getByRole("radio", { name: "Internal note" })).toBeChecked();
+  // It also survives a reload, as any draft does.
+  await page.reload();
+  await expect(page.getByLabel("Add an internal note", { exact: true })).toHaveValue(note);
+
+  await page.getByRole("button", { name: "Add internal note" }).click();
+  await expect(page.getByRole("listitem").filter({ hasText: note })).toBeVisible();
+  const requester = await browser.newPage();
+  await signIn(requester, "requester");
+  const seen = await (await requester.request.get(`/api/v1/portal/tickets/${key}`)).text();
+  expect(seen).toContain(reply);
+  expect(seen).not.toContain(note);
+  await requester.close();
+
+  await closeTicket(page);
+});

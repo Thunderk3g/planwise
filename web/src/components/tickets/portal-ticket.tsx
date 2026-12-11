@@ -135,10 +135,13 @@ function Conversation({ ticket, onReplied }: { ticket: PortalTicket; onReplied: 
   const draft = useDraft<string>(me.user.id, `portal:ticket:${ticket.key}:reply`, "");
   const uploader = useDeskUploader(ticket.desk.key);
   const send = useMutation({
-    mutationFn: () => apiPost<PortalComment>(`/portal/tickets/${encodeURIComponent(ticket.key)}/comments`, { body: draft.value }),
-    onSuccess: () => {
-      draft.clear();
-      draft.reset("");
+    mutationFn: (body: string) => apiPost<PortalComment>(`/portal/tickets/${encodeURIComponent(ticket.key)}/comments`, { body }),
+    onSuccess: (_comment, sent) => {
+      // Text typed while the reply was on its way is already the next reply: it stays.
+      if (draft.value === sent) {
+        draft.clear();
+        draft.reset("");
+      }
       onReplied();
     },
   });
@@ -177,7 +180,7 @@ function Conversation({ ticket, onReplied }: { ticket: PortalTicket; onReplied: 
         className="flex flex-col gap-2"
         onSubmit={(e) => {
           e.preventDefault();
-          send.mutate();
+          send.mutate(draft.value);
         }}
       >
         {ticket.resolved ? (

@@ -57,11 +57,12 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
   const internal = mode.internal;
   const restoredNote = isTicket && restoredText ? restoredDraftNote(mode, issue.ticket!.requester.display_name) : null;
   const save = useMutation({
-    mutationFn: () =>
-      apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: draft.text, is_internal: internal } : { body_md: draft.text }),
-    onSuccess: () => {
+    mutationFn: (sent: { text: string; internal: boolean }) =>
+      apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: sent.text, is_internal: sent.internal } : { body_md: sent.text }),
+    onSuccess: (_comment, sent) => {
       // The next one starts in the mode just used, as before; nothing is stored until it is typed.
-      draft.clear(isTicket ? { internal } : undefined);
+      // Text typed while this one was on its way is already the next one: it stays, with its mode.
+      if (draft.text === sent.text) draft.clear(isTicket ? { internal } : undefined);
       onSaved();
     },
   });
@@ -71,7 +72,7 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
       className={cn("flex flex-col gap-2", isTicket && internal && "rounded-lg border border-amber-400/70 bg-amber-50/60 p-3 dark:bg-amber-950/40")}
       onSubmit={(e) => {
         e.preventDefault();
-        save.mutate();
+        save.mutate({ text: draft.text, internal });
       }}
     >
       {isTicket ? (
