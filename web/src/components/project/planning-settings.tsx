@@ -2,20 +2,27 @@
 
 /** Project settings for planning: owner, group and dates; which tabs show; custom fields; rules; teams. */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { PlusIcon, Trash2Icon, UsersIcon } from "lucide-react";
 import { useState } from "react";
 
-import { ErrorState, Loading } from "@/components/page";
+import { useConfirm } from "@/components/confirm-dialog";
+import { CheckboxField, Field, FormSection, SwitchField } from "@/components/form";
+import { PriorityIcon, StatusDot } from "@/components/issue/bits";
+import { EmptyState, ErrorState } from "@/components/page";
 import { MODULE_LABEL, projectQueryKey, useProject } from "@/components/project/context";
 import { activePeople, useMembers, useStatuses } from "@/components/project/data";
+import { RoleSelect, SettingsList, SettingsListSkeleton } from "@/components/project/settings-bits";
+import { SettingsSection } from "@/components/settings";
 import { Alert } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Field } from "@/components/form";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
-import { PRIORITY_LABEL } from "@/lib/issues";
+import { PRIORITIES, PRIORITY_LABEL } from "@/lib/issues";
+import { notify } from "@/lib/notify";
 import type { CustomField, ModuleKey, Project, ProjectGroup, Role, Team, WorkflowRule } from "@/lib/types";
 
 function useSaveProject() {
@@ -43,86 +50,79 @@ export function PlanSettings() {
     end_date: project.end_date ?? "",
     is_strict: project.is_strict,
   });
-  const [saved, setSaved] = useState(false);
   const save = useSaveProject();
   const errors = fieldErrors(save.error);
   const set = (patch: Partial<typeof form>) => {
-    setSaved(false);
     setForm((prev) => ({ ...prev, ...patch }));
   };
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Plan</CardTitle>
-        <p className="text-sm text-muted-foreground">Who owns the project, which group it belongs to and when it runs.</p>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="flex max-w-xl flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save.mutate(
-              {
-                owner_id: form.owner_id || null,
-                group_id: form.group_id || null,
-                start_date: form.start_date || null,
-                end_date: form.end_date || null,
-                is_strict: form.is_strict,
-              },
-              { onSuccess: () => setSaved(true) },
-            );
-          }}
-        >
-          {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
-          {saved ? <Alert variant="success">Saved.</Alert> : null}
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Owner" error={errors.owner_id}>
-              {(props) => (
-                <NativeSelect {...props} value={form.owner_id} disabled={project.is_archived} onChange={(e) => set({ owner_id: e.target.value })}>
-                  <option value="">No owner</option>
-                  {activePeople(members.data).map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.display_name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              )}
-            </Field>
-            <Field label="Group" hint="A Planwise admin creates groups." error={errors.group_id}>
-              {(props) => (
-                <NativeSelect {...props} value={form.group_id} disabled={project.is_archived} onChange={(e) => set({ group_id: e.target.value })}>
-                  <option value="">No group</option>
-                  {(groups.data ?? []).map((group) => (
-                    <option key={group.id} value={group.id}>
-                      {group.name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              )}
-            </Field>
-            <Field label="Start date" error={errors.start_date}>
-              {(props) => <Input {...props} type="date" value={form.start_date} disabled={project.is_archived} onChange={(e) => set({ start_date: e.target.value })} />}
-            </Field>
-            <Field label="End date" error={errors.end_date}>
-              {(props) => <Input {...props} type="date" value={form.end_date} disabled={project.is_archived} onChange={(e) => set({ end_date: e.target.value })} />}
-            </Field>
-          </div>
-          <label className="flex items-start gap-3 text-sm">
-            <input type="checkbox" className="mt-1 h-4 w-4" checked={form.is_strict} disabled={project.is_archived} onChange={(e) => set({ is_strict: e.target.checked })} />
-            <span>
-              <span className="font-medium">Strict project</span>
-              <span className="block text-muted-foreground">Task dates must fall between the project&apos;s start and end dates.</span>
-            </span>
-          </label>
-          {errors.is_strict ? <p className="text-sm text-danger">{errors.is_strict}</p> : null}
-          <div>
-            <Button type="submit" disabled={save.isPending || project.is_archived}>
-              Save
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+    <SettingsSection
+      title="Plan"
+      description="Who owns the project, which group it belongs to and when it runs."
+      onSubmit={() => {
+        save.mutate(
+          {
+            owner_id: form.owner_id || null,
+            group_id: form.group_id || null,
+            start_date: form.start_date || null,
+            end_date: form.end_date || null,
+            is_strict: form.is_strict,
+          },
+          { onSuccess: () => notify.success("Plan saved.") },
+        );
+      }}
+      footer={
+        <Button type="submit" disabled={save.isPending || project.is_archived}>
+          {save.isPending ? "Saving…" : "Save plan"}
+        </Button>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field label="Owner" hint="The person who answers for this project." error={errors.owner_id}>
+          {(props) => (
+            <NativeSelect {...props} value={form.owner_id} disabled={project.is_archived} onChange={(e) => set({ owner_id: e.target.value })}>
+              <option value="">No owner</option>
+              {activePeople(members.data).map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.display_name}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+        </Field>
+        <Field label="Group" hint="A Planwise admin creates groups." error={errors.group_id}>
+          {(props) => (
+            <NativeSelect {...props} value={form.group_id} disabled={project.is_archived} onChange={(e) => set({ group_id: e.target.value })}>
+              <option value="">No group</option>
+              {(groups.data ?? []).map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+        </Field>
+        <Field label="Start date" error={errors.start_date}>
+          {(props) => <Input {...props} type="date" value={form.start_date} disabled={project.is_archived} onChange={(e) => set({ start_date: e.target.value })} />}
+        </Field>
+        <Field label="End date" error={errors.end_date}>
+          {(props) => <Input {...props} type="date" value={form.end_date} disabled={project.is_archived} onChange={(e) => set({ end_date: e.target.value })} />}
+        </Field>
+      </div>
+      <CheckboxField
+        label="Strict project"
+        hint="Task dates must fall between the project's start and end dates."
+        checked={form.is_strict}
+        disabled={project.is_archived}
+        onCheckedChange={(is_strict) => set({ is_strict })}
+      />
+      {errors.is_strict ? (
+        <p role="alert" className="text-sm text-destructive">
+          {errors.is_strict}
+        </p>
+      ) : null}
+      {save.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+    </SettingsSection>
   );
 }
 
@@ -145,30 +145,27 @@ export function ModulesSettings() {
   const save = useSaveProject();
   const keys = Object.keys(MODULE_LABEL) as ModuleKey[];
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Tabs</CardTitle>
-        <p className="text-sm text-muted-foreground">Choose which tabs this project shows. Turning a tab off hides it for everyone; nothing is deleted.</p>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
-        {keys.map((key) => (
-          <label key={key} className="flex items-start gap-3">
-            <input
-              type="checkbox"
-              className="mt-1 h-4 w-4"
-              checked={project.modules?.[key] !== false}
-              disabled={project.is_archived || save.isPending}
-              onChange={(e) => save.mutate({ modules: { [key]: e.target.checked } })}
-            />
-            <span className="flex flex-col">
-              <span className="font-medium">{MODULE_LABEL[key]}</span>
-              <span className="text-sm text-muted-foreground">{MODULE_HINT[key]}</span>
-            </span>
-          </label>
-        ))}
-      </CardContent>
-    </Card>
+    <SettingsSection
+      title="Tabs"
+      description="Choose which tabs this project shows. Turning a tab off hides it for everyone; nothing is deleted. Board, About and Settings always stay."
+    >
+      {save.error ? <Alert variant="destructive">{errorText(save.error)}</Alert> : null}
+      {keys.map((key) => (
+        <SwitchField
+          key={key}
+          label={MODULE_LABEL[key]}
+          hint={MODULE_HINT[key]}
+          checked={project.modules?.[key] !== false}
+          disabled={project.is_archived || save.isPending}
+          onCheckedChange={(checked) =>
+            save.mutate(
+              { modules: { [key]: checked } },
+              { onSuccess: () => notify.success(`${MODULE_LABEL[key]} tab ${checked ? "shown" : "hidden"}.`, { id: "project-tabs" }) },
+            )
+          }
+        />
+      ))}
+    </SettingsSection>
   );
 }
 
@@ -177,6 +174,7 @@ const KIND_LABEL: Record<CustomField["kind"], string> = { text: "Text", number: 
 export function FieldsSettings() {
   const { project } = useProject();
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const key = ["project", project.key, "fields"];
   const fields = useQuery({ queryKey: key, queryFn: () => apiGet<CustomField[]>(`/projects/${project.key}/fields`) });
   const [form, setForm] = useState({ name: "", kind: "text" as CustomField["kind"], options: "" });
@@ -191,73 +189,99 @@ export function FieldsSettings() {
     onSuccess: () => {
       setForm({ name: "", kind: "text", options: "" });
       refresh();
+      notify.success("Field added.");
     },
   });
   const remove = useMutation({ mutationFn: (id: string) => apiDelete(`/projects/${project.key}/fields/${id}`), onSuccess: refresh });
   const errors = fieldErrors(add.error);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Custom fields</CardTitle>
-        <p className="text-sm text-muted-foreground">Extra details shown on every task in this project, such as a cost or a platform.</p>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {fields.isPending ? (
-          <Loading />
-        ) : fields.error ? (
-          <ErrorState error={fields.error} />
-        ) : fields.data.length ? (
-          <ul className="flex flex-col divide-y rounded-md border">
-            {fields.data.map((field) => (
-              <li key={field.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                <span className="font-medium">{field.name}</span>
-                <Badge>{KIND_LABEL[field.kind]}</Badge>
-                {field.options.length ? <span className="text-muted-foreground">{field.options.join(", ")}</span> : null}
-                <Button size="sm" variant="ghost" className="ml-auto" disabled={remove.isPending || project.is_archived} onClick={() => remove.mutate(field.id)}>
-                  Delete
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">No custom fields yet.</p>
-        )}
-        {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
-        <form
-          className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-start"
-          onSubmit={(e) => {
-            e.preventDefault();
-            add.mutate();
-          }}
-        >
-          <Field label="New field name" error={errors.name}>
-            {(props) => <Input {...props} value={form.name} maxLength={60} required disabled={project.is_archived} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
-          </Field>
-          <Field label="Kind" error={errors.kind}>
-            {(props) => (
-              <NativeSelect {...props} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as CustomField["kind"] })}>
-                {(Object.keys(KIND_LABEL) as CustomField["kind"][]).map((kind) => (
-                  <option key={kind} value={kind}>
-                    {KIND_LABEL[kind]}
-                  </option>
-                ))}
-              </NativeSelect>
-            )}
-          </Field>
-          {form.kind === "select" ? (
-            <Field label="Choices" hint="Separate them with commas, for example: iOS, Android, Web" className="sm:col-span-2" error={errors.options}>
-              {(props) => <Input {...props} value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })} />}
+    <SettingsSection
+      title="Custom fields"
+      description="Extra details shown on every task in this project, such as a cost or a platform."
+    >
+      {fields.isPending ? (
+        <SettingsListSkeleton label="Loading the custom fields" />
+      ) : fields.error ? (
+        <ErrorState error={fields.error} onRetry={() => void fields.refetch()} />
+      ) : fields.data.length ? (
+        <SettingsList aria-label="Custom fields">
+          {fields.data.map((field) => (
+            <li key={field.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
+              <span className="font-medium">{field.name}</span>
+              <Badge variant="outline">{KIND_LABEL[field.kind]}</Badge>
+              {field.options.length ? <span className="min-w-0 text-muted-foreground">{field.options.join(", ")}</span> : null}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="ml-auto text-destructive hover:text-destructive"
+                aria-label={`Delete the field ${field.name}`}
+                disabled={remove.isPending || project.is_archived}
+                onClick={async () => {
+                  const ok = await confirm({
+                    title: `Delete the field “${field.name}”?`,
+                    description: "The field and what people entered in it are removed from every task in this project. This cannot be undone.",
+                    confirmLabel: "Delete",
+                    destructive: true,
+                  });
+                  if (ok) remove.mutate(field.id, { onSuccess: () => notify.success("Field deleted.") });
+                }}
+              >
+                <Trash2Icon aria-hidden />
+                Delete
+              </Button>
+            </li>
+          ))}
+        </SettingsList>
+      ) : (
+        <EmptyState compact title="No custom fields yet">
+          Add one below, for example “Cost” as a number or “Platform” as a pick list.
+        </EmptyState>
+      )}
+      {remove.error ? <Alert variant="destructive">{errorText(remove.error)}</Alert> : null}
+      <form
+        className="border-t pt-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add.mutate();
+        }}
+      >
+        <FormSection title="Add a custom field">
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem] sm:items-start">
+            <Field label="New field name" error={errors.name}>
+              {(props) => <Input {...props} value={form.name} maxLength={60} required disabled={project.is_archived} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
             </Field>
-          ) : null}
-          {add.error && !Object.keys(errors).length ? <Alert variant="destructive" className="sm:col-span-2">{errorText(add.error)}</Alert> : null}
-          <div className="sm:col-span-2">
+            <Field label="Kind" error={errors.kind}>
+              {(props) => (
+                <Select value={form.kind} onValueChange={(kind) => setForm({ ...form, kind: kind as CustomField["kind"] })}>
+                  <SelectTrigger {...props}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(KIND_LABEL) as CustomField["kind"][]).map((kind) => (
+                      <SelectItem key={kind} value={kind}>
+                        {KIND_LABEL[kind]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+            {form.kind === "select" ? (
+              <Field label="Choices" hint="Separate them with commas, for example: iOS, Android, Web" className="sm:col-span-2" error={errors.options}>
+                {(props) => <Input {...props} value={form.options} onChange={(e) => setForm({ ...form, options: e.target.value })} />}
+              </Field>
+            ) : null}
+          </div>
+          {add.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(add.error)}</Alert> : null}
+          <div>
             <Button type="submit" disabled={add.isPending || project.is_archived || !form.name.trim()}>
-              Add field
+              <PlusIcon aria-hidden />
+              {add.isPending ? "Adding…" : "Add field"}
             </Button>
           </div>
-        </form>
-      </CardContent>
-    </Card>
+        </FormSection>
+      </form>
+    </SettingsSection>
   );
 }
 
@@ -274,9 +298,13 @@ function describeRule(rule: WorkflowRule): string {
   return `${when}, ${then}.`;
 }
 
+// A Radix Select item cannot have an empty value, so "any status" gets a stand-in.
+const ANY_STATUS = "__any__";
+
 export function RulesSettings() {
   const { project } = useProject();
   const queryClient = useQueryClient();
+  const confirm = useConfirm();
   const key = ["project", project.key, "rules"];
   const rules = useQuery({ queryKey: key, queryFn: () => apiGet<WorkflowRule[]>(`/projects/${project.key}/rules`) });
   const statuses = useStatuses(project.key);
@@ -298,6 +326,7 @@ export function RulesSettings() {
     onSuccess: () => {
       setForm(empty);
       refresh();
+      notify.success("Rule added.");
     },
   });
   const toggle = useMutation({
@@ -308,118 +337,172 @@ export function RulesSettings() {
   const errors = fieldErrors(add.error);
   const busy = project.is_archived || toggle.isPending || remove.isPending;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Rules</CardTitle>
-        <p className="text-sm text-muted-foreground">A rule does one thing by itself when a task is created or changes status.</p>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        {rules.isPending ? (
-          <Loading />
-        ) : rules.error ? (
-          <ErrorState error={rules.error} />
-        ) : rules.data.length ? (
-          <ul className="flex flex-col divide-y rounded-md border">
-            {rules.data.map((rule) => (
-              <li key={rule.id} className="flex flex-wrap items-center gap-2 px-3 py-2 text-sm">
-                <span className="min-w-0 flex-1">
-                  <span className="font-medium">{rule.name}</span>
-                  <span className="block text-muted-foreground">{describeRule(rule)}</span>
+    <SettingsSection
+      title="Rules"
+      description="A rule does one thing by itself when a task is created or changes status."
+    >
+      {rules.isPending ? (
+        <SettingsListSkeleton label="Loading the rules" />
+      ) : rules.error ? (
+        <ErrorState error={rules.error} onRetry={() => void rules.refetch()} />
+      ) : rules.data.length ? (
+        <SettingsList aria-label="Rules">
+          {rules.data.map((rule) => (
+            <li key={rule.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5 text-sm">
+              <span className="min-w-48 flex-1">
+                <span className="font-medium">{rule.name}</span>
+                <span className="block text-muted-foreground">{describeRule(rule)}</span>
+              </span>
+              <span className="flex items-center gap-2">
+                <Switch
+                  aria-label={`Run the rule ${rule.name}`}
+                  checked={rule.is_active}
+                  disabled={busy}
+                  onCheckedChange={() =>
+                    toggle.mutate(rule, { onSuccess: () => notify.success(rule.is_active ? "Rule turned off." : "Rule turned on.") })
+                  }
+                />
+                <span aria-hidden className="w-6 text-muted-foreground">
+                  {rule.is_active ? "On" : "Off"}
                 </span>
-                {rule.is_active ? <Badge variant="done">On</Badge> : <Badge>Off</Badge>}
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => toggle.mutate(rule)}>
-                  {rule.is_active ? "Turn off" : "Turn on"}
-                </Button>
-                <Button size="sm" variant="ghost" disabled={busy} onClick={() => remove.mutate(rule.id)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="text-destructive hover:text-destructive"
+                  aria-label={`Delete the rule ${rule.name}`}
+                  disabled={busy}
+                  onClick={async () => {
+                    const ok = await confirm({
+                      title: `Delete the rule “${rule.name}”?`,
+                      description: "It stops running. Tasks it has already changed stay as they are.",
+                      confirmLabel: "Delete",
+                      destructive: true,
+                    });
+                    if (ok) remove.mutate(rule.id, { onSuccess: () => notify.success("Rule deleted.") });
+                  }}
+                >
+                  <Trash2Icon aria-hidden />
                   Delete
                 </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">No rules yet.</p>
-        )}
-        {toggle.error || remove.error ? <Alert variant="destructive">{errorText(toggle.error ?? remove.error)}</Alert> : null}
-        <form
-          className="grid gap-3 sm:grid-cols-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            add.mutate();
-          }}
-        >
-          <Field label="New rule name" className="sm:col-span-2" error={errors.name}>
-            {(props) => <Input {...props} value={form.name} maxLength={120} required disabled={project.is_archived} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
-          </Field>
-          <Field label="When" error={errors.trigger}>
-            {(props) => (
-              <NativeSelect {...props} value={form.trigger} onChange={(e) => setForm({ ...form, trigger: e.target.value as WorkflowRule["trigger"] })}>
-                <option value="status_changed">A task changes status</option>
-                <option value="created">A task is created</option>
-              </NativeSelect>
+              </span>
+            </li>
+          ))}
+        </SettingsList>
+      ) : (
+        <EmptyState compact title="No rules yet">
+          Add one below, for example: when a task moves to Done, notify the project owner.
+        </EmptyState>
+      )}
+      {toggle.error || remove.error ? <Alert variant="destructive">{errorText(toggle.error ?? remove.error)}</Alert> : null}
+      <form
+        className="border-t pt-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          add.mutate();
+        }}
+      >
+        <FormSection title="Add a rule">
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="New rule name" hint="For example: Tell Sita when a task is done" className="sm:col-span-2" error={errors.name}>
+              {(props) => <Input {...props} value={form.name} maxLength={120} required disabled={project.is_archived} onChange={(e) => setForm({ ...form, name: e.target.value })} />}
+            </Field>
+            <Field label="When" error={errors.trigger}>
+              {(props) => (
+                <Select value={form.trigger} onValueChange={(trigger) => setForm({ ...form, trigger: trigger as WorkflowRule["trigger"] })}>
+                  <SelectTrigger {...props}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="status_changed">A task changes status</SelectItem>
+                    <SelectItem value="created">A task is created</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+            {form.trigger === "status_changed" ? (
+              <Field label="To status" error={errors.to_status_id}>
+                {(props) => (
+                  <Select
+                    value={form.to_status_id || ANY_STATUS}
+                    onValueChange={(status) => setForm({ ...form, to_status_id: status === ANY_STATUS ? "" : status })}
+                  >
+                    <SelectTrigger {...props}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={ANY_STATUS}>Any status</SelectItem>
+                      {(statuses.data ?? []).map((status) => (
+                        <SelectItem key={status.id} value={status.id}>
+                          <StatusDot category={status.category} />
+                          {status.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+            ) : (
+              <span className="hidden sm:block" />
             )}
-          </Field>
-          {form.trigger === "status_changed" ? (
-            <Field label="To status" error={errors.to_status_id}>
+            <Field label="Then" error={errors.action}>
               {(props) => (
-                <NativeSelect {...props} value={form.to_status_id} onChange={(e) => setForm({ ...form, to_status_id: e.target.value })}>
-                  <option value="">Any status</option>
-                  {(statuses.data ?? []).map((status) => (
-                    <option key={status.id} value={status.id}>
-                      {status.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                <Select value={form.action} onValueChange={(action) => setForm({ ...form, action: action as WorkflowRule["action"] })}>
+                  <SelectTrigger {...props}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {(Object.keys(ACTION_LABEL) as WorkflowRule["action"][]).map((action) => (
+                      <SelectItem key={action} value={action}>
+                        {ACTION_LABEL[action]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
             </Field>
-          ) : (
-            <span />
-          )}
-          <Field label="Then" error={errors.action}>
-            {(props) => (
-              <NativeSelect {...props} value={form.action} onChange={(e) => setForm({ ...form, action: e.target.value as WorkflowRule["action"] })}>
-                {(Object.keys(ACTION_LABEL) as WorkflowRule["action"][]).map((action) => (
-                  <option key={action} value={action}>
-                    {ACTION_LABEL[action]}
-                  </option>
-                ))}
-              </NativeSelect>
+            {form.action === "set_priority" ? (
+              <Field label="Priority" error={errors.action_priority}>
+                {(props) => (
+                  <Select value={form.action_priority} onValueChange={(action_priority) => setForm({ ...form, action_priority })}>
+                    <SelectTrigger {...props}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PRIORITIES.map((priority) => (
+                        <SelectItem key={priority.value} value={String(priority.value)}>
+                          <PriorityIcon priority={priority.value} decorative />
+                          {priority.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+            ) : (
+              <Field label="Person" error={errors.action_user_id}>
+                {(props) => (
+                  <NativeSelect {...props} value={form.action_user_id} required onChange={(e) => setForm({ ...form, action_user_id: e.target.value })}>
+                    <option value="">Choose a person…</option>
+                    {activePeople(members.data).map((person) => (
+                      <option key={person.id} value={person.id}>
+                        {person.display_name}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                )}
+              </Field>
             )}
-          </Field>
-          {form.action === "set_priority" ? (
-            <Field label="Priority" error={errors.action_priority}>
-              {(props) => (
-                <NativeSelect {...props} value={form.action_priority} onChange={(e) => setForm({ ...form, action_priority: e.target.value })}>
-                  {Object.entries(PRIORITY_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </NativeSelect>
-              )}
-            </Field>
-          ) : (
-            <Field label="Person" error={errors.action_user_id}>
-              {(props) => (
-                <NativeSelect {...props} value={form.action_user_id} required onChange={(e) => setForm({ ...form, action_user_id: e.target.value })}>
-                  <option value="">Choose a person…</option>
-                  {activePeople(members.data).map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.display_name}
-                    </option>
-                  ))}
-                </NativeSelect>
-              )}
-            </Field>
-          )}
-          {add.error && !Object.keys(errors).length ? <Alert variant="destructive" className="sm:col-span-2">{errorText(add.error)}</Alert> : null}
-          <div className="sm:col-span-2">
+          </div>
+          {add.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(add.error)}</Alert> : null}
+          <div>
             <Button type="submit" disabled={add.isPending || project.is_archived || !form.name.trim()}>
-              Add rule
+              <PlusIcon aria-hidden />
+              {add.isPending ? "Adding…" : "Add rule"}
             </Button>
           </div>
-        </form>
-      </CardContent>
-    </Card>
+        </FormSection>
+      </form>
+    </SettingsSection>
   );
 }
 
@@ -436,54 +519,44 @@ export function AddTeamCard({ roles }: { roles: { value: Role; label: string }[]
   });
   if (!teams.data?.length) return null;
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Add a team</CardTitle>
-        <p className="text-sm text-muted-foreground">Adds everyone in the team at once. People who are already members keep their role.</p>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
-        <form
-          className="flex flex-col gap-3 sm:flex-row sm:items-end"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (team) add.mutate();
-          }}
-        >
-          <Field label="Team" className="flex-1">
-            {(props) => (
-              <NativeSelect {...props} value={team} disabled={project.is_archived} onChange={(e) => setTeam(e.target.value)}>
-                <option value="">Choose a team…</option>
-                {teams.data.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} ({item.members.length})
-                  </option>
-                ))}
-              </NativeSelect>
-            )}
-          </Field>
-          <Field label="Role for the team">
-            {(props) => (
-              <NativeSelect {...props} value={role} onChange={(e) => setRole(e.target.value as Role)}>
-                {roles.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </NativeSelect>
-            )}
-          </Field>
-          <Button type="submit" disabled={!team || add.isPending || project.is_archived}>
-            Add team
-          </Button>
-        </form>
-        {add.data ? (
-          <Alert variant="success">
-            {add.data.added} {add.data.added === 1 ? "person" : "people"} added from {add.data.team}
-            {add.data.already_members ? `; ${add.data.already_members} were already members` : ""}.
-          </Alert>
-        ) : null}
-        {add.error ? <Alert variant="destructive">{errorText(add.error)}</Alert> : null}
-      </CardContent>
-    </Card>
+    <SettingsSection
+      title="Add a team"
+      description="Adds everyone in the team at once. People who are already members keep their role."
+      onSubmit={() => {
+        if (team) {
+          add.mutate(undefined, {
+            onSuccess: (data) =>
+              notify.success(
+                `${data.added} ${data.added === 1 ? "person" : "people"} added from ${data.team}${data.already_members ? `; ${data.already_members} were already members` : ""}.`,
+              ),
+          });
+        }
+      }}
+      footer={
+        <Button type="submit" variant="outline" disabled={!team || add.isPending || project.is_archived}>
+          <UsersIcon aria-hidden />
+          {add.isPending ? "Adding…" : "Add team"}
+        </Button>
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_12rem]">
+        <Field label="Team">
+          {(props) => (
+            <NativeSelect {...props} value={team} disabled={project.is_archived} onChange={(e) => setTeam(e.target.value)}>
+              <option value="">Choose a team…</option>
+              {teams.data.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} ({item.members.length})
+                </option>
+              ))}
+            </NativeSelect>
+          )}
+        </Field>
+        <Field label="Role for the team">
+          {(props) => <RoleSelect {...props} value={role} onValueChange={setRole} roles={roles} />}
+        </Field>
+      </div>
+      {add.error ? <Alert variant="destructive">{errorText(add.error)}</Alert> : null}
+    </SettingsSection>
   );
 }
