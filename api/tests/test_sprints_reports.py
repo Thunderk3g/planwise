@@ -7,7 +7,7 @@ import io
 
 import pytest
 from fastapi import FastAPI
-from sqlalchemy import select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from app.models import AuditEvent
@@ -155,3 +155,51 @@ def test_full_export_and_adoption_are_for_global_admins(
     mkt = next(p for p in adoption["projects"] if p["project"]["key"] == "MKT")
     assert mkt["members"] == 1 and mkt["active_last_7_days"] == 1 and mkt["active_share"] == 1.0
     assert mkt["weeks"][0]["created"] == 1
+
+
+def test_adoption_counts_each_team_and_week_with_a_fixed_number_of_questions(
+    app: FastAPI, db: Session, lead: Api
+) -> None:
+    admin = signed_in(app, make_user(db, "admin@example.com", is_admin=True))
+    quiet = make_user(db, "quiet@example.com", "Quiet")  # never signed in
+    left = make_user(db, "left@example.com", "Left")
+    make_project(db, "OPS", {quiet: "member", left: "member"})
+    make_project(db, "OLD", {quiet: "member"})
+    db.execute(text("UPDATE users SET is_active = false WHERE email = 'left@example.com'"))
+    db.execute(text("UPDATE projects SET is_archived = true WHERE key = 'OLD'"))
+    recent, older, closed, deleted = (_issue(lead, title) for title in "abcd")
+    db.execute(
+        text("UPDATE issues SET created_at = now() - interval '10 days' WHERE id = :id"),
+        {"id": older["id"]},
+    )
+    db.execute(
+        text(
+            "UPDATE issues SET created_at = now() - interval '24 days', "
+            "resolved_at = now() - interval '15 days' WHERE id = :id"
+        ),
+        {"id": closed["id"]},
+    )
+    db.execute(text("UPDATE issues SET deleted_at = now() WHERE id = :id"), {"id": deleted["id"]})
+    db.commit()
+
+    statements: list[str] = []
+
+    def note(_c: object, _cur: object, statement: str, *_: object) -> None:
+        statements.append(statement)
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", note)
+    try:
+        report = admin.get("/admin/adoption").json()
+    finally:
+        event.remove(engine, "before_cursor_execute", note)
+    teams = {p["project"]["key"]: p for p in report["projects"]}
+    assert set(teams) == {"MKT", "OPS"}
+    mkt, ops = teams["MKT"], teams["OPS"]
+    assert (mkt["members"], mkt["active_last_7_days"], mkt["active_share"]) == (1, 1, 1.0)
+    assert [(w["created"], w["closed"]) for w in mkt["weeks"]] == [(1, 0), (1, 0), (0, 1), (1, 0)]
+    assert (ops["members"], ops["active_last_7_days"], ops["active_share"]) == (1, 0, 0.0)
+    assert [(w["created"], w["closed"]) for w in ops["weeks"]] == [(0, 0)] * 4
+    # The same few questions however many teams there are (it was ten for each team).
+    assert len(statements) <= 12
+    assert recent["key"].startswith("MKT-")
