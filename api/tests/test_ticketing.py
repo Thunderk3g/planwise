@@ -166,6 +166,49 @@ def test_people_see_only_their_own_tickets(app: FastAPI, db: Session) -> None:
     assert desk.requester_api.get("/portal/tickets?state=bogus").status_code == 422
 
 
+def test_a_request_sent_twice_with_one_request_id_is_one_ticket(app: FastAPI, db: Session) -> None:
+    """A form sent again after a timeout must not raise a second ticket."""
+    desk = set_up(app, db)
+    form = {"request_type_id": desk.type_id, "title": "Laptop is dead", "request_id": "form-0001"}
+    first = desk.requester_api.post("/portal/desks/IT/tickets", json=form)
+    assert first.status_code == 201, first.text
+    again = desk.requester_api.post("/portal/desks/IT/tickets", json=form)
+    assert again.status_code == 200, again.text
+    assert again.json()["key"] == first.json()["key"] == "IT-1"
+    assert len(desk.requester_api.get("/portal/tickets").json()) == 1
+    # The desk was told about one ticket, not two.
+    told = db.scalars(select(Notification).where(Notification.kind == "ticket_created")).all()
+    assert len({n.user_id for n in told}) == len(told) > 0
+
+    # Another id, or none, is another ticket, even with the same words.
+    other = desk.requester_api.post(
+        "/portal/desks/IT/tickets", json={**form, "request_id": "form-0002"}
+    )
+    plain = desk.requester_api.post(
+        "/portal/desks/IT/tickets", json={k: v for k, v in form.items() if k != "request_id"}
+    )
+    assert [other.status_code, plain.status_code] == [201, 201]
+    assert [other.json()["key"], plain.json()["key"]] == ["IT-2", "IT-3"]
+
+    # The id belongs to the person who sent it: someone else's same id is their own ticket.
+    colleague = signed_in(app, make_user(db, "other@example.com", account_type="requester"))
+    theirs = colleague.post("/portal/desks/IT/tickets", json=form)
+    assert theirs.status_code == 201 and theirs.json()["key"] == "IT-4"
+
+    # A deleted ticket is not handed back: the form raises a new one.
+    issue = db.scalars(select(Issue).where(Issue.number == 1)).one()
+    issue.deleted_at = datetime.now(UTC)
+    db.commit()
+    renewed = desk.requester_api.post("/portal/desks/IT/tickets", json=form)
+    assert renewed.status_code == 201 and renewed.json()["key"] == "IT-5"
+
+    for bad in ("short", "has spaces in it", "x" * 65):
+        refused = desk.requester_api.post(
+            "/portal/desks/IT/tickets", json={**form, "request_id": bad}
+        )
+        assert refused.status_code == 422
+
+
 def test_my_tickets_come_in_pages_with_a_total(app: FastAPI, db: Session) -> None:
     """The list says how many tickets there are, and every one can be reached page by page."""
     desk = set_up(app, db)

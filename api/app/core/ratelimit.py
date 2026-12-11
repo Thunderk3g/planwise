@@ -124,6 +124,22 @@ class RateLimiter:
     def check_recording_part(self, user_id: str) -> int:
         return self.hit(f"part:{user_id}", RECORDING_PARTS_PER_MINUTE, 60, fail_open=True)
 
+    # --- requests that must not be carried out twice ----------------------------------
+    def recall(self, key: str) -> str | None:
+        """What an earlier request with this key produced, while it is remembered. With Valkey
+        away nothing is recalled and the request is carried out, like the write limit."""
+        try:
+            value = self.redis.get(f"once:{key}")
+        except RedisError:
+            return None
+        return value.decode() if value else None
+
+    def remember(self, key: str, value: str, seconds: int) -> None:
+        try:
+            self.redis.set(f"once:{key}", value, ex=seconds)
+        except RedisError as exc:
+            logger.warning("valkey unavailable, request id not kept", extra={"error": str(exc)})
+
     def ping(self) -> bool:
         try:
             return bool(self.redis.ping())

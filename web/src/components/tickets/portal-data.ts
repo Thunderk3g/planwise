@@ -3,6 +3,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 
 import { apiGet, apiPost, request, toApiError } from "@/lib/api";
+import { pollEvery } from "@/lib/polling";
 import type { PortalDesk, PortalTicket, PortalTicketState, PortalTicketSummary } from "@/lib/types";
 
 export const portalKeys = {
@@ -63,10 +64,16 @@ export function useMyTickets(state: PortalTicketState) {
   };
 }
 
+/**
+ * One ticket, kept fresh while it is open: the requester is usually waiting for the team's
+ * answer on this very page, and used to see it only after going somewhere else and back.
+ */
 export function usePortalTicket(issueKey: string) {
   return useQuery({
     queryKey: portalKeys.ticket(issueKey),
     queryFn: () => apiGet<PortalTicket>(`/portal/tickets/${encodeURIComponent(issueKey)}`),
+    refetchInterval: pollEvery(60_000),
+    refetchOnWindowFocus: true,
   });
 }
 

@@ -111,6 +111,26 @@ export const TICKET_NOTIFICATION_TAG: Record<string, { label: string; tone: Badg
   sla_breached: { label: "SLA breached", tone: "danger" },
 };
 
+// --- Sending a new request once --------------------------------------------------------------
+
+/** A form as it was sent, and the id that went with it. */
+export type SentForm = { id: string; form: string };
+
+function newRequestId(): string {
+  const id = globalThis.crypto?.randomUUID?.();
+  // (randomUUID needs HTTPS; without it, the time and two random numbers do.)
+  return id ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}-${Math.random().toString(36).slice(2, 12)}`;
+}
+
+/**
+ * The request id for a form about to be sent: the same id while the form is the same as the
+ * one sent before (a second try of one request), a new id once anything in it has changed.
+ */
+export function requestIdFor(previous: SentForm | null, form: unknown, make: () => string = newRequestId): SentForm {
+  const text = JSON.stringify(form);
+  return previous?.form === text ? previous : { id: make(), form: text };
+}
+
 // --- The queue's pages ----------------------------------------------------------------------
 
 /**

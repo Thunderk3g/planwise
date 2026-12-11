@@ -29,8 +29,11 @@ export function PortalTicketView({ issueKey }: { issueKey: string }) {
   const ticket = usePortalTicket(issueKey);
 
   if (ticket.isPending) return <Loading />;
-  if (ticket.error) {
-    if (ticket.error instanceof ApiError && ticket.error.status === 404) {
+  // A failed refresh must not take the ticket (and a reply being written) off the screen;
+  // a ticket that is no longer there is the one failure that does.
+  const gone = ticket.error instanceof ApiError && ticket.error.status === 404;
+  if (!ticket.data || gone) {
+    if (gone) {
       return (
         <Alert tone="danger">
           We can&apos;t find the request {issueKey}. Only the person who raised a request can see it here.{" "}

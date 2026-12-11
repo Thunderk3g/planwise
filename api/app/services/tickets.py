@@ -717,8 +717,43 @@ def desks(db: Session) -> list[dict[str, Any]]:
     ]
 
 
-def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue]:
-    """The issue and its ticket row, from a requester's form (docs/ticketing.md, lifecycle 1)."""
+# How long a request id sent with a new ticket is remembered.
+REQUEST_ID_SECONDS = 24 * 60 * 60
+
+
+def _request_key(ctx: Ctx, request_id: str) -> str:
+    return f"ticket:{ctx.actor.user_id}:{request_id}"
+
+
+def _raised_before(ctx: Ctx, project: Project, request_id: str) -> tuple[Ticket, Issue] | None:
+    """The ticket an earlier request with this id created, if it is still there."""
+    remembered = ctx.request.app.state.limiter.recall(_request_key(ctx, request_id))
+    try:
+        issue_id = uuid.UUID(remembered) if remembered else None
+    except ValueError:
+        issue_id = None
+    if issue_id is None:
+        return None
+    row = ctx.db.execute(
+        select(Ticket, Issue)
+        .join(Issue, Issue.id == Ticket.issue_id)
+        .where(
+            Ticket.issue_id == issue_id,
+            Ticket.project_id == project.id,
+            Ticket.requester_id == ctx.actor.user_id,
+            Issue.deleted_at.is_(None),
+        )
+    ).first()
+    return (row[0], row[1]) if row else None
+
+
+def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue, bool]:
+    """The issue and its ticket row, from a requester's form (docs/ticketing.md, lifecycle 1).
+
+    With a `request_id` the form can be sent again safely: when the answer to the first try
+    was lost (a timeout), the second try gets the ticket the first one created instead of a
+    second ticket. The last value says whether a ticket was created now.
+    """
     from app.services import automation
     from app.services.attachments import claim_for_text
     from app.services.issues import insert_issue
@@ -746,6 +781,13 @@ def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue]:
         raise field_error("description", f"Use at most {MAX_PORTAL_DESCRIPTION} characters.")
 
     project = lock_project(db, ctx.project.id)
+    # Under the project lock: a second try that arrives while the first is still being saved
+    # waits here until that one is committed, and then finds its ticket.
+    request_id = data.get("request_id")
+    if request_id:
+        earlier = _raised_before(ctx, project, request_id)
+        if earlier is not None:
+            return earlier[0], earlier[1], False
     # The default assignee may have left the desk since the type was set up.
     assignee = request_type.default_assignee_id
     if assignee is not None and not is_member(db, project.id, assignee):
@@ -780,7 +822,11 @@ def create_ticket(ctx: Ctx, data: dict[str, Any]) -> tuple[Ticket, Issue]:
         ctx.actor.display_name,
     )
     db.flush()
-    return ticket, issue
+    if request_id:
+        ctx.request.app.state.limiter.remember(
+            _request_key(ctx, request_id), str(issue.id), REQUEST_ID_SECONDS
+        )
+    return ticket, issue, True
 
 
 def add_ticket(

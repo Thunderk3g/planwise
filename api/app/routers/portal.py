@@ -26,6 +26,10 @@ class TicketIn(BaseModel):
     request_type_id: uuid.UUID
     title: str = Field(max_length=1000)
     description: str | None = Field(default=None, max_length=200_000)
+    # Made up by the client, one per form it sends: the same id again gets the same ticket.
+    request_id: str | None = Field(
+        default=None, min_length=8, max_length=64, pattern=r"^[A-Za-z0-9_-]+$"
+    )
 
 
 class PortalCommentIn(BaseModel):
@@ -61,10 +65,14 @@ async def upload(
 
 @router.post("/desks/{key}/tickets", status_code=201)
 def create_ticket(
-    key: str, body: TicketIn, ctx: Ctx = require("portal.tickets.create")
+    key: str, body: TicketIn, response: Response, ctx: Ctx = require("portal.tickets.create")
 ) -> dict[str, Any]:
+    """201 with the new ticket; 200 with the earlier ticket when this `request_id` already
+    created one (the form was sent again after its first answer was lost)."""
     assert ctx.project is not None
-    ticket, issue = service.create_ticket(ctx, body.model_dump())
+    ticket, issue, created = service.create_ticket(ctx, body.model_dump())
+    if not created:
+        response.status_code = 200
     return service.portal_ticket_out(ctx.db, ctx.project, ticket, issue)
 
 

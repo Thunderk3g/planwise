@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clientChangeQuestion, composerMode, queueRows, queueSignature, restoredDraftNote, roughDuration, slaStateAt, slaText } from "./tickets.ts";
+import { clientChangeQuestion, composerMode, queueRows, queueSignature, requestIdFor, restoredDraftNote, roughDuration, slaStateAt, slaText } from "./tickets.ts";
 import type { QueueItem, QueuePage, SlaTarget } from "./types.ts";
 
 const MINUTE = 60_000;
@@ -89,4 +89,15 @@ test("moving an account to another client asks, and names both clients", () => {
   assert.equal(clientChangeQuestion("Rita", acme, zenith), "Move Rita from Acme to Zenith? Their new requests will be filed under Zenith.");
   assert.equal(clientChangeQuestion("Rita", null, zenith), "Put Rita in Zenith? Their new requests will be filed under Zenith.");
   assert.equal(clientChangeQuestion("Rita", acme, null), "Take Rita out of Acme? Their new requests will have no client.");
+});
+
+test("a form sent again unchanged keeps its request id; a changed form gets a new one", () => {
+  let made = 0;
+  const make = () => `id-${(made += 1)}`;
+  const first = requestIdFor(null, { title: "Laptop", description: "" }, make);
+  assert.equal(first.id, "id-1");
+  assert.equal(requestIdFor(first, { title: "Laptop", description: "" }, make).id, "id-1");
+  assert.equal(requestIdFor(first, { title: "Laptop", description: "It is dead" }, make).id, "id-2");
+  // The real ids are what the API accepts: 8 to 64 letters, digits, "-" or "_".
+  assert.match(requestIdFor(null, {}).id, /^[A-Za-z0-9_-]{8,64}$/);
 });
