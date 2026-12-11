@@ -36,7 +36,7 @@ public static partial class Projects
     {
         if (userId is null) return null;
         var user = await db.Users.FindAsync(userId.Value);
-        if (user is null || !user.IsActive) throw AppError.Field("owner_id", "Choose an active TaskHub user.");
+        if (user is null || !user.IsActive || user.AccountType == "requester") throw AppError.Field("owner_id", "Choose an active TaskHub user.");
         return user.Id;
     }
 
