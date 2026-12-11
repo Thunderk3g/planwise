@@ -14,8 +14,16 @@ resource:
   status        path parameters `key` and `status_id`
   label         path parameters `key` and `label_id`
   sprint        path parameters `key` and `sprint_id`
-  phase, task_list, time_log, page, field, rule
+  phase, task_list, time_log, page, field, rule, request_type
                 path parameter `key` and the matching `<name>_id`
+  portal_desk   path parameter `key`: a service desk project open to every signed-in person
+  portal_ticket path parameter `issue_key`: a ticket the signed-in person raised
+  portal_attachment
+                path parameter `attachment_id`: a file the person uploaded, or one on their
+                ticket that is not on an internal note
+
+Requester (portal-only) accounts may use only the actions marked `allow_requester` (some
+signed-in-person actions and every portal action); everything else answers 403.
 """
 
 from __future__ import annotations
@@ -25,16 +33,19 @@ from typing import Literal
 
 Resource = Literal[
     "user", "global_admin", "project", "issue", "comment", "attachment", "status", "label",
-    "sprint", "phase", "task_list", "time_log", "page", "field", "rule",
+    "sprint", "phase", "task_list", "time_log", "page", "field", "rule", "request_type",
+    "portal_desk", "portal_ticket", "portal_attachment",
 ]  # fmt: skip
 Role = Literal["viewer", "member", "admin"]
 ROLE_RANK: dict[str, int] = {"viewer": 1, "member": 2, "admin": 3}
 PROJECT_RESOURCES = frozenset(
     {
         "project", "issue", "comment", "attachment", "status", "label", "sprint",
-        "phase", "task_list", "time_log", "page", "field", "rule",
+        "phase", "task_list", "time_log", "page", "field", "rule", "request_type",
     }
 )  # fmt: skip
+# Open to the ticket's requester (or any signed-in person for a desk); membership plays no part.
+PORTAL_RESOURCES = frozenset({"portal_desk", "portal_ticket", "portal_attachment"})
 
 
 @dataclass(frozen=True)
@@ -44,10 +55,11 @@ class Action:
     min_role: Role | None = None
     write: bool = False
     allow_archived: bool = False  # only for "unarchive"
+    allow_requester: bool = False  # portal-only requester accounts may use it
 
 
-def _user(name: str, *, write: bool = False) -> Action:
-    return Action(name, "user", None, write)
+def _user(name: str, *, write: bool = False, requester: bool = False) -> Action:
+    return Action(name, "user", None, write, allow_requester=requester)
 
 
 def _admin(name: str, *, write: bool = False) -> Action:
@@ -66,27 +78,32 @@ def _project_admin(name: str, resource: Resource, *, write: bool = True) -> Acti
     return Action(name, resource, "admin", write)
 
 
+def _portal(name: str, resource: Resource, *, write: bool = False) -> Action:
+    return Action(name, resource, None, write, allow_requester=True)
+
+
 _ALL: tuple[Action, ...] = (
-    # Signed-in person, no project
-    _user("auth.me"),
-    _user("auth.session"),
-    _user("auth.activity", write=True),
-    _user("auth.logout", write=True),
-    _user("auth.change_password", write=True),
+    # Signed-in person, no project. Requester (portal-only) accounts may use the ones marked
+    # requester=True and the portal actions, nothing else.
+    _user("auth.me", requester=True),
+    _user("auth.session", requester=True),
+    _user("auth.activity", write=True, requester=True),
+    _user("auth.logout", write=True, requester=True),
+    _user("auth.change_password", write=True, requester=True),
     _user("users.list"),
-    _user("prefs.read"),
-    _user("prefs.update", write=True),
+    _user("prefs.read", requester=True),
+    _user("prefs.update", write=True, requester=True),
     _user("projects.list"),
     _user("templates.list"),
-    _user("markdown.preview", write=True),
+    _user("markdown.preview", write=True, requester=True),
     _user("search.run"),
     _user("mywork.read"),
     _user("saved_filters.list"),
     _user("saved_filters.create", write=True),
     _user("saved_filters.update", write=True),
     _user("saved_filters.delete", write=True),
-    _user("notifications.list"),
-    _user("notifications.mark_read", write=True),
+    _user("notifications.list", requester=True),
+    _user("notifications.mark_read", write=True, requester=True),
     _user("home.read"),
     _user("timesheet.read"),
     _user("approvals.read"),
@@ -162,6 +179,13 @@ _ALL: tuple[Action, ...] = (
     _project_admin("rules.update", "rule"),
     _project_admin("rules.delete", "rule"),
     _project_admin("members.add_team", "project"),
+    # Service desk (ticketing portal), agent side
+    _read("service_desk.read", "project"),
+    _project_admin("service_desk.update", "project"),
+    _project_admin("request_types.create", "project"),
+    _project_admin("request_types.update", "request_type"),
+    _project_admin("request_types.delete", "request_type"),
+    _read("queue.read", "project"),
     # Time logs (owner rules in services: people change their own until approved)
     _member("time_logs.update", "time_log"),
     _member("time_logs.delete", "time_log"),
@@ -191,6 +215,16 @@ _ALL: tuple[Action, ...] = (
     # Attachment (staged files are visible only to the uploader)
     _read("attachment.read", "attachment"),
     _member("attachment.delete", "attachment"),
+    # Ticketing portal, requester side: any signed-in person, staff or requester account.
+    _user("portal.desks.list", requester=True),
+    _user("portal.tickets.list", requester=True),
+    _portal("portal.tickets.create", "portal_desk", write=True),
+    _portal("portal.uploads.create", "portal_desk", write=True),
+    _portal("portal.ticket.read", "portal_ticket"),
+    _portal("portal.ticket.comment", "portal_ticket", write=True),
+    _portal("portal.ticket.resolve", "portal_ticket", write=True),
+    _portal("portal.ticket.rate", "portal_ticket", write=True),
+    _portal("portal.attachment.read", "portal_attachment"),
 )
 
 ACTIONS: dict[str, Action] = {action.name: action for action in _ALL}

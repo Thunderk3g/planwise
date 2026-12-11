@@ -4,8 +4,9 @@ docker compose exec api python -m app.cli invite-admin you@example.com
     Prints a one-time link (valid 72 hours) to create the first admin account.
     Also creates the "TaskHub feedback" project (architecture.md 1) if it is missing.
 
-docker compose exec api python -m app.cli create-user EMAIL NAME [--admin]
+docker compose exec api python -m app.cli create-user EMAIL NAME [--admin] [--requester]
     Creates an account directly; the password is read from TASKHUB_NEW_PASSWORD.
+    --requester makes a portal-only account (docs/ticketing.md).
 
 docker compose exec api python -m app.cli seed-demo
     Development only: demo people, projects and items (password from TASKHUB_NEW_PASSWORD,
@@ -52,8 +53,12 @@ def invite_admin(settings: Settings, db: Database, email: str) -> str:
     return link
 
 
-def create_user(db: Database, email: str, name: str, password: str, *, admin: bool) -> None:
+def create_user(
+    db: Database, email: str, name: str, password: str, *, admin: bool, requester: bool = False
+) -> None:
     check_password_rules(password, email=email)
+    if admin and requester:
+        raise SystemExit("A requester account can't be an admin.")
     with db.session() as session, session.begin():
         if find_user_by_email(session, email):
             raise SystemExit(f"{email} already has an account")
@@ -62,6 +67,7 @@ def create_user(db: Database, email: str, name: str, password: str, *, admin: bo
             display_name=name.strip(),
             password_hash=hash_password(password),
             is_admin=admin,
+            account_type="requester" if requester else "staff",
         )
         session.add(user)
         session.flush()
@@ -131,6 +137,7 @@ def main(argv: list[str] | None = None) -> int:
     create.add_argument("email")
     create.add_argument("name")
     create.add_argument("--admin", action="store_true")
+    create.add_argument("--requester", action="store_true", help="a portal-only account")
     commands.add_parser("seed-e2e", help="development only: people for the end-to-end tests")
     load = commands.add_parser("seed-load", help="development only: people for the load test")
     load.add_argument("people", nargs="?", type=int, default=30)
@@ -148,7 +155,9 @@ def main(argv: list[str] | None = None) -> int:
             if not password:
                 print("Set TASKHUB_NEW_PASSWORD to the new account's password.", file=sys.stderr)
                 return 2
-            create_user(db, args.email, args.name, password, admin=args.admin)
+            create_user(
+                db, args.email, args.name, password, admin=args.admin, requester=args.requester
+            )
             print(f"Created {args.email}")
         elif args.command == "seed-e2e":
             if settings.taskhub_env == "production":

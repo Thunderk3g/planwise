@@ -28,8 +28,8 @@ from app.authz import Ctx
 from app.config import Settings
 from app.core.errors import AppError
 from app.core.filetypes import UnsupportedFileError, detect, safe_filename
-from app.core.markdown import attachment_ids
-from app.models import Attachment, Issue
+from app.core.markdown import ATTACHMENT_PATH, PORTAL_ATTACHMENT_PATH, attachment_ids
+from app.models import Attachment, Comment, Issue
 from app.services.common import user_brief, users_by_id, utcnow
 
 logger = logging.getLogger("taskhub.attachments")
@@ -92,7 +92,9 @@ async def receive_to_temp(
     return path, size, digest.hexdigest()
 
 
-def attachment_out(attachment: Attachment, uploader: Any = None) -> dict[str, Any]:
+def attachment_out(
+    attachment: Attachment, uploader: Any = None, *, portal: bool = False
+) -> dict[str, Any]:
     is_image = attachment.mime_type.startswith("image/")
     token = f"attachment:{attachment.id}"
     return {
@@ -104,7 +106,7 @@ def attachment_out(attachment: Attachment, uploader: Any = None) -> dict[str, An
         "state": attachment.state,
         "issue_id": attachment.issue_id,
         "comment_id": attachment.comment_id,
-        "url": f"/api/v1/attachments/{attachment.id}/content",
+        "url": f"{PORTAL_ATTACHMENT_PATH if portal else ATTACHMENT_PATH}{attachment.id}/content",
         "markdown": f"![{attachment.filename}]({token})"
         if is_image
         else f"[{attachment.filename}]({token})",
@@ -114,8 +116,14 @@ def attachment_out(attachment: Attachment, uploader: Any = None) -> dict[str, An
     }
 
 
-def store_upload(ctx: Ctx, temp: Path, size: int, sha256: str, raw_name: str) -> dict[str, Any]:
-    """Detect the type, insert the staged row, then move the file into place."""
+def store_upload(
+    ctx: Ctx, temp: Path, size: int, sha256: str, raw_name: str, *, portal: bool = False
+) -> dict[str, Any]:
+    """Detect the type, insert the staged row, then move the file into place.
+
+    The file belongs to `ctx.project` (for the portal, the service desk); `portal` makes its
+    `url` point at the portal download route.
+    """
     assert ctx.project is not None
     settings: Settings = ctx.settings
     filename = unquote(raw_name or "file")[:255]
@@ -150,7 +158,7 @@ def store_upload(ctx: Ctx, temp: Path, size: int, sha256: str, raw_name: str) ->
         "file uploaded",
         extra={"attachment_id": str(attachment_id), "type": kind.mime, "size": size},
     )
-    return attachment_out(attachment)
+    return attachment_out(attachment, portal=portal)
 
 
 def file_path(settings: Settings, attachment: Attachment) -> Path:
@@ -220,14 +228,24 @@ def claim_for_text(ctx: Ctx, issue: Issue, comment_id: uuid.UUID | None, text: s
     return len(claim(ctx, issue, comment_id, attachment_ids(text)))
 
 
-def list_for_issue(db: Session, issue: Issue) -> list[dict[str, Any]]:
-    rows = db.scalars(
-        select(Attachment)
-        .where(Attachment.issue_id == issue.id, Attachment.state == "attached")
-        .order_by(Attachment.created_at)
-    ).all()
+def list_for_issue(
+    db: Session, issue: Issue, *, portal: bool = False, exclude_internal: bool = False
+) -> list[dict[str, Any]]:
+    """The issue's files. For the portal: download links through the portal route, and
+    nothing from internal notes (`exclude_internal`)."""
+    query = select(Attachment).where(
+        Attachment.issue_id == issue.id, Attachment.state == "attached"
+    )
+    if exclude_internal:
+        public = select(Comment.id).where(
+            Comment.id == Attachment.comment_id,
+            Comment.is_internal.is_(False),
+            Comment.deleted_at.is_(None),
+        )
+        query = query.where(Attachment.comment_id.is_(None) | public.exists())
+    rows = db.scalars(query.order_by(Attachment.created_at)).all()
     users = users_by_id(db, {a.uploaded_by for a in rows})
-    return [attachment_out(a, users.get(a.uploaded_by)) for a in rows]
+    return [attachment_out(a, users.get(a.uploaded_by), portal=portal) for a in rows]
 
 
 def remove(ctx: Ctx) -> None:

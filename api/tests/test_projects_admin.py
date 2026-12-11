@@ -8,9 +8,9 @@ from fastapi import FastAPI
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.models import AuditEvent, Status
+from app.models import AuditEvent, ProjectMember, Status, User
 from tests.conftest import APP_PASSWORD, role_conninfo
-from tests.helpers import make_project, make_user, signed_in
+from tests.helpers import PASSWORD, Api, make_project, make_user, signed_in
 
 
 def test_creating_a_project_adds_default_statuses_and_the_creator(
@@ -139,3 +139,78 @@ def test_history_and_audit_are_append_only_for_the_app_role(db: Session) -> None
         ):
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 conn.execute(statement)  # type: ignore[arg-type]
+
+
+def test_user_list_shows_account_types(app: FastAPI, db: Session) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    make_user(db, "req@example.com", account_type="requester")
+    users = signed_in(app, admin).get("/admin/users").json()["users"]
+    types = {u["email"]: u["account_type"] for u in users}
+    assert types["req@example.com"] == "requester"
+    assert types["admin@example.com"] == "staff"
+
+
+def test_requester_invites_cannot_carry_a_project_or_admin_rights(
+    app: FastAPI, db: Session
+) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    make_project(db, "MKT")
+    api = signed_in(app, admin)
+    for body in (
+        {"email": "r1@example.com", "account_type": "requester", "project_key": "MKT"},
+        {"email": "r2@example.com", "account_type": "requester", "make_admin": True},
+    ):
+        refused = api.post("/admin/invites", json=body)
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["error"]["details"]["fields"][0]["field"] == "account_type"
+    nobody = {"email": "r3@example.com", "account_type": "nobody"}
+    assert api.post("/admin/invites", json=nobody).status_code == 422
+
+
+def test_accepting_a_requester_invite_creates_a_requester_account(
+    app: FastAPI, db: Session
+) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    created = signed_in(app, admin).post(
+        "/admin/invites", json={"email": "req@example.com", "account_type": "requester"}
+    )
+    assert created.status_code == 201, created.text
+    assert created.json()["invite"]["account_type"] == "requester"
+    token = created.json()["link"].split("#token=")[1]
+    accepted = Api(app).client.post(
+        "/api/v1/auth/invites/accept",
+        json={"token": token, "display_name": "Rita", "password": PASSWORD},
+    )
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["user"]["account_type"] == "requester"
+    assert accepted.json()["user"]["is_admin"] is False
+    user = db.scalars(select(User).where(User.email == "req@example.com")).one()
+    assert user.account_type == "requester"
+    assert db.scalar(select(ProjectMember).where(ProjectMember.user_id == user.id)) is None
+
+
+def test_making_someone_a_requester_removes_memberships_and_admin_rights(
+    app: FastAPI, db: Session
+) -> None:
+    admin = make_user(db, "admin@example.com", is_admin=True)
+    other = make_user(db, "other@example.com", is_admin=True)
+    make_project(db, "MKT", {other: "member"})
+    api = signed_in(app, admin)
+    changed = api.patch(f"/admin/users/{other.id}", json={"account_type": "requester"})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["account_type"] == "requester"
+    assert changed.json()["is_admin"] is False
+    db.expire_all()
+    assert db.scalar(select(ProjectMember).where(ProjectMember.user_id == other.id)) is None
+    assert "user.account_type_changed" in set(db.scalars(select(AuditEvent.action)))
+    assert api.patch(f"/admin/users/{other.id}", json={"is_admin": True}).status_code == 422
+    assert api.patch(f"/admin/users/{other.id}", json={"account_type": None}).status_code == 422
+    back = api.patch(f"/admin/users/{other.id}", json={"account_type": "staff"})
+    assert back.status_code == 200
+    assert back.json()["account_type"] == "staff"
+    # A requester can't be added to a project, or appear in the people picker.
+    api.patch(f"/admin/users/{other.id}", json={"account_type": "requester"})
+    added = api.put(f"/projects/MKT/members/{other.id}", json={"role": "member"})
+    assert added.status_code == 422
+    assert added.json()["error"]["details"]["fields"][0]["field"] == "user_id"
+    assert "other@example.com" not in {u["email"] for u in api.get("/users").json()}

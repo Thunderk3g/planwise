@@ -24,7 +24,7 @@ Send = Callable[[Message], Awaitable[None]]
 ASGIApp = Callable[[Scope, Receive, Send], Awaitable[None]]
 
 _REQUEST_ID_RE = re.compile(r"[A-Za-z0-9._-]{8,64}")
-UPLOAD_PATH_RE = re.compile(r"/api/v1/projects/[^/]+/uploads")
+UPLOAD_PATH_RE = re.compile(r"/api/v1/(?:projects|portal/desks)/[^/]+/uploads")
 
 API_SECURITY_HEADERS: tuple[tuple[bytes, bytes], ...] = (
     (b"content-security-policy", b"default-src 'none'; frame-ancestors 'none'"),

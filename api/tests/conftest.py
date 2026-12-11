@@ -31,7 +31,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 DATABASE_SQL = Path(
     os.environ.get("TASKHUB_DATABASE_SQL", REPO_ROOT / "deploy" / "postgres" / "database.sql")
 )
-TEST_DB = "taskhub_test"
+TEST_DB = os.environ.get("TEST_DB", "taskhub_test")
 
 PG_HOST = os.environ.get("TEST_PG_HOST", "postgres")
 PG_PORT = int(os.environ.get("TEST_PG_PORT", "5432"))

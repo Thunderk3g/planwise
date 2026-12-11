@@ -95,6 +95,13 @@ def status_alerts(session: Session, settings: Settings) -> dict[str, Any]:
     return watch_status(session, settings)
 
 
+def sla_alerts(session: Session, settings: Settings) -> dict[str, Any]:
+    """Service desk tickets past an SLA target (docs/ticketing.md)."""
+    from app.services.tickets import sla_breach_alerts
+
+    return sla_breach_alerts(session, settings)
+
+
 TASKS: tuple[PeriodicTask, ...] = (
     PeriodicTask("prune_job_runs", daily_at(3, 30), prune_job_runs),
     PeriodicTask("cleanup_auth", daily_at(3, 40), cleanup_auth),
@@ -102,4 +109,5 @@ TASKS: tuple[PeriodicTask, ...] = (
     PeriodicTask("due_soon", daily_at(7, 0), due_soon_reminders),
     PeriodicTask("email_digest", daily_at(8, 0), email_digest),
     PeriodicTask("status_alerts", hourly, status_alerts),
+    PeriodicTask("sla_breach_alerts", hourly, sla_alerts),
 )

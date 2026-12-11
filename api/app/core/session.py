@@ -64,6 +64,12 @@ class Actor:
     is_admin: bool
     idle_deadline: datetime
     absolute_deadline: datetime
+    account_type: str = "staff"
+
+    @property
+    def is_requester(self) -> bool:
+        """A portal-only account: raises tickets, never sees the internal app."""
+        return self.account_type == "requester"
 
 
 def iso(value: datetime) -> str:
@@ -211,6 +217,7 @@ class SessionMiddleware:
                 is_admin=user.is_admin,
                 idle_deadline=min(last_activity + IDLE_TIMEOUT, user_session.expires_at),
                 absolute_deadline=user_session.expires_at,
+                account_type=user.account_type,
             )
 
 

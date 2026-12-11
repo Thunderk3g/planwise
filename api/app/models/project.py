@@ -77,6 +77,9 @@ class Project(Base):
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = updated_at_column()
+    # A service desk appears in the help portal and receives tickets (docs/ticketing.md).
+    service_desk_enabled: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
+    portal_intro: Mapped[str] = mapped_column(Text, server_default=text("''"))
 
 
 class ProjectMember(Base):

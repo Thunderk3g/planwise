@@ -39,6 +39,7 @@ from app.services.common import audit, check_email, field_error, find_user_by_em
 logger = logging.getLogger("taskhub.auth")
 
 INVITE_TTL = timedelta(hours=72)
+ACCOUNT_TYPES = ("staff", "requester")
 
 
 @dataclass(frozen=True)
@@ -79,6 +80,7 @@ def actor_for(sign_in: SignIn) -> Actor:
         is_admin=u.is_admin,
         idle_deadline=min(s.last_activity_at + IDLE_TIMEOUT, s.expires_at),
         absolute_deadline=s.expires_at,
+        account_type=u.account_type,
     )
 
 
@@ -165,6 +167,7 @@ def me(db: Session, settings: Settings, actor: Actor) -> dict[str, Any]:
             "email": user.email,
             "display_name": user.display_name,
             "is_admin": user.is_admin,
+            "account_type": user.account_type,
         },
         "csrf_token": csrf_token(settings.taskhub_secret_key.get_secret_value(), actor.session_id),
         "build": settings.taskhub_version,
@@ -208,6 +211,7 @@ def invite_out(invite: Invite, project: Project | None = None) -> dict[str, Any]
         "id": invite.id,
         "email": invite.email,
         "make_admin": invite.make_admin,
+        "account_type": invite.account_type,
         "project": {"id": project.id, "key": project.key, "name": project.name}
         if project
         else None,
@@ -228,8 +232,17 @@ def create_invite(
     project_key: str | None = None,
     project_role: str | None = None,
     ip: str | None = None,
+    account_type: str = "staff",
 ) -> tuple[Invite, str, Project | None]:
     email = check_email(email)
+    if account_type not in ACCOUNT_TYPES:
+        raise field_error("account_type", "Choose a staff or requester account.")
+    if account_type == "requester" and (make_admin or project_key):
+        raise field_error(
+            "account_type",
+            "A requester account only uses the help portal, so it can't join projects "
+            "or be an admin.",
+        )
     if find_user_by_email(db, email):
         raise AppError(
             "conflict",
@@ -262,6 +275,7 @@ def create_invite(
         project_id=project.id if project else None,
         project_role=project_role,
         expires_at=now + INVITE_TTL,
+        account_type=account_type,
     )
     db.add(invite)
     db.flush()
@@ -272,7 +286,12 @@ def create_invite(
         target_type="invite",
         target_id=invite.id,
         ip=ip,
-        details={"email": email, "make_admin": make_admin, "project": project_key},
+        details={
+            "email": email,
+            "make_admin": make_admin,
+            "project": project_key,
+            "account_type": account_type,
+        },
     )
     return invite, f"{settings.public_url}/accept#token={token}", project
 
@@ -317,17 +336,19 @@ def accept_invite(
     if find_user_by_email(db, invite.email):
         raise AppError("invite_invalid")
     check_password_rules(password, email=invite.email)
+    requester = invite.account_type == "requester"
     user = User(
         email=invite.email,
         display_name=name[:80],
         password_hash=hash_password(password),
-        is_admin=invite.make_admin,
+        is_admin=invite.make_admin and not requester,
+        account_type=invite.account_type,
         password_changed_at=utcnow(),
     )
     db.add(user)
     db.flush()
     db.add(NotificationPref(user_id=user.id))
-    if invite.project_id and invite.project_role:
+    if not requester and invite.project_id and invite.project_role:
         db.add(
             ProjectMember(project_id=invite.project_id, user_id=user.id, role=invite.project_role)
         )

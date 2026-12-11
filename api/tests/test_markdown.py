@@ -54,6 +54,12 @@ def test_attachments_point_at_the_download_route() -> None:
     assert attachment_ids(f"x attachment:{attachment} y") == {attachment}
 
 
+def test_portal_rendering_uses_the_portal_download_route() -> None:
+    attachment = uuid.uuid4()
+    html = render(f"![s](attachment:{attachment})", portal=True)
+    assert f'src="/api/v1/portal/attachments/{attachment}/content"' in html
+
+
 def test_mentions_show_current_names_and_are_escaped() -> None:
     user = uuid.uuid4()
     source = f"Hi @[Old Name](user:{user})!"

@@ -36,6 +36,7 @@ def test_login_sets_a_secure_host_cookie_and_returns_csrf(app: FastAPI, db: Sess
         assert flag in cookie
     body = response.json()
     assert body["user"]["display_name"] == "Asha"
+    assert body["user"]["account_type"] == "staff"
     assert len(body["csrf_token"]) == 64
     assert "x-session-idle-deadline" in api.get("/auth/me").headers
     stored = db.scalar(select(UserSession.token_hash))
@@ -194,6 +195,8 @@ def test_admins_cannot_lock_themselves_out(app: FastAPI, db: Session) -> None:
     api = signed_in(app, admin)
     response = api.patch(f"/admin/users/{admin.id}", json={"is_admin": False})
     assert response.status_code == 409
+    response = api.patch(f"/admin/users/{admin.id}", json={"account_type": "requester"})
+    assert response.status_code == 409
 
 
 def test_invite_flow_creates_the_account_and_membership(app: FastAPI, db: Session) -> None:
@@ -205,6 +208,7 @@ def test_invite_flow_creates_the_account_and_membership(app: FastAPI, db: Sessio
         json={"email": "new.person@example.com", "project_key": "mkt", "project_role": "viewer"},
     )
     assert created.status_code == 201, created.text
+    assert created.json()["invite"]["account_type"] == "staff"
     link = created.json()["link"]
     assert "/accept#token=" in link  # the token travels in the fragment, never in logs
     token = link.split("#token=")[1]
@@ -297,3 +301,17 @@ def test_change_password_signs_out_other_sessions(app: FastAPI, db: Session) -> 
     assert ok.status_code == 204
     assert laptop.get("/auth/me").status_code == 200
     assert phone.get("/auth/me").status_code == 401
+
+
+def test_requester_accounts_sign_in_but_only_reach_the_portal_side(
+    app: FastAPI, db: Session
+) -> None:
+    requester = make_user(db, "req@example.com", account_type="requester")
+    api = signed_in(app, requester)
+    assert api.user is not None and api.user["account_type"] == "requester"
+    assert api.get("/auth/me").json()["user"]["account_type"] == "requester"
+    assert api.get("/notifications").status_code == 200
+    # Staff-only routes are refused before anything else is looked up.
+    response = api.get("/admin/users")
+    assert response.status_code == 403
+    assert error_code(response) == "forbidden"

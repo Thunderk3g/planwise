@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select, text
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from app.config import Settings
@@ -45,6 +45,7 @@ def list_users(db: Session, limiter: RateLimiter) -> dict[str, Any]:
             "display_name": u.display_name,
             "is_admin": u.is_admin,
             "is_active": u.is_active,
+            "account_type": u.account_type,
             "last_login_at": u.last_login_at,
             "created_at": u.created_at,
             "deactivated_at": u.deactivated_at,
@@ -74,20 +75,36 @@ def update_user(
     user = db.get(User, user_id)
     if user is None:
         raise AppError("not_found", message="We can't find that person.")
+    to_requester = changes.get("account_type") == "requester"
     if user.id == actor.user_id and (
-        changes.get("is_active") is False or changes.get("is_admin") is False
+        changes.get("is_active") is False
+        or changes.get("is_admin") is False
+        or (to_requester and not user.is_requester)
     ):
         raise AppError(
             "conflict",
             message="You can't remove your own admin rights or deactivate yourself. "
             "Ask another admin.",
         )
+    if "account_type" in changes and changes["account_type"] is None:
+        raise field_error("account_type", "Choose a staff or requester account.")
+    final_type = changes.get("account_type") or user.account_type
+    if final_type == "requester" and changes.get("is_admin") is True:
+        raise field_error(
+            "is_admin", "A requester account can't be an admin. Make it a staff account first."
+        )
     if "display_name" in changes:
         name = clean_line(changes["display_name"] or "")
         if not name:
             raise field_error("display_name", "Enter a name.")
         user.display_name = name[:80]
-    if "is_admin" in changes and changes["is_admin"] != user.is_admin:
+    if final_type != user.account_type:
+        _change_account_type(db, actor, user, final_type, ip)
+    if (
+        "is_admin" in changes
+        and changes["is_admin"] is not None
+        and changes["is_admin"] != user.is_admin
+    ):
         user.is_admin = bool(changes["is_admin"])
         audit(
             db,
@@ -97,7 +114,11 @@ def update_user(
             target_id=user.id,
             ip=ip,
         )
-    if "is_active" in changes and changes["is_active"] != user.is_active:
+    if (
+        "is_active" in changes
+        and changes["is_active"] is not None
+        and changes["is_active"] != user.is_active
+    ):
         user.is_active = bool(changes["is_active"])
         user.deactivated_at = None if user.is_active else utcnow()
         if not user.is_active:
@@ -117,7 +138,38 @@ def update_user(
         "display_name": user.display_name,
         "is_admin": user.is_admin,
         "is_active": user.is_active,
+        "account_type": user.account_type,
     }
+
+
+def _change_account_type(
+    db: Session, actor: Actor, user: User, account_type: str, ip: str | None
+) -> None:
+    """A requester only uses the help portal: no project memberships, no admin rights."""
+    previous = user.account_type
+    user.account_type = account_type
+    removed = 0
+    if account_type == "requester":
+        removed = db.execute(delete(ProjectMember).where(ProjectMember.user_id == user.id)).rowcount
+        if user.is_admin:
+            user.is_admin = False
+            audit(
+                db,
+                actor.user_id,
+                "user.admin_removed",
+                target_type="user",
+                target_id=user.id,
+                ip=ip,
+            )
+    audit(
+        db,
+        actor.user_id,
+        "user.account_type_changed",
+        target_type="user",
+        target_id=user.id,
+        ip=ip,
+        details={"from": previous, "to": account_type, "memberships_removed": removed or 0},
+    )
 
 
 def audit_log(db: Session, limit: int = 200) -> list[dict[str, Any]]:

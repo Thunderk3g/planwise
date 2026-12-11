@@ -281,6 +281,9 @@ def issue_detail(db: Session, issue: Issue, actor: Actor | None = None) -> dict[
         key=lambda u: u["display_name"].lower(),  # type: ignore[index]
     )
     out["is_following"] = bool(actor and actor.user_id in follower_ids)
+    from app.services.tickets import ticket_out_for
+
+    out["ticket"] = ticket_out_for(db, issue)
     return out
 
 
@@ -704,8 +707,9 @@ def apply_status(
             "status": new_status.name,
         },
     )
-    from app.services import automation
+    from app.services import automation, tickets
 
+    tickets.on_status_changed(db, settings, project, issue, old_status, new_status, actor_id)
     automation.run_rules(
         db, settings, project, issue, "status_changed", new_status, actor_id, actor_name
     )

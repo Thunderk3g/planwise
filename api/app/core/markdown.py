@@ -24,6 +24,8 @@ ATTACHMENT_RE = re.compile(r"attachment:([0-9a-fA-F-]{36})")
 _MENTION_LINK_RE = re.compile(r'@<a href="user:([0-9a-fA-F-]{36})">(.*?)</a>')
 _MENTION_SPAN_RE = re.compile(r'<span class="mention" data-user-id="([0-9a-f-]{36})">[^<]*</span>')
 ATTACHMENT_PATH = "/api/v1/attachments/"
+# Requesters fetch ticket files through the portal route instead (docs/ticketing.md).
+PORTAL_ATTACHMENT_PATH = "/api/v1/portal/attachments/"
 _EMPTY_IMG_RE = re.compile(r"<img(?![^>]*\ssrc=)[^>]*>")
 
 _md = MarkdownIt(
@@ -82,11 +84,16 @@ def _render(source: str, version: int = RENDERER_VERSION) -> str:
     return _EMPTY_IMG_RE.sub("", cleaned)
 
 
-def render(source: str, names: dict[uuid.UUID, str] | None = None) -> str:
-    """Safe HTML for Markdown `source`, with mentions showing current display names."""
+def render(source: str, names: dict[uuid.UUID, str] | None = None, *, portal: bool = False) -> str:
+    """Safe HTML for Markdown `source`, with mentions showing current display names.
+
+    `portal`: file links and images point at the portal download route.
+    """
     if not source.strip():
         return ""
     rendered = _render(source)
+    if portal:
+        rendered = rendered.replace(f'"{ATTACHMENT_PATH}', f'"{PORTAL_ATTACHMENT_PATH}')
     if not names:
         return rendered
 

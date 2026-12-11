@@ -67,6 +67,7 @@ def project_out(project: Project, role: str | None, **extra: Any) -> dict[str, A
         "is_strict": project.is_strict,
         "modules": modules_of(project),
         "template_key": project.template_key,
+        "service_desk_enabled": project.service_desk_enabled,
         "role": role,
         "created_at": project.created_at,
         **extra,
@@ -147,7 +148,7 @@ def _owner(db: Session, user_id: uuid.UUID | None) -> uuid.UUID | None:
     if user_id is None:
         return None
     user = db.get(User, user_id)
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or user.is_requester:
         raise field_error("owner_id", "Choose an active TaskHub user.")
     return user.id
 
@@ -369,6 +370,8 @@ def set_member(ctx: Ctx, user_id: uuid.UUID, role: str) -> dict[str, Any]:
     user = ctx.db.get(User, user_id)
     if user is None or not user.is_active:
         raise field_error("user_id", "Choose an active TaskHub user.")
+    if user.is_requester:
+        raise field_error("user_id", "Portal-only accounts can't join projects.")
     previous = ctx.db.scalar(
         select(ProjectMember.role).where(
             ProjectMember.project_id == project.id, ProjectMember.user_id == user_id
@@ -412,7 +415,12 @@ def remove_member(ctx: Ctx, user_id: uuid.UUID) -> None:
 
 
 def directory(db: Session, query: str | None, limit: int = 50) -> list[dict[str, Any]]:
-    stmt = select(User).where(User.is_active.is_(True)).order_by(func.lower(User.display_name))
+    """Active staff accounts for pickers (portal-only accounts are left out)."""
+    stmt = (
+        select(User)
+        .where(User.is_active.is_(True), User.account_type != "requester")
+        .order_by(func.lower(User.display_name))
+    )
     if query:
         like = f"%{query.strip().lower()}%"
         stmt = stmt.where(

@@ -31,6 +31,11 @@ class CommentIn(BaseModel):
     body_md: str = Field(max_length=200_000)
 
 
+class NewCommentIn(CommentIn):
+    # An internal note: never shown to a ticket's requester (docs/ticketing.md).
+    is_internal: bool = False
+
+
 class AttachIn(BaseModel):
     attachment_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
 
@@ -67,9 +72,9 @@ def list_comments(issue_key: str, ctx: Ctx = require("comments.list")) -> list[A
 
 @router.post("/issues/{issue_key}/comments", status_code=201)
 def add_comment(
-    issue_key: str, body: CommentIn, ctx: Ctx = require("comments.create")
+    issue_key: str, body: NewCommentIn, ctx: Ctx = require("comments.create")
 ) -> dict[str, Any]:
-    return comment_service.add_comment(ctx, body.body_md)
+    return comment_service.add_comment(ctx, body.body_md, body.is_internal)
 
 
 @router.patch("/comments/{comment_id}")

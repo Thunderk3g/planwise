@@ -7,6 +7,7 @@ from app.models.job_run import JobRun
 from app.models.notification import Notification, SavedFilter
 from app.models.planning import IssueDependency, Phase, TaskList, TimeLog
 from app.models.project import Label, Project, ProjectGroup, ProjectMember, Sprint, Status
+from app.models.ticket import RequestType, Ticket
 from app.models.user import (
     AuditEvent,
     Invite,
@@ -39,12 +40,14 @@ __all__ = [
     "Project",
     "ProjectGroup",
     "ProjectMember",
+    "RequestType",
     "SavedFilter",
     "Sprint",
     "Status",
     "TaskList",
     "Team",
     "TeamMember",
+    "Ticket",
     "TimeLog",
     "User",
     "UserActivityDay",

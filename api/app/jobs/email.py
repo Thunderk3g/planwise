@@ -8,7 +8,8 @@
 - watch_status (hourly): a bell notification (and email) to global Admins when a status
   check changes to warn or critical, at most once per check per day.
 
-Every send re-checks that the recipient is active and can still see the project.
+Every send re-checks that the recipient is active and can still see the project (or raised
+the ticket the notification is about).
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ from app.models import (
     Project,
     ProjectMember,
     Status,
+    Ticket,
     User,
 )
 from app.services.common import utcnow
@@ -62,27 +64,41 @@ def _record_health(session: Session, ok: bool, error: str | None, detail: dict[s
     )
 
 
-def _can_see(session: Session, user: User, project_id: uuid.UUID | None) -> bool:
+def _can_see(
+    session: Session, user: User, project_id: uuid.UUID | None, issue_id: uuid.UUID | None
+) -> bool:
+    """Active, and a member of the project (or a global Admin), or the ticket's requester."""
     if not user.is_active:
         return False
     if project_id is None or user.is_admin:
         return True
-    return session.get(ProjectMember, (project_id, user.id)) is not None
+    if session.get(ProjectMember, (project_id, user.id)) is not None:
+        return True
+    return (
+        issue_id is not None
+        and session.scalar(
+            select(Ticket.issue_id).where(
+                Ticket.issue_id == issue_id, Ticket.requester_id == user.id
+            )
+        )
+        is not None
+    )
 
 
 def _still_wanted(pref: NotificationPref | None) -> bool:
     return pref is None or pref.email_mode != "off"
 
 
-def _email_for(settings: Settings, item: Notification) -> tuple[str, str]:
+def _email_for(
+    settings: Settings, item: Notification, recipient_is_requester: bool = False
+) -> tuple[str, str]:
     sentence = describe(item.kind, item.payload)
     key = item.payload.get("issue_key")
-    subject = (
-        f"[TaskHub] {sentence}"
-        if not key
-        else f"[TaskHub] {key}: {item.payload.get('issue_title', '')}"
-    )
-    url = f"{settings.public_url}{link_for(item.kind, item.payload)}"
+    title = item.payload.get("issue_title")
+    if title is None:
+        title = item.payload.get("title", "")
+    subject = f"[TaskHub] {sentence}" if not key else f"[TaskHub] {key}: {title}"
+    url = f"{settings.public_url}{link_for(item.kind, item.payload, recipient_is_requester)}"
     body = f"{sentence}\n\nOpen it in TaskHub:\n{url}"
     return subject[:200], body
 
@@ -114,13 +130,13 @@ def sweep_email(db: Database, settings: Settings, now: datetime | None = None) -
                 pref = session.get(NotificationPref, item.user_id)
                 if (
                     user is None
-                    or not _can_see(session, user, item.project_id)
+                    or not _can_see(session, user, item.project_id, item.issue_id)
                     or not _still_wanted(pref)
                 ):
                     item.email_state = "skipped"
                     dropped += 1
                     continue
-                subject, body = _email_for(settings, item)
+                subject, body = _email_for(settings, item, user.is_requester)
                 try:
                     mailer.send(
                         build_message(
@@ -178,7 +194,9 @@ def send_digests(session: Session, settings: Settings) -> dict[str, Any]:
             for user_id, items in by_user.items():
                 user = session.get(User, user_id)
                 visible = [
-                    i for i in items if user is not None and _can_see(session, user, i.project_id)
+                    i
+                    for i in items
+                    if user is not None and _can_see(session, user, i.project_id, i.issue_id)
                 ]
                 for item in items:
                     item.email_state = "skipped"
@@ -190,7 +208,7 @@ def send_digests(session: Session, settings: Settings) -> dict[str, Any]:
                     continue
                 lines = [
                     f"- {describe(i.kind, i.payload)}\n"
-                    f"  {settings.public_url}{link_for(i.kind, i.payload)}"
+                    f"  {settings.public_url}{link_for(i.kind, i.payload, user.is_requester)}"
                     for i in visible
                 ]
                 body = (

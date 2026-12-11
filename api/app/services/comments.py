@@ -1,4 +1,8 @@
-"""Comments with @mentions (architecture.md 4.1, 6.2, A6)."""
+"""Comments with @mentions (architecture.md 4.1, 6.2, A6).
+
+Internal notes (`is_internal`) are comments that a ticket's requester never sees
+(docs/ticketing.md). Editing a comment never changes whether it is internal.
+"""
 
 from __future__ import annotations
 
@@ -64,6 +68,7 @@ def comment_out(
         "author": user_brief(users.get(comment.author_id)),
         "body_md": None if deleted else comment.body_md,
         "body_html": "" if deleted else render(comment.body_md, names),
+        "is_internal": comment.is_internal,
         "created_at": comment.created_at,
         "edited_at": comment.edited_at,
         "deleted_at": comment.deleted_at,
@@ -120,6 +125,8 @@ def _notify(
         "actor_name": ctx.actor.display_name,
         "comment_id": str(comment.id),
     }
+    # No ticket_issue_id here: a ticket's requester is not a member, so this path never
+    # reaches them (they hear of public replies through tickets.on_comment_added).
     if mentioned:
         notify(
             ctx.db,
@@ -151,20 +158,25 @@ def _notify(
     )
 
 
-def add_comment(ctx: Ctx, body: str) -> dict[str, Any]:
+def add_comment(ctx: Ctx, body: str, is_internal: bool = False) -> dict[str, Any]:
+    from app.services.tickets import on_comment_added
+
     issue: Issue = ctx.resource
     project = ctx.project
     assert project is not None
     require_live(issue)
     text = _body(body)
     mentioned = _check_mentions(ctx.db, project.id, text)
-    comment = Comment(issue_id=issue.id, author_id=ctx.actor.user_id, body_md=text)
+    comment = Comment(
+        issue_id=issue.id, author_id=ctx.actor.user_id, body_md=text, is_internal=is_internal
+    )
     ctx.db.add(comment)
     ctx.db.flush()
     claim_for_text(ctx, issue, comment.id, text)
     event(ctx.db, issue, ctx.actor.user_id, "comment_added", new={"comment_id": str(comment.id)})
     issue.updated_at = utcnow()
     _notify(ctx, issue, project, comment, mentioned)
+    on_comment_added(ctx, project, issue, comment)
     ctx.db.flush()
     return _single(ctx, comment)
 

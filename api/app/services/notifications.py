@@ -1,7 +1,8 @@
 """The bell: notifications a person can still see (architecture.md 6.2, M10).
 
 Every read filters through visible_project_ids(recipient): someone removed from a project
-or deactivated stops seeing notifications about it at once.
+or deactivated stops seeing notifications about it at once. Ticket notifications stay
+visible to the ticket's requester, who is usually not a project member.
 """
 
 from __future__ import annotations
@@ -13,20 +14,24 @@ from typing import Any
 from sqlalchemy import Select, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from app.authz import visible_project_ids
+from app.authz import requested_issue_ids, visible_project_ids
 from app.core.errors import AppError
 from app.core.session import Actor
 from app.models import Notification
 from app.services.common import field_error, utcnow
 
 PAGE = 30
+# Kinds that always go to the person who raised a ticket.
+REQUESTER_KINDS = frozenset({"ticket_reply", "ticket_status"})
 
 
 def describe(kind: str, payload: dict[str, Any]) -> str:
     """One plain sentence, used in the bell and in emails. Never description or comment text."""
     actor = payload.get("actor_name") or "Someone"
     key = payload.get("issue_key", "")
-    title = payload.get("issue_title", "")
+    title = payload.get("issue_title")
+    if title is None:
+        title = payload.get("title", "")
     if kind == "assigned":
         return f"{actor} assigned you {key}: {title}"
     if kind == "mentioned":
@@ -40,14 +45,35 @@ def describe(kind: str, payload: dict[str, Any]) -> str:
     if kind == "admin_alert":
         check = payload.get("title", "a check")
         return f"Status page: {check} needs attention. {payload.get('summary', '')}".strip()
+    if kind == "ticket_created":
+        requester = payload.get("requester_name") or "Someone"
+        request_type = payload.get("request_type")
+        if request_type:
+            return f"{requester} raised {key} ({request_type}): {title}"
+        return f"{requester} raised {key}: {title}"
+    if kind == "ticket_reply":
+        author = payload.get("author_name") or "The service desk"
+        return f"{author} replied to your request {key}: {title}"
+    if kind == "ticket_status":
+        return f"Your request {key} is now {payload.get('status', 'updated')}: {title}"
+    if kind == "sla_breached":
+        target = "first response" if payload.get("target") == "first_response" else "resolution"
+        return f"{key} missed its {target} target: {title}"
     return f"{actor} updated {key}: {title}"
 
 
-def link_for(kind: str, payload: dict[str, Any]) -> str:
+def link_for(kind: str, payload: dict[str, Any], recipient_is_requester: bool = False) -> str:
+    """Where the notification leads. Requesters follow their tickets in the portal, so a
+    ticket notification to them (or any notification to a requester account) opens
+    /portal/t/{key}."""
     if kind == "admin_alert":
         return "/admin/status"
     key = payload.get("issue_key")
-    return f"/i/{key}" if key else "/"
+    if not key:
+        return "/portal" if recipient_is_requester else "/"
+    if kind in REQUESTER_KINDS or recipient_is_requester:
+        return f"/portal/t/{key}"
+    return f"/i/{key}"
 
 
 def _visible(actor: Actor) -> Select[Any]:
@@ -56,16 +82,17 @@ def _visible(actor: Actor) -> Select[Any]:
         or_(
             Notification.project_id.is_(None),
             Notification.project_id.in_(visible_project_ids(actor)),
+            Notification.issue_id.in_(requested_issue_ids(actor.user_id)),
         ),
     )
 
 
-def notification_out(item: Notification) -> dict[str, Any]:
+def notification_out(item: Notification, recipient_is_requester: bool = False) -> dict[str, Any]:
     return {
         "id": item.id,
         "kind": item.kind,
         "text": describe(item.kind, item.payload),
-        "link": link_for(item.kind, item.payload),
+        "link": link_for(item.kind, item.payload, recipient_is_requester),
         "issue_key": item.payload.get("issue_key"),
         "created_at": item.created_at,
         "read_at": item.read_at,
@@ -97,7 +124,10 @@ def list_notifications(
     next_cursor = (
         f"{page[-1].created_at.isoformat()}_{page[-1].id}" if len(rows) > limit and page else None
     )
-    return {"items": [notification_out(n) for n in page], "next_cursor": next_cursor}
+    return {
+        "items": [notification_out(n, actor.is_requester) for n in page],
+        "next_cursor": next_cursor,
+    }
 
 
 def unread_count(db: Session, actor: Actor) -> int:
@@ -112,7 +142,7 @@ def mark_read(db: Session, actor: Actor, notification_id: uuid.UUID) -> dict[str
     if item.read_at is None:
         item.read_at = utcnow()
     db.flush()
-    return notification_out(item)
+    return notification_out(item, actor.is_requester)
 
 
 def mark_all_read(db: Session, actor: Actor) -> int:

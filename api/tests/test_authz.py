@@ -1,4 +1,5 @@
-"""The policy layer: route walk and the permission matrix generated from the registry (4.1, G3)."""
+"""The policy layer: route walk and the permission matrix generated from the registry (4.1, G3),
+plus requester (portal-only) accounts."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import pytest
 from fastapi import FastAPI
 from sqlalchemy.orm import Session
 
-from app.authz.registry import ACTIONS, PROJECT_RESOURCES, Action
+from app.authz.registry import ACTIONS, PORTAL_RESOURCES, PROJECT_RESOURCES, Action
 from app.core.session import PUBLIC_PATHS
 from app.models import (
     Attachment,
@@ -22,6 +23,7 @@ from app.models import (
     Label,
     Page,
     Phase,
+    RequestType,
     Sprint,
     TaskList,
     TimeLog,
@@ -67,6 +69,7 @@ class World:
     outsider: Api
     viewer: Api
     member: Api
+    requester: Api
     params: dict[str, str]
 
 
@@ -75,6 +78,7 @@ def world(app: FastAPI, db: Session) -> World:
     outsider = make_user(db, "out@example.com")
     viewer = make_user(db, "viewer@example.com")
     member = make_user(db, "member@example.com")
+    requester = make_user(db, "asker@example.com", account_type="requester")
     project = make_project(db, "PRJ", {viewer: "viewer", member: "member"})
     todo = statuses(db, project)["To Do"]
     issue = Issue(
@@ -118,7 +122,8 @@ def world(app: FastAPI, db: Session) -> World:
         project_id=project.id, name="Tell the lead", trigger="created", action="set_priority",
         action_priority=2,
     )  # fmt: skip
-    db.add_all([attachment, phase, task_list, time_log, page, field, rule])
+    request_type = RequestType(project_id=project.id, name="Access")
+    db.add_all([attachment, phase, task_list, time_log, page, field, rule, request_type])
     db.commit()
     params = {
         "key": "PRJ",
@@ -135,8 +140,15 @@ def world(app: FastAPI, db: Session) -> World:
         "page_id": str(page.id),
         "field_id": str(field.id),
         "rule_id": str(rule.id),
+        "request_type_id": str(request_type.id),
     }
-    return World(signed_in(app, outsider), signed_in(app, viewer), signed_in(app, member), params)
+    return World(
+        signed_in(app, outsider),
+        signed_in(app, viewer),
+        signed_in(app, member),
+        signed_in(app, requester),
+        params,
+    )
 
 
 def fill(path: str, params: dict[str, str]) -> str:
@@ -198,6 +210,48 @@ def test_global_admin_routes_refuse_everyone_else(app: FastAPI, world: World) ->
         for method in route.methods - {"HEAD"}:
             response = _call(world.member, method, fill(route.path, world.params))
             assert response.status_code == 403, f"{method} {route.path}"
+
+
+def all_routes(app: FastAPI) -> list[tuple[str, str, Action]]:
+    result = []
+    for route in api_routes(app):
+        action = route_action(route)
+        if action is None:
+            continue
+        for method in sorted(route.methods - {"HEAD"}):
+            result.append((method, route.path, action))
+    return result
+
+
+def test_requesters_only_reach_routes_marked_for_them(app: FastAPI, world: World) -> None:
+    refused = [r for r in all_routes(app) if not r[2].allow_requester]
+    assert refused
+    for method, path, _action in refused:
+        response = _call(world.requester, method, fill(path, world.params))
+        assert response.status_code == 403, f"{method} {path}: {response.status_code}"
+        assert response.json()["error"]["code"] == "forbidden"
+    # Every portal route is open to requesters.
+    for _method, path, action in all_routes(app):
+        if action.resource in PORTAL_RESOURCES:
+            assert action.allow_requester, path
+
+
+def test_portal_tickets_are_hidden_from_everyone_but_their_requester(
+    app: FastAPI, world: World
+) -> None:
+    # PRJ-1 is an ordinary issue, not anyone's ticket: no portal route reveals it.
+    for method, path, action in all_routes(app):
+        if action.resource != "portal_ticket":
+            continue
+        for api in (world.member, world.requester):
+            response = _call(api, method, fill(path, world.params))
+            assert response.status_code == 404, f"{method} {path}: {response.status_code}"
+    # The desk is not enabled, so its portal routes are not found either.
+    for method, path, action in all_routes(app):
+        if action.resource != "portal_desk":
+            continue
+        response = _call(world.requester, method, fill(path, world.params))
+        assert response.status_code == 404, f"{method} {path}: {response.status_code}"
 
 
 def test_archived_projects_refuse_writes_but_can_be_unarchived(app: FastAPI, db: Session) -> None:

@@ -22,10 +22,15 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import ROLES, Base, created_at_column, in_list, updated_at_column, uuid_pk
 
+ACCOUNT_TYPES = ("staff", "requester")
+
 
 class User(Base):
     __tablename__ = "users"
-    __table_args__ = (Index("uq_users_lower_email", text("lower(email)"), unique=True),)
+    __table_args__ = (
+        Index("uq_users_lower_email", text("lower(email)"), unique=True),
+        CheckConstraint(in_list("account_type", ACCOUNT_TYPES), name="account_type"),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
     email: Mapped[str] = mapped_column(Text)
@@ -38,6 +43,12 @@ class User(Base):
     password_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = updated_at_column()
+    # "requester": a portal-only account that raises tickets (docs/ticketing.md).
+    account_type: Mapped[str] = mapped_column(Text, server_default=text("'staff'"))
+
+    @property
+    def is_requester(self) -> bool:
+        return self.account_type == "requester"
 
 
 class UserSession(Base):
@@ -76,6 +87,12 @@ class Invite(Base):
         ),
         CheckConstraint("(project_id IS NULL) = (project_role IS NULL)", name="project_pair"),
         Index("ix_invites_lower_email", text("lower(email)")),
+        CheckConstraint(in_list("account_type", ACCOUNT_TYPES), name="account_type"),
+        # A requester account is never a project member or a global admin.
+        CheckConstraint(
+            "account_type = 'staff' OR (project_id IS NULL AND make_admin = false)",
+            name="requester_plain",
+        ),
     )
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -90,6 +107,7 @@ class Invite(Base):
     accepted_user_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), index=True)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = created_at_column()
+    account_type: Mapped[str] = mapped_column(Text, server_default=text("'staff'"))
 
 
 class PasswordReset(Base):

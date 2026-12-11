@@ -3,8 +3,9 @@
 Creates a few people, two team projects plus the feedback project, labels, a sprint and a
 spread of items in English, Nepali and Nepali written in Latin letters, then the planning
 demo (app/demo_plan.py): groups, teams, a flagship project with phases, task lists, time
-logs and the rest, and two projects built from the template gallery. Safe to run twice:
-existing people and projects are kept.
+logs and the rest, and two projects built from the template gallery. Operations also gets
+a service desk with request types and a few tickets from a portal-only requester
+(app/demo_desk.py). Safe to run twice: existing people and projects are kept.
 """
 
 from __future__ import annotations
@@ -223,7 +224,11 @@ def seed_demo(settings: Settings, db: Database, password: str) -> str:
         from app.demo_plan import seed_plan
 
         created += seed_plan(session, settings, users, today)
+        from app.demo_desk import seed_desk
+
+        created += seed_desk(session, settings, users, password)
     return (
         f"Demo data ready ({created} new items). "
-        "Sign in as demo-admin@example.com with the password you chose."
+        "Sign in as demo-admin@example.com with the password you chose, "
+        "or as demo-requester@example.com to see the portal."
     )

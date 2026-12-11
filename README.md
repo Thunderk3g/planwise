@@ -2,11 +2,12 @@
 
 TaskHub is a self-hosted work tracker for small teams (20–30 people), built to replace Jira. It runs as one Docker Compose stack on a single 2 vCPU / 4 GB VM. It uses no outside services at runtime: no SaaS, no CDNs, no telemetry.
 
-**Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, CSV export, admin screens, and verified encrypted backups. The operations guide is [`docs/ops.md`](docs/ops.md).
+**Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, CSV export, admin screens, a help desk ticketing portal, and verified encrypted backups. The operations guide is [`docs/ops.md`](docs/ops.md).
 
 * What the owner asked for: [`docs/requirements.md`](docs/requirements.md)
 * How it is built and why: [`docs/architecture.md`](docs/architecture.md)
 * Design review findings: [`concepts_brief.md`](concepts_brief.md)
+* The help desk (service desk, ticket portal, SLAs): [`docs/ticketing.md`](docs/ticketing.md)
 * Running it day to day (install, email, backups, restore, upgrades, problems): [`docs/ops.md`](docs/ops.md)
 
 ## Using TaskHub (for everyone)
@@ -18,6 +19,16 @@ TaskHub is a self-hosted work tracker for small teams (20–30 people), built to
 * **Attach files** by pasting or dropping them into the editor, or with *Attach files*. Up to 25 MB: images, PDF, text, CSV, Word, Excel, PowerPoint, OpenDocument.
 * **Find things** with the search box: words in English or Nepali (either script), or an item key like `MKT-42` to jump straight to it. Save searches you use often.
 * **View only** members can read everything but not change anything. Ask a project admin if you need more.
+
+## The help desk (ticketing portal)
+
+* **Any project can be a service desk.** A project admin turns it on under *Project settings → Service desk*, writes a short intro and adds request types (for example *Laptop problem* or *Access request*), each with a default priority, an optional default assignee and SLA targets in hours for the first response and for resolution.
+* **Everyone in the company can raise a ticket** at `/portal`. Staff use their normal account. People who only need help get a **requester** account (Admin → People → invite, account type *Requester*, or `python -m app.cli create-user EMAIL NAME --requester`): they see only the portal and their own tickets.
+* **Agents work tickets as normal issues** on the board, and in the project's **Queue** (`/p/<KEY>/queue`), sorted by the nearest SLA deadline, with views for unassigned, mine, breached, waiting on the requester and resolved.
+* **Replies or internal notes:** an agent's comment on a ticket is a public reply unless they switch it to *Internal*. Requesters never see internal notes.
+* The requester is notified when an agent replies or the ticket's status changes. A requester reply reopens a resolved ticket. Requesters can mark a ticket resolved and rate it from 1 to 5. Every hour the worker tells the assignee (or the desk admins) about tickets that have missed an SLA target.
+
+The full description, including the API, is in [`docs/ticketing.md`](docs/ticketing.md).
 
 ## What runs
 
@@ -53,7 +64,7 @@ export COMPOSE_FILE="docker-compose.yml:compose.dev.yml"   # Git Bash on Windows
 docker compose up -d --wait
 ```
 
-Create an admin with `docker compose exec api python -m app.cli invite-admin you@example.com` and open the printed link, or load demo data with `docker compose exec api python -m app.cli seed-demo` (sign in as `demo-admin@example.com`, password `demo password 1`). Open https://localhost and accept the development certificate. If ports 80 or 443 are already in use, set `TASKHUB_HTTP_PORT=8080` and `TASKHUB_HTTPS_PORT=8443` before `docker compose up`, then open https://localhost:8443.
+Create an admin with `docker compose exec api python -m app.cli invite-admin you@example.com` and open the printed link, or load demo data with `docker compose exec api python -m app.cli seed-demo` (sign in as `demo-admin@example.com`, or as the portal-only `demo-requester@example.com`; the password is `demo password 1`). Open https://localhost and accept the development certificate. If ports 80 or 443 are already in use, set `TASKHUB_HTTP_PORT=8080` and `TASKHUB_HTTPS_PORT=8443` before `docker compose up`, then open https://localhost:8443.
 
 **Tests**
 

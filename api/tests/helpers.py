@@ -25,12 +25,14 @@ def make_user(
     *,
     is_admin: bool = False,
     password: str = PASSWORD,
+    account_type: str = "staff",
 ) -> User:
     user = User(
         email=email,
         display_name=name or email.split("@")[0].title(),
         password_hash=hash_password(password),
         is_admin=is_admin,
+        account_type=account_type,
     )
     db.add(user)
     db.flush()

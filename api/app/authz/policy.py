@@ -20,7 +20,7 @@ from fastapi import Depends, Request
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
-from app.authz.registry import ACTIONS, PROJECT_RESOURCES, ROLE_RANK, Action
+from app.authz.registry import ACTIONS, PORTAL_RESOURCES, PROJECT_RESOURCES, ROLE_RANK, Action
 from app.core.errors import AppError
 from app.core.session import Actor
 from app.core.text import parse_issue_key, valid_ip
@@ -35,9 +35,11 @@ from app.models import (
     Phase,
     Project,
     ProjectMember,
+    RequestType,
     Sprint,
     Status,
     TaskList,
+    Ticket,
     TimeLog,
     WorkflowRule,
 )
@@ -107,6 +109,11 @@ def visible_project_ids(actor: Actor) -> Select[tuple[uuid.UUID]]:
     return select(ProjectMember.project_id).where(ProjectMember.user_id == actor.user_id)
 
 
+def requested_issue_ids(user_id: uuid.UUID) -> Select[tuple[uuid.UUID]]:
+    """Issues of tickets the person raised (requesters see these without membership)."""
+    return select(Ticket.issue_id).where(Ticket.requester_id == user_id)
+
+
 def effective_role(db: Session, actor: Actor, project_id: uuid.UUID) -> str | None:
     if actor.is_admin:
         return "admin"
@@ -124,15 +131,15 @@ def _uuid(value: str | None) -> uuid.UUID | None:
         return None
 
 
-Lookup = Callable[[Session, dict[str, str]], tuple[Project, Any] | None]
+Lookup = Callable[[Session, dict[str, str], Actor], tuple[Project, Any] | None]
 
 
-def _project(db: Session, params: dict[str, str]) -> tuple[Project, Any] | None:
+def _project(db: Session, params: dict[str, str], _actor: Actor) -> tuple[Project, Any] | None:
     project = db.scalar(select(Project).where(Project.key == params.get("key", "").upper()))
     return (project, None) if project else None
 
 
-def _issue(db: Session, params: dict[str, str]) -> tuple[Project, Any] | None:
+def _issue(db: Session, params: dict[str, str], _actor: Actor) -> tuple[Project, Any] | None:
     parsed = parse_issue_key(params.get("issue_key", ""))
     if parsed is None:
         return None
@@ -144,7 +151,7 @@ def _issue(db: Session, params: dict[str, str]) -> tuple[Project, Any] | None:
     return (row[0], row[1]) if row else None
 
 
-def _comment(db: Session, params: dict[str, str]) -> tuple[Project, Any] | None:
+def _comment(db: Session, params: dict[str, str], _actor: Actor) -> tuple[Project, Any] | None:
     comment_id = _uuid(params.get("comment_id"))
     if comment_id is None:
         return None
@@ -157,7 +164,7 @@ def _comment(db: Session, params: dict[str, str]) -> tuple[Project, Any] | None:
     return (row[0], (row[1], row[2])) if row else None
 
 
-def _attachment(db: Session, params: dict[str, str]) -> tuple[Project, Any] | None:
+def _attachment(db: Session, params: dict[str, str], _actor: Actor) -> tuple[Project, Any] | None:
     attachment_id = _uuid(params.get("attachment_id"))
     if attachment_id is None:
         return None
@@ -170,7 +177,7 @@ def _attachment(db: Session, params: dict[str, str]) -> tuple[Project, Any] | No
 
 
 def _child(model: Any, param: str) -> Lookup:
-    def lookup(db: Session, params: dict[str, str]) -> tuple[Project, Any] | None:
+    def lookup(db: Session, params: dict[str, str], _actor: Actor) -> tuple[Project, Any] | None:
         child_id = _uuid(params.get(param))
         if child_id is None:
             return None
@@ -182,6 +189,72 @@ def _child(model: Any, param: str) -> Lookup:
         return (row[0], row[1]) if row else None
 
     return lookup
+
+
+# --- portal (requester side) ---------------------------------------------------------------
+def _portal_desk(db: Session, params: dict[str, str], _actor: Actor) -> tuple[Project, Any] | None:
+    project = db.scalar(
+        select(Project).where(
+            Project.key == params.get("key", "").upper(), Project.service_desk_enabled.is_(True)
+        )
+    )
+    return (project, None) if project else None
+
+
+def _portal_ticket(db: Session, params: dict[str, str], actor: Actor) -> tuple[Project, Any] | None:
+    parsed = parse_issue_key(params.get("issue_key", ""))
+    if parsed is None:
+        return None
+    row = db.execute(
+        select(Project, Issue, Ticket)
+        .join(Issue, Issue.project_id == Project.id)
+        .join(Ticket, Ticket.issue_id == Issue.id)
+        .where(
+            Project.key == parsed[0],
+            Issue.number == parsed[1],
+            Ticket.requester_id == actor.user_id,
+            Issue.deleted_at.is_(None),
+        )
+    ).first()
+    return (row[0], (row[2], row[1])) if row else None
+
+
+def _portal_attachment(
+    db: Session, params: dict[str, str], actor: Actor
+) -> tuple[Project, Any] | None:
+    attachment_id = _uuid(params.get("attachment_id"))
+    if attachment_id is None:
+        return None
+    row = db.execute(
+        select(Project, Attachment)
+        .join(Attachment, Attachment.project_id == Project.id)
+        .where(Attachment.id == attachment_id, Project.service_desk_enabled.is_(True))
+    ).first()
+    if row is None or row[1].state == "deleted":
+        return None
+    project, attachment = row[0], row[1]
+    if attachment.state == "staged":
+        return (project, attachment) if attachment.uploaded_by == actor.user_id else None
+    if attachment.issue_id is None:
+        return None
+    mine = db.scalar(
+        select(Ticket.issue_id).where(
+            Ticket.issue_id == attachment.issue_id, Ticket.requester_id == actor.user_id
+        )
+    )
+    if mine is None:
+        return None
+    if attachment.comment_id is not None:
+        visible = db.scalar(
+            select(Comment.id).where(
+                Comment.id == attachment.comment_id,
+                Comment.is_internal.is_(False),
+                Comment.deleted_at.is_(None),
+            )
+        )
+        if visible is None:
+            return None
+    return project, attachment
 
 
 LOOKUPS: dict[str, Lookup] = {
@@ -198,6 +271,10 @@ LOOKUPS: dict[str, Lookup] = {
     "page": _child(Page, "page_id"),
     "field": _child(CustomField, "field_id"),
     "rule": _child(WorkflowRule, "rule_id"),
+    "request_type": _child(RequestType, "request_type_id"),
+    "portal_desk": _portal_desk,
+    "portal_ticket": _portal_ticket,
+    "portal_attachment": _portal_attachment,
 }
 
 
@@ -205,17 +282,26 @@ def authorize(db: Session, actor: Actor | None, action: Action, request: Request
     if actor is None:
         raise AppError("unauthenticated")
     ctx = Ctx(db=db, actor=actor, action=action, request=request)
+    if actor.is_requester and not action.allow_requester:
+        raise ctx.deny(403, "requester_account")
     if action.resource == "user":
         return ctx
     if action.resource == "global_admin":
         if not actor.is_admin:
             raise ctx.deny(403, "not_global_admin")
         return ctx
-    assert action.resource in PROJECT_RESOURCES
-    found = LOOKUPS[action.resource](db, dict(request.path_params))
+    assert action.resource in PROJECT_RESOURCES or action.resource in PORTAL_RESOURCES
+    found = LOOKUPS[action.resource](db, dict(request.path_params), actor)
     if found is None:
         raise ctx.deny(404, "missing")
     project, resource = found
+    if action.resource in PORTAL_RESOURCES:
+        # Portal resources are open to their requester; membership plays no part.
+        if action.write and project.is_archived and not action.allow_archived:
+            raise ctx.deny(409, "archived")
+        ctx.project, ctx.resource = project, resource
+        ctx.role = effective_role(db, actor, project.id)
+        return ctx
     role = effective_role(db, actor, project.id)
     if role is None:
         raise ctx.deny(404, "not_member")

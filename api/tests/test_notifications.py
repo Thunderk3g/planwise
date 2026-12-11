@@ -1,4 +1,5 @@
-"""The bell, email states, the sweep, retries, digests, reminders and admin alerts (6.2)."""
+"""The bell, email states, the sweep, retries, digests, reminders and admin alerts (6.2),
+plus ticket notifications for requesters (docs/ticketing.md)."""
 
 from __future__ import annotations
 
@@ -14,9 +15,11 @@ from sqlalchemy.orm import Session
 from app.db import Database
 from app.jobs import email as jobs
 from app.main import create_app
-from app.models import Notification, NotificationPref, ProjectMember
+from app.models import Issue, Notification, NotificationPref, Project, ProjectMember, Ticket, User
+from app.services.notifications import describe, link_for
+from app.services.notify import notify
 from tests.conftest import make_settings
-from tests.helpers import make_project, make_user, signed_in
+from tests.helpers import make_project, make_user, signed_in, statuses
 
 SMTP = {"smtp_host": "smtp.example.com", "smtp_from": "taskhub@example.com"}
 
@@ -256,3 +259,95 @@ def test_no_smtp_means_no_email_work(app: FastAPI, settings, db: Session) -> Non
         assert jobs.sweep_email(database, settings) == {"sent": 0, "skipped": "smtp not configured"}
     finally:
         database.dispose()
+
+
+def _ticket_for(db: Session, project: Project, title: str) -> tuple[User, Issue]:
+    """An issue raised as a ticket by a requester account (not a project member)."""
+    requester = make_user(db, "req@example.com", "Rita", account_type="requester")
+    todo = next(s for s in statuses(db, project).values() if s.category == "todo")
+    issue = Issue(
+        project_id=project.id,
+        number=1,
+        title=title,
+        status_id=todo.id,
+        reporter_id=requester.id,
+        rank="a0",
+    )
+    db.add(issue)
+    db.flush()
+    db.add(Ticket(issue_id=issue.id, project_id=project.id, requester_id=requester.id))
+    db.commit()
+    return requester, issue
+
+
+def _send(
+    db: Session, settings: Any, kind: str, to: User, actor: User, issue: Issue, payload: dict
+) -> None:
+    notify(
+        db,
+        settings,
+        kind=kind,
+        recipients=[to.id],
+        actor_id=actor.id,
+        project_id=issue.project_id,
+        issue_id=issue.id,
+        payload=payload,
+        ticket_issue_id=issue.id,
+    )
+    db.commit()
+
+
+def test_requesters_see_their_ticket_notifications_and_link_to_the_portal(
+    app: FastAPI, settings, db: Session
+) -> None:
+    asha, _bikash, project, _asha_api, _ = _world(app, db)
+    requester, issue = _ticket_for(db, project, "Laptop broken")
+    reply = {
+        "issue_key": "MKT-1",
+        "title": "Laptop broken",
+        "author_name": "Asha",
+        "excerpt": "On it",
+    }
+    _send(db, settings, "ticket_reply", requester, asha, issue, reply)
+    status = {"issue_key": "MKT-1", "title": "Laptop broken", "status": "Done", "category": "done"}
+    _send(db, settings, "ticket_status", requester, asha, issue, status)
+    api = signed_in(app, requester)
+    items = api.get("/notifications").json()["items"]
+    assert len(items) == 2
+    assert {n["link"] for n in items} == {"/portal/t/MKT-1"}
+    texts = {n["text"] for n in items}
+    assert "Asha replied to your request MKT-1: Laptop broken" in texts
+    assert "Your request MKT-1 is now Done: Laptop broken" in texts
+    assert api.get("/notifications/unread-count").json() == {"unread": 2}
+
+
+def test_ticket_kinds_have_sentences_and_links() -> None:
+    created = {
+        "issue_key": "IT-4",
+        "title": "VPN",
+        "requester_name": "Rita",
+        "request_type": "Access",
+    }
+    assert describe("ticket_created", created) == "Rita raised IT-4 (Access): VPN"
+    assert link_for("ticket_created", created) == "/i/IT-4"
+    breached = {"issue_key": "IT-4", "title": "VPN", "target": "first_response", "due_at": "x"}
+    assert describe("sla_breached", breached) == "IT-4 missed its first response target: VPN"
+    assert link_for("ticket_status", breached) == "/portal/t/IT-4"
+    assert link_for("assigned", breached, recipient_is_requester=True) == "/portal/t/IT-4"
+
+
+def test_sweep_emails_requesters_about_their_own_tickets(
+    mail_app: FastAPI, mail_settings, db: Session, fake_smtp
+) -> None:
+    asha, _bikash, project, _asha_api, _ = _world(mail_app, db)
+    requester, issue = _ticket_for(db, project, "Laptop")
+    reply = {"issue_key": "MKT-1", "title": "Laptop", "author_name": "Asha"}
+    _send(db, mail_settings, "ticket_reply", requester, asha, issue, reply)
+    database = Database(mail_settings)
+    try:
+        assert jobs.sweep_email(database, mail_settings)["sent"] == 1
+    finally:
+        database.dispose()
+    message = fake_smtp.sent[0]
+    assert "/portal/t/MKT-1" in message.get_content()
+    assert message["Subject"] == "[TaskHub] MKT-1: Laptop"

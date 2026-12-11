@@ -217,11 +217,16 @@ def add_team_to_project(ctx: Ctx, team_id: uuid.UUID, role: str) -> dict[str, An
     """Copy the team's active people into the project. Existing members keep their role."""
     assert ctx.project is not None
     team = _team(ctx.db, team_id)
+    # Portal-only accounts never join projects.
     user_ids = list(
         ctx.db.scalars(
             select(TeamMember.user_id)
             .join(User, User.id == TeamMember.user_id)
-            .where(TeamMember.team_id == team.id, User.is_active.is_(True))
+            .where(
+                TeamMember.team_id == team.id,
+                User.is_active.is_(True),
+                User.account_type != "requester",
+            )
         )
     )
     added = add_members(ctx.db, ctx.project.id, user_ids, role)

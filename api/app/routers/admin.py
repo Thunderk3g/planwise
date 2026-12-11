@@ -24,12 +24,15 @@ class InviteIn(BaseModel):
     make_admin: bool = False
     project_key: str | None = Field(default=None, max_length=10)
     project_role: Literal["viewer", "member", "admin"] | None = None
+    # "requester": a portal-only account (docs/ticketing.md); it can't carry a project or admin.
+    account_type: Literal["staff", "requester"] = "staff"
 
 
 class UserPatch(BaseModel):
     display_name: str | None = Field(default=None, max_length=80)
     is_admin: bool | None = None
     is_active: bool | None = None
+    account_type: Literal["staff", "requester"] | None = None
 
 
 @router.get("/users")
@@ -106,15 +109,21 @@ def create_invite(
         project_key=body.project_key,
         project_role=body.project_role,
         ip=ctx.ip,
+        account_type=body.account_type,
     )
     if settings.smtp_configured:
         where = f" to the {project.name} project" if project else ""
+        what = (
+            "the TaskHub help portal, where you can raise and follow requests"
+            if invite.account_type == "requester"
+            else f"TaskHub{where}, the team's work tracker"
+        )
         background.add_task(
             send_one,
             settings,
             invite.email,
             "You're invited to TaskHub",
-            f"{ctx.actor.display_name} invited you to TaskHub{where}, the team's work tracker.\n\n"
+            f"{ctx.actor.display_name} invited you to {what}.\n\n"
             f"Open this link within 72 hours to choose your password:\n\n{link}",
         )
     return {

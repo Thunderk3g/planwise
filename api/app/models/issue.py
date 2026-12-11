@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Computed,
     Date,
@@ -204,6 +205,8 @@ class Comment(Base):
     deleted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"))
     created_at: Mapped[datetime] = created_at_column()
     updated_at: Mapped[datetime] = updated_at_column()
+    # An internal note: a ticket's requester never sees it (docs/ticketing.md).
+    is_internal: Mapped[bool] = mapped_column(Boolean, server_default=text("false"))
 
 
 class Attachment(Base):

@@ -10,7 +10,7 @@ from app import cli
 from app.core.errors import AppError
 from app.db import Database
 from app.demo import seed_demo
-from app.models import Invite, Issue, Project, User
+from app.models import Invite, Issue, Project, ProjectMember, RequestType, Ticket, User
 
 
 def test_invite_admin_creates_the_feedback_project(
@@ -32,10 +32,23 @@ def test_create_user_checks_the_password(database: Database, db: Session) -> Non
         cli.create_user(database, "A@example.com", "A", "long enough password", admin=False)
 
 
+def test_create_user_can_make_a_requester(database: Database, db: Session) -> None:
+    cli.create_user(
+        database, "r@example.com", "R", "long enough password", admin=False, requester=True
+    )
+    assert db.scalar(select(User.account_type).where(User.email == "r@example.com")) == "requester"
+    with pytest.raises(SystemExit):
+        cli.create_user(
+            database, "s@example.com", "S", "long enough password", admin=True, requester=True
+        )
+
+
 def test_seed_demo_and_e2e_are_repeatable(database: Database, settings, db: Session) -> None:
-    seed_demo(settings, database, "demo password 1")
+    assert "demo-requester@example.com" in seed_demo(settings, database, "demo password 1")
     count = db.scalar(select(func.count()).select_from(Issue))
-    seed_demo(settings, database, "demo password 1")
+    assert db.scalar(select(func.count()).select_from(Ticket)) == 4
+    assert db.scalar(select(func.count()).select_from(RequestType)) == 3
+    assert "(0 new items)" in seed_demo(settings, database, "demo password 1")
     cli.seed_e2e(database)
     cli.seed_e2e(database)
     assert db.scalar(select(func.count()).select_from(Issue)) == count
@@ -91,3 +104,54 @@ def test_seed_load_gives_each_person_an_account(database: Database, db: Session)
     cli.seed_load(database, 3)
     emails = set(db.scalars(select(User.email).where(User.email.like("load-%"))))
     assert emails == {"load-01@example.com", "load-02@example.com", "load-03@example.com"}
+
+
+def test_the_demo_requester_sees_their_tickets_in_the_portal(
+    app, database: Database, settings, db: Session
+) -> None:
+    from tests.helpers import Api
+
+    seed_demo(settings, database, "demo password 1")
+    requester = Api(app)
+    assert requester.login("demo-requester@example.com", "demo password 1").status_code == 200
+    assert requester.user is not None and requester.user["account_type"] == "requester"
+    assert requester.get("/projects").status_code == 403
+
+    desks = requester.get("/portal/desks").json()
+    assert [d["key"] for d in desks] == ["OPS"]
+    assert len(desks[0]["request_types"]) == 3
+
+    tickets = {t["title"]: t for t in requester.get("/portal/tickets?state=all").json()}
+    assert len(tickets) == 4
+    assert len(requester.get("/portal/tickets").json()) == 3  # open only
+
+    fresh = tickets["Printer on the second floor jams every morning"]
+    assert fresh["status"]["category"] == "todo"
+    assert fresh["waiting_on"] == "agent"
+
+    mail = tickets["Email on my phone stopped syncing"]
+    assert mail["waiting_on"] == "requester"
+    detail = requester.get(f"/portal/tickets/{mail['key']}").json()
+    assert [c["is_agent"] for c in detail["comments"]] == [True]  # the internal note is hidden
+
+    headset = tickets["Order a headset for calls"]
+    assert headset["resolved"] is True
+    assert requester.get(f"/portal/tickets/{headset['key']}").json()["satisfaction"] == 5
+
+    # The agent sees the internal note and the SLA states in the queue.
+    agent = Api(app)
+    assert agent.login("chandra@example.com", "demo password 1").status_code == 200
+    comments = agent.get(f"/issues/{mail['key']}/comments").json()
+    assert [c["is_internal"] for c in comments] == [False, True]
+    queue = agent.get("/projects/OPS/queue?view=open").json()
+    assert len(queue["items"]) == 3
+    assert queue["counts"]["breached"] == 1
+    assert queue["counts"]["waiting_on_requester"] == 1
+    resolved = agent.get("/projects/OPS/queue?view=resolved").json()["items"]
+    assert len(resolved) == 1
+    assert resolved[0]["ticket"]["first_response"]["state"] == "met"
+    assert resolved[0]["ticket"]["resolution"]["state"] == "met"
+
+    # Not a member of the desk project.
+    requester_id = db.scalar(select(User.id).where(User.email == "demo-requester@example.com"))
+    assert db.scalar(select(ProjectMember).where(ProjectMember.user_id == requester_id)) is None

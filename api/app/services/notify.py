@@ -1,8 +1,8 @@
 """Notification rows (architecture.md 6.2). Only the worker's sweep sends email.
 
 Recipients are filtered here and again when anything is shown or sent: a person must be
-active and able to see the project (a member, or a global Admin). The person who made
-the change is never notified.
+active and able to see the project (a member, or a global Admin) or, for a ticket, be its
+requester. The person who made the change is never notified.
 """
 
 from __future__ import annotations
@@ -16,10 +16,14 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.config import Settings
-from app.models import Notification, NotificationPref, ProjectMember, User
+from app.models import Notification, NotificationPref, ProjectMember, Ticket, User
 from app.services.common import utcnow
 
-KINDS = ("assigned", "mentioned", "commented", "status_changed", "due_soon", "admin_alert")
+KINDS = (
+    "assigned", "mentioned", "commented", "status_changed", "due_soon", "admin_alert",
+    # Ticketing portal (docs/ticketing.md)
+    "ticket_created", "ticket_reply", "ticket_status", "sla_breached",
+)  # fmt: skip
 
 
 def email_state(settings: Settings, kind: str, mode: str | None, mentions_now: bool | None) -> str:
@@ -34,9 +38,13 @@ def email_state(settings: Settings, kind: str, mode: str | None, mentions_now: b
 
 
 def allowed_recipients(
-    db: Session, project_id: uuid.UUID | None, user_ids: set[uuid.UUID]
+    db: Session,
+    project_id: uuid.UUID | None,
+    user_ids: set[uuid.UUID],
+    ticket_issue_id: uuid.UUID | None = None,
 ) -> dict[uuid.UUID, tuple[str | None, bool | None]]:
-    """Active people who can see the project, with their email preferences."""
+    """Active people who can see the project (or raised the ticket `ticket_issue_id`), with
+    their email preferences."""
     if not user_ids:
         return {}
     rows = db.execute(
@@ -58,10 +66,15 @@ def allowed_recipients(
                 )
             )
         )
+    requester = (
+        db.scalar(select(Ticket.requester_id).where(Ticket.issue_id == ticket_issue_id))
+        if ticket_issue_id is not None
+        else None
+    )
     return {
         row.id: (row.email_mode, row.mentions_immediately)
         for row in rows
-        if project_id is None or row.is_admin or row.id in members
+        if project_id is None or row.is_admin or row.id in members or row.id == requester
     }
 
 
@@ -76,10 +89,13 @@ def notify(
     issue_id: uuid.UUID | None,
     payload: dict[str, Any],
     dedupe_key: str | None = None,
+    ticket_issue_id: uuid.UUID | None = None,
 ) -> int:
+    """Create notifications. `ticket_issue_id`: also allow the requester of that ticket, who
+    is usually not a project member."""
     assert kind in KINDS
     wanted = {r for r in recipients if r is not None and r != actor_id}
-    allowed = allowed_recipients(db, project_id, wanted)
+    allowed = allowed_recipients(db, project_id, wanted, ticket_issue_id)
     now = utcnow()
     created = 0
     for user_id, (mode, mentions_now) in allowed.items():
