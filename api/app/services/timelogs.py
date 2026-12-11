@@ -30,8 +30,11 @@ def _hours(value: Any) -> Decimal:
         hours = Decimal(str(value)).quantize(Decimal("0.01"))
     except (ArithmeticError, ValueError) as exc:
         raise field_error("hours", "Enter the hours as a number, like 1.5.") from exc
+    # Hours are kept to two decimal places: anything from 0.01 to 24 is taken (ten minutes
+    # worked out from a start and an end time is 0.17). The forms step in quarters of an
+    # hour, which is a help for typing and not a rule.
     if hours <= 0 or hours > 24:
-        raise field_error("hours", "Enter between 0.25 and 24 hours.")
+        raise field_error("hours", "Enter between 0.01 and 24 hours.")
     return hours
 
 

@@ -602,6 +602,37 @@ def test_a_time_log_cannot_be_changed_to_a_span_of_no_time(
     assert short.status_code == 200 and short.json()["hours"] == 0.02
 
 
+def test_hours_from_a_hundredth_to_24_are_taken_and_the_message_says_so(
+    app: FastAPI, lead: Api, people: dict[str, User]
+) -> None:
+    member = signed_in(app, people["member"])
+    item = task(lead, "Print flyers")
+    url = f"/issues/{item['key']}/time-logs"
+    for sent, kept in ((0.01, 0.01), (0.006, 0.01), (0.1, 0.1), (0.33, 0.33), (24, 24.0)):
+        log = member.post(url, json={"hours": sent, "log_date": str(TODAY - timedelta(days=1))})
+        assert log.status_code == 201, (sent, log.text)
+        assert log.json()["hours"] == kept
+        assert member.delete(f"/projects/MKT/time-logs/{log.json()['id']}").status_code == 204
+    kept_log = member.post(url, json={"hours": 2}).json()
+    cell = {"log_date": str(TODAY - timedelta(days=2))}
+    # Less than half a hundredth rounds to no time at all: the one case the message is for.
+    for refused in (
+        member.post(url, json={"hours": 0.004}),
+        member.patch(f"/projects/MKT/time-logs/{kept_log['id']}", json={"hours": 0.004}),
+        member.put(f"{url}/day", json={**cell, "hours": 0.004}),
+    ):
+        assert refused.status_code == 422, refused.text
+        assert refused.json()["error"]["details"]["fields"] == [
+            {"field": "hours", "problem": "Enter between 0.01 and 24 hours."}
+        ]
+    # Nothing and more than a day are refused before that, by the request's own limits.
+    for hours in (0, -1, 24.01, 30):
+        outside = member.post(url, json={"hours": hours})
+        assert outside.status_code == 422, hours
+        assert outside.json()["error"]["details"]["fields"][0]["field"] == "hours"
+    assert member.get(url).json()["total_hours"] == 2.0
+
+
 def test_a_status_change_locks_the_project_before_the_item(
     app: FastAPI, lead: Api, db: Session
 ) -> None:
