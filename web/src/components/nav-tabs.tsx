@@ -11,6 +11,11 @@ export type NavTab = {
   label: string;
   /** Current only on exactly this path, not on paths under it (a section's first tab). */
   exact?: boolean;
+  /**
+   * Say yourself whether this is the current tab, for tabs told apart by something other
+   * than the path (project settings: ?tab=members). Leave it out to go by the path.
+   */
+  current?: boolean;
 };
 
 /**
@@ -29,7 +34,7 @@ export function NavTabs({ label, tabs, className }: { label: string; tabs: NavTa
   return (
     <nav aria-label={label} data-slot="nav-tabs" className={cn("-mx-1 flex gap-0.5 overflow-x-auto border-b px-1 [scrollbar-width:thin] sm:gap-1", className)}>
       {tabs.map((tab) => {
-        const active = tab.exact ? pathname === tab.href : pathname === tab.href || pathname.startsWith(`${tab.href}/`);
+        const active = tab.current ?? (tab.exact ? pathname === tab.href : pathname === tab.href || pathname.startsWith(`${tab.href}/`));
         return (
           <Link
             key={tab.href}
