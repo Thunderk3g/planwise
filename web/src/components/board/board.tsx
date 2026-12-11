@@ -24,7 +24,7 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { refreshProgress } from "@/lib/progress";
 import Link from "next/link";
@@ -79,25 +79,34 @@ export function Board() {
   const wide = useWide();
   const [limit, setLimit] = useState(PAGE);
   const [showAll, setShowAll] = useState(false);
-  const etag = useRef<string | null>(null);
+  // One ETag per address asked for (limit and sprint choice are part of it): an ETag from
+  // one view must never be sent for another, or the server answers "unchanged" for a view
+  // this tab has never loaded.
+  const etags = useRef(new Map<string, string>());
   const queryKey = useMemo(() => ["board", project.key, limit, showAll] as const, [project.key, limit, showAll]);
 
   const board = useQuery({
     queryKey,
     queryFn: async () => {
-      const response = await request<Response>(
-        "GET",
-        `/projects/${project.key}/board?column_limit=${limit}&sprint=${showAll ? "all" : "active"}`,
-        { rawResponse: true, headers: etag.current ? { "If-None-Match": etag.current } : {} },
-      );
+      const path = `/projects/${project.key}/board?column_limit=${limit}&sprint=${showAll ? "all" : "active"}`;
+      // "If unchanged, send nothing" only makes sense when this view is already loaded.
+      const previous = queryClient.getQueryData<BoardData>(queryKey);
+      const known = previous ? etags.current.get(path) : undefined;
+      let response = await request<Response>("GET", path, { rawResponse: true, headers: known ? { "If-None-Match": known } : {} });
       if (response.status === 304) {
-        const previous = queryClient.getQueryData<BoardData>(queryKey);
         if (previous) return previous;
+        // Nothing to fall back on: ask again for the whole board.
+        response = await request<Response>("GET", path, { rawResponse: true });
       }
-      if (!response.ok && response.status !== 304) throw await toApiError(response);
-      etag.current = response.headers.get("etag");
+      if (!response.ok) throw await toApiError(response);
+      const tag = response.headers.get("etag");
+      if (tag) etags.current.set(path, tag);
+      else etags.current.delete(path);
       return (await response.json()) as BoardData;
     },
+    // "Load more" and the sprint switch ask for a different view: keep showing the cards
+    // already loaded until the new ones arrive, instead of the full "Loading" screen.
+    placeholderData: keepPreviousData,
     // Always ask the server when the board opens (an unchanged board costs a 304), so a
     // status changed on an item's page shows at once instead of after the next poll.
     staleTime: 0,
@@ -116,14 +125,6 @@ export function Board() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedColumn, setSelectedColumn] = useState<string | null>(null);
-
-  // Take the server's order whenever it changes, except in the middle of a drag.
-  useEffect(() => {
-    if (board.data && !activeId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setItems(itemsOf(board.data));
-    }
-  }, [board.data, activeId]);
 
   const issues = useMemo(() => new Map((board.data?.issues ?? []).map((i) => [i.id, i])), [board.data]);
 
@@ -150,12 +151,23 @@ export function Board() {
       if (board.data) setItems(itemsOf(board.data));
     },
     onSettled: () => {
-      etag.current = null;
+      etags.current.clear();
       void queryClient.invalidateQueries({ queryKey: ["board", project.key] });
       void queryClient.invalidateQueries({ queryKey: ["issues"] });
       refreshProgress(queryClient, project.key);
     },
   });
+
+  // Take the server's order whenever it changes, except in the middle of a drag and while a
+  // move is being saved: a poll that lands in between still has the old order and would
+  // snap the card back for a moment.
+  const saving = move.isPending;
+  useEffect(() => {
+    if (board.data && !activeId && !saving) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setItems(itemsOf(board.data));
+    }
+  }, [board.data, activeId, saving]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
