@@ -71,7 +71,14 @@ def _signed_in(
             plain_http=settings.plain_http,
         ),
     )
-    return service.me(db, settings, service.actor_for(sign_in))
+    body = service.me(db, settings, service.actor_for(sign_in))
+    # Give the database connection back now, in the thread that did the work. Otherwise it is
+    # held until the answer has been checked and the request torn down, and each of those
+    # steps waits for a free worker thread. In a wave of sign-ins every thread is waiting for
+    # one of the two password-hash slots, so finished sign-ins kept all the connections and
+    # the next ones failed with "no free database connection".
+    db.commit()
+    return body
 
 
 @router.post("/login")
@@ -111,7 +118,9 @@ def activity(ctx: Ctx = require("auth.activity")) -> dict[str, str]:
 
 @router.post("/password", status_code=204)
 def change_password(body: ChangePasswordIn, ctx: Ctx = require("auth.change_password")) -> Response:
-    service.change_password(ctx.db, ctx.actor, body.current_password, body.new_password)
+    service.change_password(
+        ctx.db, ctx.request.app.state.limiter, ctx.actor, body.current_password, body.new_password
+    )
     return Response(status_code=204)
 
 

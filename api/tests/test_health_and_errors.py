@@ -107,3 +107,30 @@ def test_docs_hidden_outside_development(app: FastAPI, authed) -> None:
 def test_docs_available_in_development() -> None:
     with TestClient(create_app(make_settings(planwise_env="development"))) as client:
         assert client.get("/api/v1/openapi.json").status_code == 200
+
+
+def test_a_server_with_no_free_connection_says_it_is_busy(
+    app: FastAPI, authed, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """All connections busy for the whole wait is overload, not a fault: 503 and "try again"
+    for a signed-in page, and the same when the sign-in check itself cannot get one."""
+    from sqlalchemy.exc import TimeoutError as PoolTimeout
+
+    from app.authz import policy
+    from app.db import POOL_WAIT_SECONDS
+
+    assert app.state.db.engine.pool.timeout() == POOL_WAIT_SECONDS <= 10
+    api = authed(app)
+    assert api.get("/api/v1/projects").status_code == 200
+
+    def busy(*_: object, **__: object) -> None:
+        raise PoolTimeout("QueuePool limit of size 5 overflow 2 reached")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(policy.Session, "execute", busy)
+        response = api.get("/api/v1/projects")
+    assert response.status_code == 503 and response.headers["retry-after"] == "5"
+    error = response.json()["error"]
+    assert error["code"] == "service_unavailable"
+    assert error["request_id"] == response.headers["x-request-id"]
+    assert api.get("/api/v1/projects").status_code == 200

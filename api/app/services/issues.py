@@ -838,6 +838,12 @@ def update_issue(ctx: Ctx, data: dict[str, Any]) -> tuple[Issue, dict[str, Any]]
     assert ctx.project is not None
     db = ctx.db
     project = ctx.project
+    if data.get("status_id"):
+        # A status change can need the project lock (a finished repeating task creates its
+        # next copy). Board moves, sprint completion and status deletion take the project
+        # lock first and then the item, so take them in the same order here: the other way
+        # round, two such requests can wait on each other until Postgres ends one of them.
+        lock_project(db, project.id)
     issue = lock_issue(db, ctx.resource)
     require_live(issue)
     actor_id = ctx.actor.user_id
@@ -1085,10 +1091,17 @@ SORTS: dict[str, tuple[Any, str]] = {
 
 
 def _decode_value(sort: str, raw: Any) -> Any:
+    """The cursor comes back from the browser, so its value is checked like any other input:
+    a wrong type must be a 422, not an error from the database."""
     if sort in ("updated", "created"):
         return datetime.fromisoformat(raw)
     if sort == "due":
         return date.fromisoformat(raw)
+    wanted = int if sort in ("key", "priority", "status") else str
+    if type(raw) is not wanted or (wanted is int and not -(2**31) <= raw < 2**31):
+        raise ValueError("wrong type")
+    if wanted is str and ("\x00" in raw or len(raw) > 1000):
+        raise ValueError("not a value this list produced")
     return raw
 
 
@@ -1103,8 +1116,8 @@ def decode_cursor(cursor: str, sort: str) -> tuple[Any, uuid.UUID]:
         name, value, issue_id = json.loads(base64.urlsafe_b64decode(padded))
         if name != sort:
             raise ValueError("sort changed")
-        return _decode_value(sort, value), uuid.UUID(issue_id)
-    except (ValueError, TypeError, json.JSONDecodeError) as exc:
+        return _decode_value(sort, value), uuid.UUID(str(issue_id))
+    except (ValueError, TypeError, UnicodeDecodeError) as exc:
         raise field_error("cursor", "This list changed. Reload the page.") from exc
 
 

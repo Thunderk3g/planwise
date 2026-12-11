@@ -133,11 +133,24 @@ def update_sprint(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
     return sprint_out(sprint)
 
 
+def _locked_sprint(ctx: Ctx) -> Sprint:
+    """The sprint as it is now, read under the project lock. The copy the permission check
+    loaded may be out of date by the time the lock is granted (someone else started,
+    completed or deleted the sprint while this request waited)."""
+    assert ctx.project is not None
+    lock_project(ctx.db, ctx.project.id)
+    sprint = ctx.db.execute(
+        select(Sprint).where(Sprint.id == ctx.resource.id).execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if sprint is None:
+        raise AppError("not_found")
+    return sprint
+
+
 def start_sprint(ctx: Ctx) -> dict[str, Any]:
     assert ctx.project is not None
     _require_enabled(ctx)
-    lock_project(ctx.db, ctx.project.id)
-    sprint: Sprint = ctx.resource
+    sprint = _locked_sprint(ctx)
     if sprint.state != "planned":
         raise AppError("conflict", message="Only a planned sprint can be started.")
     active = ctx.db.scalar(
@@ -156,8 +169,7 @@ def start_sprint(ctx: Ctx) -> dict[str, Any]:
 
 def complete_sprint(ctx: Ctx, carry_to: uuid.UUID | None) -> dict[str, Any]:
     assert ctx.project is not None
-    lock_project(ctx.db, ctx.project.id)
-    sprint: Sprint = ctx.resource
+    sprint = _locked_sprint(ctx)
     if sprint.state != "active":
         raise AppError("conflict", message="Only the active sprint can be completed.")
     target = None
@@ -195,7 +207,7 @@ def complete_sprint(ctx: Ctx, carry_to: uuid.UUID | None) -> dict[str, Any]:
 
 
 def delete_sprint(ctx: Ctx) -> None:
-    sprint: Sprint = ctx.resource
+    sprint = _locked_sprint(ctx)
     if sprint.state != "planned":
         raise AppError("conflict", message="Only a planned sprint can be deleted.")
     ctx.db.execute(update(Issue).where(Issue.sprint_id == sprint.id).values(sprint_id=None))

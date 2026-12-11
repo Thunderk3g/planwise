@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, true
 from sqlalchemy.orm import Session
 
 from app.authz import visible_project_ids
@@ -17,6 +17,8 @@ from app.services.issues import IssueFilters, filtered, issues_out
 from app.services.projects import list_projects
 from app.services.timelogs import _administered, week_start
 from app.services.trends import by_project, weekly
+
+RECENT = 12  # history entries shown on the home page
 
 
 def home(db: Session, actor: Actor, settings: Settings) -> dict[str, Any]:
@@ -73,14 +75,42 @@ def home(db: Session, actor: Actor, settings: Settings) -> dict[str, Any]:
         .limit(6)
     ).all()
 
+    # The newest history entries: the newest few of each project, then the newest of those.
+    # Sorting every entry of every visible project took most of this page's time, and the
+    # history only grows.
+    newest = (
+        select(IssueEvent.id, IssueEvent.created_at)
+        .join(Issue, Issue.id == IssueEvent.issue_id)
+        .where(IssueEvent.project_id == Project.id, Issue.deleted_at.is_(None))
+        .order_by(IssueEvent.created_at.desc())
+        .limit(RECENT)
+        .correlate(Project)
+        .lateral("newest")
+    )
+    recent_ids = db.scalars(
+        select(newest.c.id)
+        .select_from(Project)
+        .join(newest, true())
+        .where(Project.id.in_(visible))
+        .order_by(newest.c.created_at.desc())
+        .limit(RECENT)
+    ).all()
     events = db.execute(
-        select(IssueEvent, Issue, Project.key, User.display_name)
+        select(
+            IssueEvent.id,
+            IssueEvent.kind,
+            IssueEvent.field,
+            IssueEvent.created_at,
+            Issue.number,
+            Issue.title,
+            Project.key,
+            User.display_name,
+        )
         .join(Issue, Issue.id == IssueEvent.issue_id)
         .join(Project, Project.id == Issue.project_id)
         .outerjoin(User, User.id == IssueEvent.actor_id)
-        .where(IssueEvent.project_id.in_(visible), Issue.deleted_at.is_(None))
+        .where(IssueEvent.id.in_(recent_ids))
         .order_by(IssueEvent.created_at.desc())
-        .limit(12)
     ).all()
 
     projects = list_projects(db, actor, False)
@@ -116,13 +146,13 @@ def home(db: Session, actor: Actor, settings: Settings) -> dict[str, Any]:
         ],
         "recent": [
             {
-                "id": event.id,
-                "kind": event.kind,
-                "field": event.field,
-                "created_at": event.created_at,
+                "id": event_id,
+                "kind": kind,
+                "field": field,
+                "created_at": created_at,
                 "actor": actor_name,
-                "issue": {"key": f"{key}-{issue.number}", "title": issue.title},
+                "issue": {"key": f"{key}-{number}", "title": title},
             }
-            for event, issue, key, actor_name in events
+            for event_id, kind, field, created_at, number, title, key, actor_name in events
         ],
     }

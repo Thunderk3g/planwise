@@ -117,7 +117,7 @@ Each built image runs as a fixed non-root user ID. Postgres and Valkey run as th
 | backup | 512 MB | Briefly starts a scratch Postgres to verify each dump |
 | **Total of limits** | **≈3.2 GB** | The services stay well under their limits in normal use. The install creates a 2 GB swap file |
 
-Connection pools: api uses 5 connections plus 2 overflow per process (14 at most). The worker uses 3, migrate 2 and backup 2, for a total of 21 out of 40. The app's database role has `statement_timeout=15s` and `idle_in_transaction_session_timeout=60s`. `migrate` sets `lock_timeout=5s`. Postgres logs queries that take longer than 500 ms.
+Connection pools: api uses 5 connections plus 2 overflow per process (14 at most with the default 2 processes). The number of API processes and the pool are set with `API_WORKERS`, `DB_POOL_SIZE` and `DB_MAX_OVERFLOW` in `.env`; keep `API_WORKERS x (DB_POOL_SIZE + DB_MAX_OVERFLOW)` plus the 7 below under `max_connections`. The worker uses 3, migrate 2 and backup 2, for a total of 21 out of 40. The app's database role has `statement_timeout=15s` and `idle_in_transaction_session_timeout=60s`. `migrate` sets `lock_timeout=5s`. Postgres logs queries that take longer than 500 ms.
 
 ### 3.3 Backend structure
 
@@ -205,7 +205,14 @@ People who only file requests join as Members (O5). History records every change
 
 * **Client IP:** uvicorn trusts `X-Forwarded-For` only from Caddy's fixed address on the compose network (`--forwarded-allow-ips`).
 * **Per account:** 5 failed logins in 15 minutes locks the account. The message says when to try again ("Try again after 14:35"), and admins have a **Clear sign-in lock** action.
-* **Per IP and overall:** login slows down with increasing delays rather than blocking, so an office behind one public IP isn't locked out. A test checks that two users behind one IP can still sign in while a third user's attempts are failing.
+* **Per IP:** an address is slowed down, never locked out, so an office behind one public IP keeps working.
+  * 30 failed logins from one address in 15 minutes start a slow-down of 60 seconds for that address, and the count starts again. Each further slow-down within the hour is twice as long (120 s, 240 s, ...), up to 15 minutes.
+  * During a slow-down the address can still sign in every account that has signed in from it successfully in the last 30 days. Any other account gets 429 with `Retry-After` until the slow-down ends. So colleagues at their usual place are not held up by someone's typing mistakes or a broken script, while trying one password on many accounts from one address stays slow. The per-account lock applies as always.
+  * Valkey keys: `login:ipfail:<ip>` (count, 15 min), `login:ipstrikes:<ip>` (slow-downs this hour), `login:ipwait:<ip>` (the slow-down), `login:known:<ip>:<email>` (set on each successful login, 30 days).
+  * Tests check that people known at an address sign in while others' attempts from it are failing, and that an account new to the address waits.
+* **Password hashing and the database:** two password hashes run at a time per API process; the rest queue. No database connection is held while a request waits for or computes a hash (login, change password, accept invite, complete reset), so a wave of sign-ins cannot use up the connection pool.
+* **Change password:** 10 tries per person in 15 minutes, then 429 with `Retry-After`.
+* **When every database connection is busy:** a request waits up to 10 seconds for one, then gets 503 with `Retry-After: 5`.
 * **Writes:** a per-user write limit that normal use never reaches.
 * **Response:** 429 with `Retry-After`.
 * **When Valkey is down:** login fails closed with 503 "Try again in a minute", and write limits fail open.

@@ -11,7 +11,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.orm import Session
 
 from app.authz import Ctx, visible_project_ids
@@ -326,17 +326,17 @@ def decide(ctx: Ctx, approve: bool) -> dict[str, Any]:
 
 
 def hours_by_person(db: Session, project: Project) -> list[dict[str, Any]]:
-    """Logged hours per person, for the project dashboard."""
-    totals: dict[uuid.UUID, list[float]] = {}
-    for user_id, hours, billable in db.execute(
-        select(TimeLog.user_id, TimeLog.hours, TimeLog.is_billable).where(
-            TimeLog.project_id == project.id, counted_time()
+    """Logged hours per person, for the project dashboard. Summed in the database: a busy
+    project has tens of thousands of entries."""
+    hours = func.sum(TimeLog.hours)
+    totals: dict[uuid.UUID, tuple[float, float]] = {
+        user_id: (float(total), float(billable or 0))
+        for user_id, total, billable in db.execute(
+            select(TimeLog.user_id, hours, hours.filter(TimeLog.is_billable))
+            .where(TimeLog.project_id == project.id, counted_time())
+            .group_by(TimeLog.user_id)
         )
-    ):
-        entry = totals.setdefault(user_id, [0.0, 0.0])
-        entry[0] += float(hours)
-        if billable:
-            entry[1] += float(hours)
+    }
     users = users_by_id(db, set(totals))
     rows = [
         {

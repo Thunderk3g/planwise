@@ -233,6 +233,49 @@ def test_time_logs_timesheet_and_approval(
     assert lead.delete(f"/projects/MKT/time-logs/{own['id']}").status_code == 204
 
 
+def test_hours_by_person_are_summed_per_person(
+    app: FastAPI, lead: Api, people: dict[str, User]
+) -> None:
+    member = signed_in(app, people["member"])
+    item = task(lead, "Shared work")
+    url = f"/issues/{item['key']}/time-logs"
+    member.post(url, json={"hours": 2, "log_date": str(TODAY), "is_billable": False})
+    member.post(url, json={"hours": 1.5, "log_date": str(TODAY - timedelta(days=1))})
+    refused = member.post(url, json={"hours": 8, "log_date": str(TODAY - timedelta(days=2))})
+    lead.post(f"/projects/MKT/time-logs/{refused.json()['id']}/reject")
+    lead.post(url, json={"hours": 1.25, "log_date": str(TODAY)})
+
+    rows = lead.get("/projects/MKT/stats").json()["hours_by_person"]
+    assert [(r["user"]["display_name"], r["hours"], r["billable_hours"]) for r in rows] == [
+        ("Bikash Member", 3.5, 1.5),
+        ("Asha Lead", 1.25, 1.25),
+    ]
+
+
+def test_home_shows_the_newest_changes_across_projects(
+    lead: Api, db: Session, people: dict[str, User]
+) -> None:
+    """The newest twelve, whichever project they are in; never a deleted item's, never
+    another team's."""
+    make_project(db, "DEV", {people["lead"]: "member"})
+    old = [task(lead, f"Old {n}") for n in range(8)]
+    gone = task(lead, "Thrown away")
+    assert lead.delete(f"/issues/{gone['key']}").status_code == 200
+    new = []
+    for n in range(7):
+        created = lead.post("/projects/DEV/issues", json={"title": f"New {n}"})
+        assert created.status_code == 201, created.text
+        new.append(created.json())
+
+    recent = lead.get("/home").json()["recent"]
+    assert [r["issue"]["key"] for r in recent] == [i["key"] for i in reversed(new)] + [
+        i["key"] for i in reversed(old[3:])
+    ]
+    assert recent[0]["actor"] == "Asha Lead" and recent[0]["kind"] == "created"
+    assert recent[0]["issue"]["title"] == "New 6"
+    assert recent == sorted(recent, key=lambda r: r["created_at"], reverse=True)
+
+
 def test_rejected_time_does_not_count_as_logged(
     app: FastAPI, lead: Api, people: dict[str, User]
 ) -> None:
@@ -440,6 +483,32 @@ def test_a_rule_runs_when_a_task_reaches_a_status(
     assert task(lead, "Unassigned now")["assignee"] is None
     assert lead.delete(f"/projects/MKT/rules/{review.json()['id']}").status_code == 204
     assert len(lead.get("/projects/MKT/rules").json()) == 1
+
+
+def test_a_status_change_locks_the_project_before_the_item(
+    app: FastAPI, lead: Api, db: Session
+) -> None:
+    """The same order as a board move, so the two can never wait on each other."""
+    from sqlalchemy import event
+
+    item = task(lead, "Weekly report", recurrence={"unit": "week", "interval": 1})
+    locked: list[str] = []
+
+    def watch(_conn: Any, _cursor: Any, statement: str, *_rest: Any) -> None:
+        if "FOR UPDATE" in statement:
+            locked.append(statement.split("FROM ")[1].split()[0])
+
+    engine = app.state.db.engine
+    event.listen(engine, "before_cursor_execute", watch)
+    try:
+        done = lead.patch(f"/issues/{item['key']}", json={"status_id": status_id(db, "Done")})
+        assert done.status_code == 200
+        assert locked[:2] == ["projects", "issues"]
+        locked.clear()
+        assert lead.patch(f"/issues/{item['key']}", json={"priority": 1}).status_code == 200
+        assert locked == ["issues"]  # other edits leave the project alone
+    finally:
+        event.remove(engine, "before_cursor_execute", watch)
 
 
 def test_finishing_a_repeating_task_creates_the_next_one(lead: Api, db: Session) -> None:
