@@ -136,12 +136,13 @@ export function IssueView({ issueKey }: { issueKey: string }) {
             {hidden ? null : <FollowButton issue={issue} canWrite={canWrite} onSaved={setIssue} />}
           </div>
         </div>
-        {/* The side column. On a help-desk ticket the ticket panel sits above the Details, and the
-            column scrolls with the page: the two together are taller than most screens. */}
+        {/* The side column. On a help-desk ticket the ticket panel sits above the Details. It is
+            short (its extras fold away), so Status and Assignee stay on screen, and the column
+            stays in view like on any other item: it scrolls inside itself when it is taller. */}
         <div
           className={cn(
             "flex min-w-0 flex-col gap-4 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:self-start",
-            !issue.ticket && "lg:sticky lg:top-18 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:[scrollbar-width:thin]",
+            "lg:sticky lg:top-18 lg:max-h-[calc(100dvh-5.5rem)] lg:overflow-y-auto lg:[scrollbar-width:thin]",
           )}
         >
         {issue.ticket ? (
