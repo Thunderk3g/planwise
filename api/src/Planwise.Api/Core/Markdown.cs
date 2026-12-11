@@ -33,6 +33,8 @@ public static partial class Markdown
     private static partial Regex MentionSpanRe();
     [GeneratedRegex(@"(src|href)=""attachment:([0-9a-fA-F-]{36})""")]
     private static partial Regex AttachmentAttrRe();
+    [GeneratedRegex(@"<li>(<(?:p|h[1-6])>)")]
+    private static partial Regex ListItemBlockRe();
     [GeneratedRegex(@"^[0-9a-f-]{36}$")]
     private static partial Regex UserIdRe();
 
@@ -114,10 +116,17 @@ public static partial class Markdown
     {
         if (Cache.TryGetValue(source, out var cached)) return cached;
         var rendered = Markdig.Markdown.ToHtml(source, Pipeline);
+        // Written as the Python API's renderer wrote it: struck-out text in <s>, and a list
+        // item that starts with a paragraph or a heading opens on its own line. Raw HTML is
+        // off, so these tags can only have come from the renderer.
+        rendered = rendered.Replace("<del>", "<s>", StringComparison.Ordinal).Replace("</del>", "</s>", StringComparison.Ordinal);
+        rendered = ListItemBlockRe().Replace(rendered, "<li>\n$1");
         rendered = AttachmentAttrRe().Replace(rendered, m => $"{m.Groups[1].Value}=\"{AttachmentPath}{m.Groups[2].Value.ToLowerInvariant()}/content\"");
         rendered = MentionLinkRe().Replace(rendered, m => $"<span class=\"mention\" data-user-id=\"{m.Groups[1].Value.ToLowerInvariant()}\">@{m.Groups[2].Value}</span>");
         _sanitizer ??= CreateSanitizer();
+        // The rendered HTML ends with one line break, as every block the renderer writes does.
         var cleaned = _sanitizer.Sanitize(rendered).Trim();
+        if (cleaned.Length > 0) cleaned += "\n";
         if (Cache.Count >= CacheSize) Cache.Clear();
         Cache[source] = cleaned;
         return cleaned;

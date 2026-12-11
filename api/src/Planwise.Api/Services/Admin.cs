@@ -34,9 +34,9 @@ public static partial class Admin
                 ["display_name"] = u.DisplayName,
                 ["is_admin"] = u.IsAdmin,
                 ["is_active"] = u.IsActive,
-                ["ai_access"] = u.AiAccess,
                 ["account_type"] = u.AccountType,
                 ["client"] = Clients.Brief(u.ClientId is { } cid ? clients.GetValueOrDefault(cid) : null),
+                ["ai_access"] = u.AiAccess,
                 ["last_login_at"] = u.LastLoginAt,
                 ["created_at"] = u.CreatedAt,
                 ["deactivated_at"] = u.DeactivatedAt,
@@ -147,9 +147,9 @@ public static partial class Admin
             ["display_name"] = user.DisplayName,
             ["is_admin"] = user.IsAdmin,
             ["is_active"] = user.IsActive,
-            ["ai_access"] = user.AiAccess,
             ["account_type"] = user.AccountType,
             ["client"] = await Clients.BriefAsync(db, user.ClientId),
+            ["ai_access"] = user.AiAccess,
         };
     }
 

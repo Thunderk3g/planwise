@@ -45,7 +45,8 @@ public static partial class Planning
         // A parent's own estimate counts only when none of its sub-tasks carries one.
         var covered = tasks.Where(t => t.ParentTaskId is not null && t.EstimateHours is > 0 or < 0)
             .Select(t => t.ParentTaskId!.Value).ToHashSet();
-        var estimate = tasks.Where(t => t.EstimateHours is > 0 or < 0 && !covered.Contains(t.Id)).Sum(t => t.EstimateHours!.Value);
+        var estimated = tasks.Where(t => t.EstimateHours is > 0 or < 0 && !covered.Contains(t.Id)).ToList();
+        var estimate = estimated.Sum(t => t.EstimateHours!.Value);
         var dated = tasks.Where(t => t.StartDate is not null || t.DueDate is not null).ToList();
         var starts = dated.Select(t => (t.StartDate ?? t.DueDate)!.Value).ToList();
         var ends = dated.Select(t => (t.DueDate ?? t.StartDate)!.Value).ToList();
@@ -54,8 +55,9 @@ public static partial class Planning
             ["task_count"] = leaves.Count,
             ["done_count"] = done,
             ["percent_complete"] = leaves.Count > 0 ? (int)Math.Round(100.0 * done / leaves.Count, MidpointRounding.ToEven) : 0,
-            ["estimate_hours"] = Math.Round(estimate, 2),
-            ["logged_hours"] = Math.Round(tasks.Sum(t => t.LoggedHours), 2),
+            // With nothing to add up the total is a whole 0, not 0.0, as the Python API wrote it.
+            ["estimate_hours"] = estimated.Count == 0 ? (object)0 : Math.Round(estimate, 2),
+            ["logged_hours"] = tasks.Count == 0 ? (object)0 : Math.Round(tasks.Sum(t => t.LoggedHours), 2),
             ["start_date"] = starts.Count > 0 ? starts.Min() : null,
             ["end_date"] = ends.Count > 0 ? ends.Max() : null,
         };
@@ -188,8 +190,9 @@ public static partial class Planning
     public static async Task DeleteTaskListAsync(Ctx ctx)
     {
         var taskList = ctx.Res<TaskList>();
+        var now = DateTime.UtcNow;
         await ctx.Db.Issues.Where(i => i.TaskListId == taskList.Id)
-            .ExecuteUpdateAsync(s => s.SetProperty(i => i.TaskListId, (Guid?)null));
+            .ExecuteUpdateAsync(s => s.SetProperty(i => i.TaskListId, (Guid?)null).SetProperty(i => i.UpdatedAt, now));
         foreach (var tracked in ctx.Db.ChangeTracker.Entries<Issue>().Where(e => e.Entity.TaskListId == taskList.Id))
             tracked.Entity.TaskListId = null;
         ctx.Db.TaskLists.Remove(taskList);

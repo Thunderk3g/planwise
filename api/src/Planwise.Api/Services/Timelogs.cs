@@ -104,10 +104,12 @@ public static class Timelogs
     private static string Clock(TimeOnly time) => time.ToString("HH:mm", CultureInfo.InvariantCulture);
 
     /// <summary>The time of day of the work: start and end joined by a dash, "from 10:00", or "".</summary>
-    public static string WorkTime(TimeLog log)
+    public static string WorkTime(TimeLog log) => WorkTime(log.StartTime, log.EndTime);
+
+    public static string WorkTime(TimeOnly? startTime, TimeOnly? endTime)
     {
-        if (log.StartTime is not { } start) return "";
-        return log.EndTime is { } end ? $"{Clock(start)}\u2013{Clock(end)}" : $"from {Clock(start)}";
+        if (startTime is not { } start) return "";
+        return endTime is { } end ? $"{Clock(start)}\u2013{Clock(end)}" : $"from {Clock(start)}";
     }
 
     public static Dictionary<string, object?> LogOut(TimeLog log, User? user = null, object? issue = null)
@@ -192,6 +194,8 @@ public static class Timelogs
         var hoursGiven = data.Hours is not null;
         if (patch.Has("start_time") || patch.Has("end_time") || (hoursGiven && log.StartTime is not null))
             ApplyTimes(log, patch.Has("start_time"), data.StartTime, patch.Has("end_time"), data.EndTime, hoursGiven);
+        // A start and end less than a rounding step apart come to no time at all.
+        if (log.Hours <= 0) throw AppError.Field("end_time", "The end time must be after the start time.");
         if (patch.Has("note")) log.Note = Note(data.Note);
         if (log.Approval == "rejected")
         {
@@ -355,7 +359,7 @@ public static class Timelogs
         return new Dictionary<string, object?>
         {
             ["items"] = items,
-            ["total_hours"] = Math.Round(rows.Sum(r => (double)r.Log.Hours), 2),
+            ["total_hours"] = rows.Count == 0 ? (object)0 : Math.Round(rows.Sum(r => (double)r.Log.Hours), 2),
         };
     }
 

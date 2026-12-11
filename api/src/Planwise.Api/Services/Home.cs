@@ -76,7 +76,8 @@ public static class Home
             {
                 ["start"] = monday,
                 ["days"] = days.Select(d => new { date = d, hours = Math.Round(logged.GetValueOrDefault(d), 2) }).ToList(),
-                ["total"] = Math.Round(logged.Values.Sum(), 2),
+                // Nothing logged this week adds up to a whole 0, as the Python API wrote it.
+                ["total"] = logged.Count == 0 ? (object)0 : Math.Round(logged.Values.Sum(), 2),
             },
             ["trends"] = new Dictionary<string, object?>
             {
