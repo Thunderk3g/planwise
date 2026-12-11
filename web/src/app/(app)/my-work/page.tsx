@@ -1,10 +1,12 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { CircleCheckBigIcon } from "lucide-react";
 
-import { DueDate, IssueLink, PriorityIcon, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
-import { EmptyState, ErrorState, Loading, PageHeader } from "@/components/page";
+import { DueDate, IssueLink, PriorityLabel, RepeatIcon, StatusBadge, TypeIcon } from "@/components/issue/bits";
+import { EmptyState, ErrorState, ListSkeleton, PageHeader, Section } from "@/components/page";
 import { useMe } from "@/components/session";
+import { Badge } from "@/components/ui/badge";
 import { apiGet } from "@/lib/api";
 import type { Issue, MyWork } from "@/lib/types";
 
@@ -23,28 +25,38 @@ export default function MyWorkPage() {
     <>
       <PageHeader title="My work" description={`Hello ${first}. Here is what needs you.`} />
       {work.isPending ? (
-        <Loading />
+        <div className="grid gap-4 lg:grid-cols-2 2xl:grid-cols-3">
+          <ListSkeleton rows={4} />
+          <ListSkeleton rows={3} className="max-lg:hidden" />
+        </div>
       ) : work.error ? (
-        <ErrorState error={work.error} />
+        <ErrorState error={work.error} onRetry={() => void work.refetch()} />
       ) : SECTIONS.every((s) => work.data[s.key].length === 0) ? (
-        <EmptyState title="Nothing needs you right now">
-          Items assigned to you, or that you asked for, will show here. Use the Create button to ask a team for something.
+        <EmptyState icon={<CircleCheckBigIcon />} title="Nothing needs you right now">
+          Items assigned to you, or that you asked for, will show here. To ask a team for something, use the Create button at the top.
         </EmptyState>
       ) : (
         <div className="gap-4 lg:columns-2 2xl:columns-3">
           {SECTIONS.map((section) =>
             work.data[section.key].length ? (
-              <section key={section.key} aria-labelledby={`section-${section.key}`} className="mb-4 flex break-inside-avoid flex-col gap-2">
-                <h2 id={`section-${section.key}`} className="text-lg font-semibold">
-                  {section.title} <span className="text-sm font-normal text-muted-foreground">({work.data[section.key].length})</span>
-                </h2>
-                {section.hint ? <p className="text-sm text-muted-foreground">{section.hint}</p> : null}
+              <Section
+                key={section.key}
+                id={`section-${section.key}`}
+                className="mb-6 break-inside-avoid gap-2"
+                title={
+                  <>
+                    {section.title}
+                    <Badge variant={section.key === "overdue" ? "destructive" : "neutral"}>{work.data[section.key].length}</Badge>
+                  </>
+                }
+                description={section.hint || undefined}
+              >
                 <ul className="flex flex-col divide-y rounded-lg border bg-card">
                   {work.data[section.key].map((issue) => (
                     <WorkItem key={issue.id} issue={issue} />
                   ))}
                 </ul>
-              </section>
+              </Section>
             ) : null,
           )}
         </div>
@@ -55,21 +67,21 @@ export default function MyWorkPage() {
 
 function WorkItem({ issue }: { issue: Issue }) {
   return (
-    <li className="flex flex-col gap-1 px-3 py-2">
-      <div className="flex items-center gap-2 text-sm">
+    <li className="flex flex-col gap-1 px-3 py-2.5">
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <TypeIcon type={issue.type} />
-        <IssueLink issueKey={issue.key} className="font-mono text-muted-foreground" />
+        <IssueLink issueKey={issue.key} className="font-mono" />
         <RepeatIcon recurrence={issue.recurrence} />
-        <span className="text-muted-foreground">{issue.project.name}</span>
+        <span className="min-w-0 truncate">{issue.project.name}</span>
         <span className="ml-auto">
           <StatusBadge status={issue.status} />
         </span>
       </div>
-      <IssueLink issueKey={issue.key} className="font-medium">
+      <IssueLink issueKey={issue.key} className="text-sm font-medium break-words">
         {issue.title}
       </IssueLink>
-      <div className="flex items-center gap-3 text-sm">
-        <PriorityIcon priority={issue.priority} />
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+        <PriorityLabel priority={issue.priority} className="text-muted-foreground" />
         <DueDate due={issue.due_date} category={issue.status.category} />
       </div>
     </li>
