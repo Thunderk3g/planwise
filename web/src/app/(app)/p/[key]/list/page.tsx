@@ -29,7 +29,8 @@ export default function ListPage() {
         params={params}
         sort={sort}
         onSort={(next) => set({ sort: next })}
-        empty={<NoIssues filtered={active} />}
+        caption={`Items in ${project.name}, with their status, assignee, priority and due date`}
+        empty={<NoIssues filtered={active} onClear={() => set(Object.fromEntries(FILTER_KEYS.filter((k) => k !== "sort").map((k) => [k, null])))} />}
       />
     </>
   );
