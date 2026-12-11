@@ -123,7 +123,8 @@ def _count_attempt(db: Database, meeting_id: uuid.UUID) -> int:
                 .where(Meeting.id == meeting_id)
                 .values(attempts=Meeting.attempts + 1)
                 .returning(Meeting.attempts)
-            ).scalar_one()
+            ).scalar_one_or_none()
+            or 0  # the meeting was deleted while a step ran: nothing left to count or fail
         )
 
 
@@ -150,8 +151,13 @@ def _join_parts(folder: Path) -> Path:
     return source
 
 
-def convert(folder: Path, beat: Beat) -> None:
-    """One ffmpeg run: a compact master for playback, and 16 kHz mono WAV pieces."""
+def convert(folder: Path, beat: Beat, max_seconds: int) -> None:
+    """One ffmpeg run: a compact master for playback, and 16 kHz mono WAV pieces.
+
+    Both outputs stop one piece past the longest meeting allowed: enough for the caller to
+    see that the recording is too long, without writing it all out first. A small file can
+    hold days of near-silence, and the pieces are uncompressed (115 MB an hour)."""
+    limit = str(max_seconds + service.PIECE_SECONDS)
     source = _join_parts(folder)
     pieces = folder / "pieces"
     shutil.rmtree(pieces, ignore_errors=True)
@@ -159,9 +165,9 @@ def convert(folder: Path, beat: Beat) -> None:
     command = [
         ffmpeg_exe(), "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
         "-protocol_whitelist", "file", "-i", str(source),
-        "-map", "0:a:0", "-vn", "-ac", "1", "-c:a", "libopus", "-b:a", "32k",
+        "-map", "0:a:0", "-vn", "-ac", "1", "-c:a", "libopus", "-b:a", "32k", "-t", limit,
         str(folder / "master.webm"),
-        "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
+        "-map", "0:a:0", "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", "-t", limit,
         "-f", "segment", "-segment_time", str(service.PIECE_SECONDS),
         str(pieces / "p_%05d.wav"),
     ]  # fmt: skip
@@ -198,14 +204,19 @@ def _wav_seconds(path: Path) -> float:
 def _audio(db: Database, settings: Settings, meeting_id: uuid.UUID, beat: Beat) -> None:
     folder = service.folder(settings, meeting_id)
     folder.mkdir(parents=True, exist_ok=True)
-    convert(folder, beat)
+    convert(folder, beat, settings.meeting_max_seconds)
     files = sorted((folder / "pieces").glob("p_*.wav"))
     seconds = round(sum(_wav_seconds(path) for path in files))
-    if not files or seconds < 2:
+    if not files or seconds < 2 or seconds > settings.meeting_max_seconds:
+        # Nothing here will be used again (the upload is gone once it is converted), and
+        # nothing else removes the files of a meeting that failed.
+        service.delete_files(settings, meeting_id)
+        if seconds > settings.meeting_max_seconds:
+            hours = settings.meeting_max_seconds // 3600
+            raise Fail(
+                "too_long", f"A meeting can be up to {hours} hours long. Split the recording."
+            )
         raise Fail("no_speech", "There is no sound in this recording.")
-    if seconds > settings.meeting_max_seconds:
-        hours = settings.meeting_max_seconds // 3600
-        raise Fail("too_long", f"A meeting can be up to {hours} hours long. Split the recording.")
     with db.session() as session, session.begin():
         session.execute(delete(MeetingPiece).where(MeetingPiece.meeting_id == meeting_id))
         session.add_all(

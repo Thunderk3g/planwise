@@ -651,6 +651,47 @@ def test_unreadable_answer_and_bad_audio(
     assert result["status"] == "failed" and result["error_code"] in ("bad_audio", "no_speech")
 
 
+def test_a_recording_that_is_too_long_is_not_written_out_in_full(
+    team: dict[str, Any], database: Database, settings: Settings, tmp_path: Path
+) -> None:
+    """A small file can hold days of sound. Conversion stops one piece past the limit, the
+    person is told, and the pieces do not stay on the disk."""
+    parts = tmp_path / "parts"
+    parts.mkdir()
+    (parts / "00000.part").write_bytes(tone(100))
+    job.convert(tmp_path, lambda: None, 30)
+    written = sum(job._wav_seconds(p) for p in (tmp_path / "pieces").glob("p_*.wav"))
+    assert 30 < written <= 30 + service.PIECE_SECONDS + 1
+
+    admin: Api = team["admin"]
+    set_up(admin)
+    meeting_id = upload(admin, tone(100))
+    short = settings.model_copy(update={"meeting_max_seconds": 30})
+    assert job.run_slice(database, short) is True
+    result = admin.get(f"/projects/MKT/meetings/{meeting_id}").json()
+    assert (result["status"], result["error_code"]) == ("failed", "too_long")
+    assert not service.folder(settings, uuid.UUID(meeting_id)).exists()
+
+
+def test_a_meeting_deleted_while_a_step_runs_ends_quietly(
+    team: dict[str, Any], database: Database, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    admin: Api = team["admin"]
+    set_up(admin)
+    meeting_id = upload(admin, tone(5))
+
+    answers: list[int] = []
+
+    def deleted_meanwhile(*_: Any) -> None:
+        answers.append(admin.delete(f"/projects/MKT/meetings/{meeting_id}").status_code)
+        raise RuntimeError("the files went away")
+
+    monkeypatch.setattr(job, "_audio", deleted_meanwhile)
+    assert job.run_slice(database, settings) is True
+    assert answers == [204]
+    assert job.run_slice(database, settings) is False
+
+
 def test_speech_failures(
     team: dict[str, Any], database: Database, settings: Settings, outside: Outside
 ) -> None:
