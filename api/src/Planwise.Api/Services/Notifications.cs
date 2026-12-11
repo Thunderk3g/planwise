@@ -44,6 +44,11 @@ public static class Notifications
             case "commented": return $"{actor} commented on {key}: {title}";
             case "status_changed": return $"{actor} moved {key} to {Get(payload, "status", "a new status")}: {title}";
             case "due_soon": return $"{key} is due {Get(payload, "due_label", "soon")}: {title}";
+            case "calendar_reminder":
+            {
+                var where = Get(payload, "project_name", "your project");
+                return $"Reminder: {Get(payload, "title", "")} ({Get(payload, "when", "today")}) in {where}";
+            }
             case "admin_alert":
                 var check = Get(payload, "title", "a check");
                 return $"Status page: {check} needs attention. {Get(payload, "summary", "")}".Trim();
@@ -81,6 +86,8 @@ public static class Notifications
     public static string LinkFor(string kind, JsonObject payload, bool recipientIsRequester = false)
     {
         if (kind == "admin_alert") return "/admin/status";
+        if (kind == "calendar_reminder" && Get(payload, "project_key") is { Length: > 0 } projectKey)
+            return $"/p/{projectKey}/calendar";
         var key = Get(payload, "issue_key");
         if (string.IsNullOrEmpty(key)) return recipientIsRequester ? "/portal" : "/";
         return RequesterKinds.Contains(kind) || recipientIsRequester ? $"/portal/t/{key}" : $"/i/{key}";

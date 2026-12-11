@@ -100,6 +100,7 @@ public static class ApiApp
         IssuesEndpoints.Map(api);
         CollabEndpoints.Map(api);
         SearchEndpoints.Map(api);
+        CalendarEndpoints.Map(api);
         NotificationsEndpoints.Map(api);
         ReportsEndpoints.Map(api);
         PlanningEndpoints.Map(api);

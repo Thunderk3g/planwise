@@ -18,6 +18,7 @@ public static class Notify
     public static readonly HashSet<string> Kinds =
     [
         "assigned", "mentioned", "commented", "status_changed", "due_soon", "admin_alert",
+        "calendar_reminder",
         // Ticketing portal
         "ticket_created", "ticket_reply", "ticket_status", "sla_breached",
     ];
