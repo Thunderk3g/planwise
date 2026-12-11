@@ -3,9 +3,14 @@
 /**
  * Small charts for the dashboards, drawn with plain elements so they follow the theme.
  * Columns grow from one baseline with 4px rounded tops; touching parts are split by a 2px
- * gap; each chart has a legend when it shows more than one series, values in a tooltip on
- * hover or focus, and a text summary for screen readers. Colours come from the --chart-*
- * variables in globals.css, checked for colour-blind separation in light and dark.
+ * gap; each chart has a legend when it shows more than one series and values in a tooltip
+ * on hover or focus. Colours are the theme's chart tokens (--chart-1 to --chart-5 in
+ * globals.css), checked for colour-blind separation in light and dark.
+ *
+ * Without sight: a ColumnChart is a group named by `label`; each column group is a button
+ * whose name says its label and every value ("12 Oct: Created 3, Finished 2"), so the
+ * figures can be read one by one or reached with Tab. A StackedBars row is an image whose
+ * name lists its parts.
  */
 import Link from "next/link";
 import { useState } from "react";
@@ -26,7 +31,7 @@ export function Legend({ series, className }: { series: Series[]; className?: st
     <ul className={cn("flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground", className)}>
       {series.map((s) => (
         <li key={s.key} className="flex items-center gap-1.5">
-          <span aria-hidden className="size-2.5 rounded-sm" style={{ background: s.color }} />
+          <span aria-hidden className="size-2.5 shrink-0 rounded-[3px]" style={{ background: s.color }} />
           {s.label}
         </li>
       ))}
@@ -39,7 +44,7 @@ function Tooltip({ tip }: { tip: Tip }) {
   return (
     <div
       role="presentation"
-      className="pointer-events-none absolute z-10 min-w-32 -translate-x-1/2 -translate-y-full rounded-md border bg-card px-2.5 py-1.5 text-xs shadow-lg"
+      className="pointer-events-none absolute z-10 min-w-32 -translate-x-1/2 -translate-y-full rounded-md border bg-popover px-2.5 py-1.5 text-xs text-popover-foreground shadow-md"
       style={{ left: tip.x, top: tip.y - 6 }}
     >
       <div className="font-semibold">{tip.title}</div>
@@ -90,14 +95,12 @@ export function ColumnChart({
       lines: series.map((s) => `${s.label}: ${format(d.values[s.key] ?? 0)}`),
     });
   };
-  const summary = data
-    .map((d) => `${d.label}: ${series.map((s) => `${s.label} ${format(d.values[s.key] ?? 0)}`).join(", ")}`)
-    .join("; ");
   return (
     <div className="@container flex flex-col gap-2">
       {series.length > 1 ? <Legend series={series} /> : null}
       <div className="relative" data-chart onMouseLeave={() => setTip(null)}>
-        <div role="img" aria-label={`${label}. ${summary}`} className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-1.5">
+        {/* A group, not an image: the columns inside are buttons, and an image hides what is inside it. */}
+        <div role="group" aria-label={label} className="grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-1.5">
           <div className="relative text-right text-[11px] tabular-nums text-muted-foreground" style={{ height }} aria-hidden>
             {ticks.map((t, i) => (
               <span key={i} className="absolute right-0 -translate-y-1/2" style={{ top: `${(i / 2) * 100}%` }}>
@@ -114,7 +117,7 @@ export function ColumnChart({
                 <button
                   key={d.label}
                   type="button"
-                  className="group flex h-full flex-1 items-end justify-center gap-0.5 rounded-sm outline-none hover:bg-muted/60 focus-visible:bg-muted/60"
+                  className="group flex h-full flex-1 items-end justify-center gap-0.5 rounded-sm outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-[3px] focus-visible:ring-ring/50"
                   aria-label={`${d.label}: ${series.map((s) => `${s.label} ${format(d.values[s.key] ?? 0)}`).join(", ")}`}
                   onMouseEnter={(e) => show(e.currentTarget, d)}
                   onFocus={(e) => show(e.currentTarget, d)}
@@ -175,7 +178,7 @@ export function StackedBars({
             return (
               <li key={row.label} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 text-sm sm:grid-cols-[minmax(6rem,10rem)_1fr_auto]">
                 {row.href ? (
-                  <Link href={row.href} className="truncate font-medium hover:underline" title={row.label}>
+                  <Link href={row.href} className="truncate rounded-sm font-medium outline-none hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50" title={row.label}>
                     {row.label}
                   </Link>
                 ) : (
@@ -223,15 +226,18 @@ export function StackedBars({
   );
 }
 
+// Series colours are the theme's chart tokens, one meaning each wherever a chart is drawn:
+// --chart-1 (blue) = in progress or created, --chart-2 (green) = done, finished or hours,
+// --chart-3 (grey) = not started.
 export const STATUS_PARTS: Series[] = [
-  { key: "todo", label: "To do", color: "var(--chart-grey)" },
-  { key: "in_progress", label: "In progress", color: "var(--chart-blue)" },
-  { key: "done", label: "Done", color: "var(--chart-green)" },
+  { key: "todo", label: "To do", color: "var(--chart-3)" },
+  { key: "in_progress", label: "In progress", color: "var(--chart-1)" },
+  { key: "done", label: "Done", color: "var(--chart-2)" },
 ];
 
 export const FLOW_SERIES: Series[] = [
-  { key: "created", label: "Created", color: "var(--chart-blue)" },
-  { key: "finished", label: "Finished", color: "var(--chart-green)" },
+  { key: "created", label: "Created", color: "var(--chart-1)" },
+  { key: "finished", label: "Finished", color: "var(--chart-2)" },
 ];
 
-export const HOURS_SERIES: Series[] = [{ key: "hours", label: "Hours", color: "var(--chart-green)" }];
+export const HOURS_SERIES: Series[] = [{ key: "hours", label: "Hours", color: "var(--chart-2)" }];
