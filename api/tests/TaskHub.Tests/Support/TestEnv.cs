@@ -194,6 +194,8 @@ public static class Factories
             AccountType = accountType,
         };
         db.Users.Add(user);
+        // No relationship is mapped, so EF doesn't order the inserts: save the user first.
+        await db.SaveChangesAsync();
         db.NotificationPrefs.Add(new NotificationPref { UserId = user.Id });
         await db.SaveChangesAsync();
         return user;
