@@ -99,6 +99,8 @@ function SearchBox({ value, onChange }: { value: string; onChange: (value: strin
       setText(value);
     }
   }, [value]);
+  // A search still waiting when the person leaves must not pull them back to this page.
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const schedule = (next: string) => {
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {

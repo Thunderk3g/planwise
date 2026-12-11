@@ -115,7 +115,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const loadError = meQuery.error;
   useEffect(() => {
     if (loadError instanceof ApiError && loadError.status === 401 && !me) {
-      router.replace(`/login?next=${encodeURIComponent(pathname)}`);
+      // With the query string, so filters in the address are still there after signing in.
+      router.replace(`/login?next=${encodeURIComponent(pathname + window.location.search)}`);
     }
   }, [loadError, me, pathname, router]);
 
