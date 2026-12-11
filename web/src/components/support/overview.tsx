@@ -1,11 +1,12 @@
 "use client";
 
 /** Support overview: tickets by client, status and desk (docs/support-operations.md 5). */
-import { useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { Fragment, useState } from "react";
 
 import { IssueLink, Person, StatusBadge } from "@/components/issue/bits";
+import { useUrlFilters } from "@/components/issue/filters";
 import { EmptyState, ErrorState, Loading, StatStrip } from "@/components/page";
 import { DateFilter, NumberCell, useDesks, useOverview, type Desk } from "@/components/support/shared";
 import { SlaBadge } from "@/components/tickets/bits";
@@ -14,12 +15,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiGet } from "@/lib/api";
-import { NO_CLIENT, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
-import type { ClientRef, QueuePage, SupportOverview, TicketCounts } from "@/lib/types";
+import { NO_CLIENT, SUPPORT_LEVELS, clientName, urlDay } from "@/lib/tickets";
+import type { ClientRef, ClientTickets as ClientTicketsAnswer, QueueItem, SupportOverview, TicketCounts } from "@/lib/types";
 
 export function OverviewTab() {
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
+  // In the address, so a link to these dates opens these dates and a reload keeps them.
+  const { values, set } = useUrlFilters(["from", "to"]);
+  const from = urlDay(values.from);
+  const to = urlDay(values.to);
+  const setFrom = (day: string) => set({ from: day });
+  const setTo = (day: string) => set({ to: day });
   const badRange = !!from && !!to && from > to;
   const overview = useOverview(from, to, !badRange);
 
@@ -32,10 +37,7 @@ export function OverviewTab() {
           <Button
             variant="ghost"
             size="sm"
-            onClick={() => {
-              setFrom("");
-              setTo("");
-            }}
+            onClick={() => set({ from: null, to: null })}
           >
             All dates
           </Button>
@@ -171,30 +173,24 @@ function ByClient({ rows }: { rows: SupportOverview["by_client"] }) {
   );
 }
 
-/** The client's open tickets on each desk, from the desks' queues. */
+/** The client's open tickets on each desk: one request, whatever the number of desks. */
 function ClientTickets({ client }: { client: ClientRef | null }) {
-  const { desks, isPending: desksPending } = useDesks();
+  const { desks } = useDesks();
   const clientId = clientParam(client);
-  const queues = useQueries({
-    queries: desks.map((desk) => ({
-      // Not the queue page's key: that one holds infinite-query pages.
-      queryKey: ["support", "client-queue", desk.key, clientId],
-      queryFn: () =>
-        apiGet<QueuePage>(`/projects/${encodeURIComponent(desk.key)}/queue?${new URLSearchParams({ view: "open", client_id: clientId }).toString()}`),
-    })),
+  const tickets = useQuery({
+    queryKey: ["support", "client-tickets", clientId],
+    queryFn: () => apiGet<ClientTicketsAnswer>(`/support/client-tickets?${new URLSearchParams({ client_id: clientId }).toString()}`),
   });
-  const loading = desksPending || queues.some((q) => q.isPending);
-  const withTickets = desks
-    .map((desk, i) => ({ desk, query: queues[i] }))
-    .filter(({ query }) => query.error || (query.data && query.data.items.length > 0));
+  const loading = tickets.isPending;
+  const withTickets = tickets.data?.desks ?? [];
 
   return (
     <div className="flex flex-col gap-3">
       <h3 className="font-semibold">Open tickets for {clientName(client)}</h3>
-      {withTickets.map(({ desk, query }) => (
-        <DeskTickets key={desk.key} desk={desk} clientId={clientId} page={query.data} error={query.error} />
+      {withTickets.map(({ project, items, more }) => (
+        <DeskTickets key={project.key} desk={project} clientId={clientId} items={items} more={more} />
       ))}
-      {loading ? <Loading label="Loading the desks’ queues…" /> : withTickets.length === 0 ? (
+      {loading ? <Loading label="Loading the desks’ queues…" /> : tickets.error ? <ErrorState error={tickets.error} /> : withTickets.length === 0 ? (
         <p className="text-sm text-muted-foreground">No open tickets right now.</p>
       ) : null}
       <p className="text-xs text-muted-foreground">
@@ -218,8 +214,7 @@ function ClientTickets({ client }: { client: ClientRef | null }) {
   );
 }
 
-function DeskTickets({ desk, clientId, page, error }: { desk: Desk; clientId: string; page?: QueuePage; error: unknown }) {
-  const more = !!page?.next_cursor;
+function DeskTickets({ desk, clientId, items, more }: { desk: Desk; clientId: string; items: QueueItem[]; more: boolean }) {
   return (
     <section aria-label={`${desk.name} tickets`} className="flex flex-col gap-1.5">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -228,27 +223,23 @@ function DeskTickets({ desk, clientId, page, error }: { desk: Desk; clientId: st
           {more ? "See all in the queue" : "Open in the queue"}
         </Link>
       </div>
-      {error ? (
-        <ErrorState error={error} />
-      ) : (
-        <ul className="flex flex-col divide-y rounded-md border bg-card">
-          {page?.items.map(({ issue, ticket }) => (
-            <li key={issue.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
-              <span className="font-mono text-muted-foreground">{issue.key}</span>
-              <IssueLink issueKey={issue.key} className="min-w-0 flex-1 font-medium">
-                {issue.title}
-              </IssueLink>
-              <Badge>{ticket.level}</Badge>
-              <StatusBadge status={issue.status} />
-              <SlaBadge name="first_response" target={ticket.first_response} compact />
-              <SlaBadge name="resolution" target={ticket.resolution} compact />
-              <span className="w-36 truncate">
-                <Person person={issue.assignee} />
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
+      <ul className="flex flex-col divide-y rounded-md border bg-card">
+        {items.map(({ issue, ticket }) => (
+          <li key={issue.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+            <span className="font-mono text-muted-foreground">{issue.key}</span>
+            <IssueLink issueKey={issue.key} className="min-w-0 flex-1 font-medium">
+              {issue.title}
+            </IssueLink>
+            <Badge>{ticket.level}</Badge>
+            <StatusBadge status={issue.status} />
+            <SlaBadge name="first_response" target={ticket.first_response} compact />
+            <SlaBadge name="resolution" target={ticket.resolution} compact />
+            <span className="w-36 truncate">
+              <Person person={issue.assignee} />
+            </span>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }

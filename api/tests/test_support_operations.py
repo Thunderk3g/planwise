@@ -739,6 +739,112 @@ def test_the_overview_lists_desks_without_tickets(app: FastAPI, db: Session) -> 
     ]
 
 
+def second_desk(app: FastAPI, db: Session) -> tuple[Api, str]:
+    """A desk the agent is not a member of: its lead's session and its request type."""
+    hr_lead = make_user(db, "hr@example.com", "Hari HR")
+    make_project(db, "HR", {hr_lead: "admin"}, name="People help")
+    hr_api = signed_in(app, hr_lead)
+    ok(hr_api.patch("/projects/HR/service-desk", json={"enabled": True}))
+    hr_type = ok(hr_api.post("/projects/HR/request-types", json={"name": "Payslip"}), 201)
+    return hr_api, hr_type["id"]
+
+
+def test_the_desks_list_names_the_desks_a_person_can_see(app: FastAPI, db: Session) -> None:
+    desk = set_up(app, db)
+    hr_api, hr_type = second_desk(app, db)
+    # A plain project is not a desk; a desk whose portal was turned off after tickets were
+    # raised still is one; so is an archived desk with tickets.
+    make_project(db, "APP", {desk.agent: "member"}, name="App build")
+    make_project(db, "OLD", {desk.agent: "admin"}, name="alpha desk")
+    ok(desk.agent_api.patch("/projects/OLD/service-desk", json={"enabled": True}))
+    old_type = ok(desk.agent_api.post("/projects/OLD/request-types", json={"name": "Any"}), 201)
+    raise_ticket(desk.requester_api, old_type["id"], "Before it closed", "OLD")
+    ok(desk.agent_api.patch("/projects/OLD/service-desk", json={"enabled": False}))
+
+    assert ok(desk.agent_api.get("/support/desks")) == [
+        {"key": "OLD", "name": "alpha desk"},
+        {"key": "IT", "name": "IT help"},
+    ]
+    assert ok(hr_api.get("/support/desks")) == [{"key": "HR", "name": "People help"}]
+    assert [d["key"] for d in ok(desk.boss_api.get("/support/desks"))] == ["OLD", "IT", "HR"]
+    # The same desks as the overview lists.
+    overview = ok(desk.boss_api.get("/support/overview"))
+    assert [d["project"]["key"] for d in overview["by_desk"]] == ["OLD", "IT", "HR"]
+
+    outsider = signed_in(app, make_user(db, "outsider@example.com"))
+    assert ok(outsider.get("/support/desks")) == []
+    assert desk.requester_api.get("/support/desks").status_code == 403
+    raise_ticket(desk.requester_api, hr_type, "Payslip missing", "HR")
+    assert [d["key"] for d in ok(desk.agent_api.get("/support/desks"))] == ["OLD", "IT"]
+
+
+def test_a_clients_open_tickets_on_every_desk_come_in_one_answer(
+    app: FastAPI, db: Session, database: Database
+) -> None:
+    desk = set_up(app, db)
+    hr_api, hr_type = second_desk(app, db)
+    acme = make_client(db, "Acme")
+    beta = make_client(db, "Beta")
+    for n in range(1, 6):
+        raise_ticket(desk.requester_api, desk.type_id, f"IT {n}")
+    raise_ticket(desk.requester_api, hr_type, "Payslip missing", "HR")
+    for key in ("IT-1", "IT-2", "IT-3", "IT-5"):
+        ok(desk.agent_api.patch(f"/issues/{key}/ticket", json={"client_id": str(acme.id)}))
+    ok(desk.agent_api.patch("/issues/IT-4/ticket", json={"client_id": str(beta.id)}))
+    ok(hr_api.patch("/issues/HR-1/ticket", json={"client_id": str(acme.id)}))
+    # IT-3 is resolved and IT-5 deleted: neither is an open ticket. IT-2 is due before IT-1.
+    done = statuses(db, desk.project)["Done"]
+    ok(desk.agent_api.patch("/issues/IT-3", json={"status_id": str(done.id)}))
+    edit(database, "IT-5", lambda _, issue: setattr(issue, "deleted_at", datetime.now(UTC)))
+    edit(
+        database,
+        "IT-2",
+        lambda ticket, _: setattr(
+            ticket, "first_response_due_at", datetime.now(UTC) - timedelta(hours=1)
+        ),
+    )
+
+    def keys(api: Api, query: str) -> dict[str, list[str]]:
+        answer = ok(api.get(f"/support/client-tickets?{query}"))
+        return {
+            d["project"]["key"]: [i["issue"]["key"] for i in d["items"]] for d in answer["desks"]
+        }
+
+    # The agent sees their own desk only, in the queue's order; a global admin both desks.
+    assert keys(desk.agent_api, f"client_id={acme.id}") == {"IT": ["IT-2", "IT-1"]}
+    assert keys(desk.boss_api, f"client_id={acme.id}") == {"IT": ["IT-2", "IT-1"], "HR": ["HR-1"]}
+    assert keys(desk.agent_api, f"client_id={beta.id}") == {"IT": ["IT-4"]}
+    assert keys(desk.agent_api, "client_id=none") == {}
+    ok(desk.agent_api.patch("/issues/IT-4/ticket", json={"client_id": None}))
+    assert keys(desk.agent_api, "client_id=none") == {"IT": ["IT-4"]}
+    assert keys(desk.agent_api, f"client_id={uuid.uuid4()}") == {}
+
+    # The items are the queue's items, and the desks come by name.
+    answer = ok(desk.boss_api.get(f"/support/client-tickets?client_id={acme.id}"))
+    assert [d["project"] for d in answer["desks"]] == [
+        {"key": "IT", "name": "IT help"},
+        {"key": "HR", "name": "People help"},
+    ]
+    assert [d["more"] for d in answer["desks"]] == [False, False]
+    queue = ok(desk.agent_api.get(f"/projects/IT/queue?view=open&client_id={acme.id}"))
+    assert answer["desks"][0]["items"] == queue["items"]
+
+    # `limit` is per desk; `more` says the desk has others.
+    cut = ok(desk.boss_api.get(f"/support/client-tickets?client_id={acme.id}&limit=1"))
+    assert [(d["project"]["key"], len(d["items"]), d["more"]) for d in cut["desks"]] == [
+        ("IT", 1, True),
+        ("HR", 1, False),
+    ]
+    assert cut["desks"][0]["items"][0]["issue"]["key"] == "IT-2"
+
+    assert first_field(desk.agent_api.get("/support/client-tickets")) == "client_id"
+    assert first_field(desk.agent_api.get("/support/client-tickets?client_id=x")) == "client_id"
+    for bad in ("limit=0", "limit=101"):
+        response = desk.agent_api.get(f"/support/client-tickets?client_id=none&{bad}")
+        assert response.status_code == 422
+    assert desk.requester_api.get("/support/client-tickets?client_id=none").status_code == 403
+
+
 def test_the_overview_filters_by_local_creation_date(
     app: FastAPI, db: Session, database: Database
 ) -> None:
@@ -940,6 +1046,11 @@ def test_the_time_report_splits_support_and_implementation_by_client(
         "implementation_hours": 3.5,
         "total_hours": 7.08,
     }
+
+    # Without the detail rows the rest is the same.
+    short = ok(desk.boss_api.get(f"/support/time-report?{span}&include_rows=false"))
+    assert "rows" not in short
+    assert short == {name: value for name, value in report.items() if name != "rows"}
 
     # Filters: a person (admins only), a client, or no client.
     def total(api: Api, query: str) -> float:

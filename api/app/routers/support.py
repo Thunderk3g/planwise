@@ -73,6 +73,25 @@ def overview(
     return support.overview(ctx.db, ctx.settings, ctx.actor, from_, to)
 
 
+@router.get("/support/desks")
+def desks(ctx: Ctx = require("support.desks")) -> list[Any]:
+    """Names for the support pages' desk pickers and links."""
+    return support.desks(ctx.db, ctx.actor)
+
+
+@router.get("/support/client-tickets")
+def client_tickets(
+    client_id: str = Query(min_length=1, max_length=100),
+    limit: int = Query(default=support.CLIENT_TICKETS_PER_DESK, ge=1, le=100),
+    ctx: Ctx = require("support.client_tickets"),
+) -> dict[str, Any]:
+    """One client's open tickets (or, with `none`, those without a client) on every desk the
+    person can see. `limit` is per desk."""
+    client = ClientFilter.parse(client_id)
+    assert client is not None
+    return support.client_tickets(ctx.db, ctx.actor, client, limit)
+
+
 @router.get("/support/sla-report")
 def sla_report(
     level: Level | None = None,
@@ -99,7 +118,9 @@ def time_report(
     to: date,
     user_id: uuid.UUID | None = None,
     client_id: str | None = Query(default=None, max_length=100),
+    include_rows: bool = True,
     ctx: Ctx = require("support.time_report"),
 ) -> dict[str, Any]:
+    """`include_rows=false` leaves `rows` out of the answer; the totals are the same."""
     client = ClientFilter.parse(client_id)
-    return support.time_report(ctx.db, ctx.actor, from_, to, user_id, client)
+    return support.time_report(ctx.db, ctx.actor, from_, to, user_id, client, include_rows)

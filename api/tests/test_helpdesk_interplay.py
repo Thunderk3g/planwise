@@ -66,6 +66,8 @@ def test_requesters_are_kept_out_of_reports_meetings_calendar_activity_and_ai(
         ("get", "/projects/IT/export.csv"),
         ("get", "/support/overview"),
         ("get", "/support/sla-report"),
+        ("get", "/support/desks"),
+        ("get", "/support/client-tickets?client_id=none"),
         ("get", "/support/time-report?from=2026-01-01&to=2026-01-07"),
         ("get", "/calendar"),
         ("get", "/calendar/events"),
@@ -138,6 +140,8 @@ def test_internal_notes_stay_out_of_the_activity_log_reports_and_downloads(
         "/projects/IT/stats",
         "/support/overview",
         "/support/sla-report",
+        "/support/desks",
+        "/support/client-tickets?client_id=none",
         f"/support/time-report?from={day}&to={day}",
     ):
         response = desk.boss_api.get(path)

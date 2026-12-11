@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useState } from "react";
 
 import { IssueLink, StatusBadge } from "@/components/issue/bits";
+import { useUrlFilters } from "@/components/issue/filters";
 import { EmptyState, ErrorState, Loading, StatStrip } from "@/components/page";
 import { ClientFilter, DateFilter, FilterField, useDesks } from "@/components/support/shared";
 import { Alert } from "@/components/ui/alert";
@@ -13,8 +14,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
-import { addDays, formatDateTime, todayIso } from "@/lib/format";
-import { SLA_TARGET_LABEL, SUPPORT_LEVELS, clientName } from "@/lib/tickets";
+import { formatDateTime, todayIso } from "@/lib/format";
+import { SLA_TARGET_LABEL, SUPPORT_LEVELS, clientName, dueFrom, dueFromParam, urlDay } from "@/lib/tickets";
 import type { SlaReport, SlaReportItem } from "@/lib/types";
 
 const STATE = {
@@ -30,9 +31,18 @@ const DEFAULT_DAYS = 30;
 
 export function SlaReportTab() {
   const { desks } = useDesks();
-  const defaults = { level: "", client_id: "", project_key: "", from: addDays(todayIso(), -DEFAULT_DAYS), to: "" };
-  const [filters, setFilters] = useState(defaults);
-  const set = (changes: Partial<typeof filters>) => setFilters({ ...filters, ...changes });
+  // The filters are in the address: a link to a filtered report opens it filtered, and a reload
+  // keeps it. No `from` there means the last 30 days; an emptied "Due from" is `from=all`.
+  const url = useUrlFilters(["level", "client_id", "project_key", "from", "to"]);
+  const filters = {
+    level: url.values.level,
+    client_id: url.values.client_id,
+    project_key: url.values.project_key,
+    from: dueFrom(url.values.from, todayIso(), DEFAULT_DAYS),
+    to: urlDay(url.values.to),
+  };
+  const set = (changes: Partial<typeof filters>) =>
+    url.set(changes.from === undefined ? changes : { ...changes, from: dueFromParam(changes.from) });
   const badRange = !!filters.from && !!filters.to && filters.from > filters.to;
   const search = new URLSearchParams();
   for (const [name, value] of Object.entries(filters)) if (value) search.set(name, value);
@@ -46,7 +56,7 @@ export function SlaReportTab() {
     enabled: !badRange,
     placeholderData: keepPreviousData,
   });
-  const filtered = Object.entries(filters).some(([name, value]) => value !== defaults[name as keyof typeof defaults]);
+  const filtered = url.active;
   const total = report.data ? (report.data.total ?? report.data.items.length) : 0;
   const cut = report.data && total > report.data.items.length ? { shown: report.data.items.length, total } : null;
 
@@ -82,7 +92,7 @@ export function SlaReportTab() {
         <DateFilter label="Due from" value={filters.from} max={filters.to} onChange={(from) => set({ from })} />
         <DateFilter label="Due to" value={filters.to} min={filters.from} onChange={(to) => set({ to })} />
         {filtered ? (
-          <Button variant="ghost" size="sm" onClick={() => setFilters(defaults)}>
+          <Button variant="ghost" size="sm" onClick={() => url.set({ level: null, client_id: null, project_key: null, from: null, to: null })}>
             Clear filters
           </Button>
         ) : null}

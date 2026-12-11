@@ -223,3 +223,37 @@ export function weekOf(day: string): { from: string; to: string } {
 export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 }
+
+/** A YYYY-MM-DD value from the address bar, or "" for anything else. */
+export function urlDay(value: string): string {
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) ? value : "";
+}
+
+/** In the SLA report's address, `from=all` means "no start date". */
+export const ALL_DATES = "all";
+
+/**
+ * The SLA report's "Due from" as the address has it: no `from` is the last `days` days (a link
+ * without it keeps meaning that), `from=all` is no start date ("" here), otherwise the date.
+ */
+export function dueFrom(param: string, today: string, days: number): string {
+  if (param === ALL_DATES) return "";
+  if (urlDay(param)) return param;
+  const [y, m, d] = today.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d - days)).toISOString().slice(0, 10);
+}
+
+/** What to write to the address when "Due from" is changed: an emptied field is `all`. */
+export function dueFromParam(value: string): string {
+  return value || ALL_DATES;
+}
+
+/**
+ * The time report's dates as the address has them: no dates is the current week, and a link
+ * without them keeps meaning that. Once one date is chosen both are written, so that a link
+ * to a week stays on that week.
+ */
+export function timeRange(from: string, to: string, today: string): { from: string; to: string } {
+  const week = weekOf(today);
+  return { from: urlDay(from) || week.from, to: urlDay(to) || week.to };
+}

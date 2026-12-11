@@ -1,7 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { clientChangeQuestion, composerMode, queueRows, queueSignature, requestIdFor, restoredDraftNote, roughDuration, slaStateAt, slaText } from "./tickets.ts";
+import {
+  clientChangeQuestion,
+  composerMode,
+  dueFrom,
+  dueFromParam,
+  queueRows,
+  queueSignature,
+  requestIdFor,
+  restoredDraftNote,
+  roughDuration,
+  slaStateAt,
+  slaText,
+  timeRange,
+  urlDay,
+} from "./tickets.ts";
 import type { QueueItem, QueuePage, SlaTarget } from "./types.ts";
 
 const MINUTE = 60_000;
@@ -100,4 +114,28 @@ test("a form sent again unchanged keeps its request id; a changed form gets a ne
   assert.equal(requestIdFor(first, { title: "Laptop", description: "It is dead" }, make).id, "id-2");
   // The real ids are what the API accepts: 8 to 64 letters, digits, "-" or "_".
   assert.match(requestIdFor(null, {}).id, /^[A-Za-z0-9_-]{8,64}$/);
+});
+
+test("only a whole date is taken from the address", () => {
+  assert.equal(urlDay("2026-12-11"), "2026-12-11");
+  for (const bad of ["", "all", "11/12/2026", "2026-12-11T10:00", "2026-13-01", "2026-12-1"]) assert.equal(urlDay(bad), "", bad);
+});
+
+test("the SLA report starts 30 days back unless the address says otherwise", () => {
+  // A link without `from` keeps meaning "the last 30 days", whenever it is opened.
+  assert.equal(dueFrom("", "2026-12-11", 30), "2026-11-11");
+  assert.equal(dueFrom("", "2027-01-05", 30), "2026-12-06");
+  assert.equal(dueFrom("nonsense", "2026-12-11", 30), "2026-11-11");
+  // A chosen date stays; an emptied "Due from" is written as `all` and read back as no start.
+  assert.equal(dueFrom("2026-06-01", "2026-12-11", 30), "2026-06-01");
+  assert.equal(dueFromParam("2026-06-01"), "2026-06-01");
+  assert.equal(dueFromParam(""), "all");
+  assert.equal(dueFrom(dueFromParam(""), "2026-12-11", 30), "");
+});
+
+test("the time report is this week unless the address names dates", () => {
+  // 11 December 2026 is a Friday.
+  assert.deepEqual(timeRange("", "", "2026-12-11"), { from: "2026-12-07", to: "2026-12-13" });
+  assert.deepEqual(timeRange("2026-11-02", "2026-11-08", "2026-12-11"), { from: "2026-11-02", to: "2026-11-08" });
+  assert.deepEqual(timeRange("x", "2026-12-09", "2026-12-11"), { from: "2026-12-07", to: "2026-12-09" });
 });

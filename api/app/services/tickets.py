@@ -588,6 +588,21 @@ def _view(query: Select[Any], view: str, actor_id: uuid.UUID, now: datetime) -> 
     return query
 
 
+def urgency_order() -> tuple[Any, ...]:
+    """The open queue's order. Most urgent SLA first: the earliest unmet due time, then
+    priority, then the oldest."""
+    first_response_first = and_(
+        Ticket.first_responded_at.is_(None),
+        Ticket.first_response_due_at.is_not(None),
+        or_(
+            Ticket.resolution_due_at.is_(None),
+            Ticket.first_response_due_at < Ticket.resolution_due_at,
+        ),
+    )
+    due = case((first_response_first, Ticket.first_response_due_at), else_=Ticket.resolution_due_at)
+    return (due.is_(None), due, Issue.priority, Ticket.created_at, Issue.id)
+
+
 def _encode_offset(offset: int) -> str:
     raw = json.dumps(["queue", offset], separators=(",", ":")).encode()
     return base64.urlsafe_b64encode(raw).decode().rstrip("=")
@@ -648,19 +663,7 @@ def queue(
     if view == "resolved":
         ordered = selected.order_by(Issue.resolved_at.desc(), Issue.id.desc())
     else:
-        # Most urgent SLA first: the earliest unmet due time, then priority, then the oldest.
-        first_response_first = and_(
-            Ticket.first_responded_at.is_(None),
-            Ticket.first_response_due_at.is_not(None),
-            or_(
-                Ticket.resolution_due_at.is_(None),
-                Ticket.first_response_due_at < Ticket.resolution_due_at,
-            ),
-        )
-        due = case(
-            (first_response_first, Ticket.first_response_due_at), else_=Ticket.resolution_due_at
-        )
-        ordered = selected.order_by(due.is_(None), due, Issue.priority, Ticket.created_at, Issue.id)
+        ordered = selected.order_by(*urgency_order())
     offset = _decode_offset(cursor) if cursor else 0
     page = db.execute(ordered.offset(offset).limit(limit + 1)).all()
     shown = [(row[0], row[1]) for row in page[:limit]]
