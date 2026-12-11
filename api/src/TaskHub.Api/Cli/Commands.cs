@@ -18,7 +18,8 @@ namespace TaskHub.Cli;
 ///     Creates an account directly; the password is read from TASKHUB_NEW_PASSWORD.
 ///
 /// docker compose exec api dotnet TaskHub.Api.dll cli seed-demo
-///     Development only: demo people, projects and items. seed-e2e prepares the end-to-end
+///     Development only: demo people, projects and items (password from TASKHUB_NEW_PASSWORD,
+///     default "demo password 1"). seed-e2e prepares the end-to-end
 ///     test accounts and seed-load the accounts for scripts/load-test.sh.
 /// </summary>
 public static class Commands
@@ -78,7 +79,8 @@ public static class Commands
         return link;
     }
 
-    private static async Task<User> AddUserAsync(TaskHubDb db, string email, string name, string password, bool admin, string accountType = "staff")
+    /// <summary>A new account with notification preferences (the user row is saved, the prefs are not yet).</summary>
+    internal static async Task<User> AddUserAsync(TaskHubDb db, string email, string name, string password, bool admin, string accountType = "staff")
     {
         var user = new User
         {
@@ -203,8 +205,11 @@ public static class Commands
                         error.WriteLine("seed-demo only runs with TASKHUB_ENV=development.");
                         return 2;
                     }
-                    error.WriteLine("seed-demo is not available yet in this build.");
-                    return 2;
+                    var demoPassword = Environment.GetEnvironmentVariable("TASKHUB_NEW_PASSWORD") is { Length: > 0 } chosen
+                        ? chosen
+                        : Demo.DefaultPassword;
+                    output.WriteLine(await Demo.SeedDemoAsync(settings, demoPassword));
+                    return 0;
             }
         }
         catch (CommandError ex)
