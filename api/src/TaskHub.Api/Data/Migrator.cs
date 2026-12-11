@@ -1,0 +1,126 @@
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using Npgsql;
+
+namespace TaskHub.Data;
+
+/// <summary>
+/// One-shot migration entry point (<c>TaskHub.Api migrate</c>).
+///
+/// 1. Refuse to run if the OS collation library changed since the database was created (B2),
+///    because text indexes may then be silently wrong.
+/// 2. Apply the embedded SQL files in Data/Migrations in order, in one transaction, as
+///    taskhub_owner. Applied versions are recorded in <c>schema_migrations</c>.
+///
+/// Databases created by the Python release (Alembic) are adopted: the Alembic revision
+/// tells which of 0001-0003 already ran, and only the newer files are applied.
+/// </summary>
+public static class Migrator
+{
+    public sealed class CollationMismatchException(string message) : Exception(message);
+
+    public sealed record Script(string Version, string Name, string Sql)
+    {
+        public string Checksum => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(Sql))).ToLowerInvariant();
+    }
+
+    public static IReadOnlyList<Script> Scripts()
+    {
+        var assembly = Assembly.GetExecutingAssembly();
+        const string prefix = "TaskHub.Data.Migrations.";
+        var scripts = new List<Script>();
+        foreach (var resource in assembly.GetManifestResourceNames().Where(n => n.StartsWith(prefix, StringComparison.Ordinal) && n.EndsWith(".sql", StringComparison.Ordinal)).Order(StringComparer.Ordinal))
+        {
+            using var stream = assembly.GetManifestResourceStream(resource)!;
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var name = resource[prefix.Length..^4];
+            scripts.Add(new Script(name[..4], name, reader.ReadToEnd()));
+        }
+        return scripts;
+    }
+
+    public static async Task CheckCollationAsync(NpgsqlConnection conn)
+    {
+        await using var cmd = new NpgsqlCommand(
+            "SELECT datcollversion, pg_database_collation_actual_version(oid) FROM pg_database WHERE datname = current_database()", conn);
+        await using var reader = await cmd.ExecuteReaderAsync();
+        await reader.ReadAsync();
+        var recorded = reader.IsDBNull(0) ? null : reader.GetString(0);
+        var actual = reader.IsDBNull(1) ? null : reader.GetString(1);
+        if (recorded is not null && actual is not null && recorded != actual)
+        {
+            throw new CollationMismatchException(
+                $"The database collation version changed from {recorded} to {actual} " +
+                "(the Postgres image's OS library was updated). Text indexes may be wrong. " +
+                "Follow 'Collation version changed' in docs/ops.md: REINDEX DATABASE, then " +
+                "ALTER DATABASE ... REFRESH COLLATION VERSION, then run migrate again.");
+        }
+    }
+
+    private static async Task<object?> ScalarAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql)
+    {
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
+        return await cmd.ExecuteScalarAsync();
+    }
+
+    private static async Task ExecAsync(NpgsqlConnection conn, NpgsqlTransaction? tx, string sql, params (string, object?)[] parameters)
+    {
+        await using var cmd = new NpgsqlCommand(sql, conn, tx);
+        foreach (var (name, value) in parameters) cmd.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        await cmd.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>Apply pending migrations. Returns the versions applied.</summary>
+    public static async Task<List<string>> MigrateAsync(string ownerConnectionString, ILogger? log = null)
+    {
+        await using var conn = new NpgsqlConnection(ownerConnectionString);
+        await conn.OpenAsync();
+        await CheckCollationAsync(conn);
+        await using var tx = await conn.BeginTransactionAsync();
+        // One migrate at a time, even if two are started by mistake.
+        await ExecAsync(conn, tx, "SELECT pg_advisory_xact_lock(7426_1001)");
+        await ExecAsync(conn, tx, """
+            CREATE TABLE IF NOT EXISTS schema_migrations (
+                version TEXT NOT NULL,
+                name TEXT NOT NULL,
+                checksum TEXT NOT NULL,
+                applied_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+                CONSTRAINT pk_schema_migrations PRIMARY KEY (version)
+            )
+            """);
+        var applied = new HashSet<string>();
+        await using (var cmd = new NpgsqlCommand("SELECT version FROM schema_migrations", conn, tx))
+        await using (var reader = await cmd.ExecuteReaderAsync())
+            while (await reader.ReadAsync()) applied.Add(reader.GetString(0));
+
+        var scripts = Scripts();
+        if (applied.Count == 0)
+        {
+            // Adopt a database migrated by Alembic (the Python release).
+            var hasAlembic = (bool)(await ScalarAsync(conn, tx, "SELECT to_regclass('public.alembic_version') IS NOT NULL"))!;
+            if (hasAlembic && await ScalarAsync(conn, tx, "SELECT version_num FROM alembic_version LIMIT 1") is string revision)
+            {
+                foreach (var script in scripts.Where(s => string.CompareOrdinal(s.Version, revision) <= 0))
+                {
+                    await ExecAsync(conn, tx, "INSERT INTO schema_migrations (version, name, checksum) VALUES (@v, @n, @c)",
+                        ("v", script.Version), ("n", script.Name), ("c", script.Checksum));
+                    applied.Add(script.Version);
+                }
+                log?.LogInformation("adopted Alembic database at revision {Revision}", revision);
+            }
+        }
+
+        var done = new List<string>();
+        foreach (var script in scripts.Where(s => !applied.Contains(s.Version)))
+        {
+            log?.LogInformation("applying migration {Name}", script.Name);
+            await ExecAsync(conn, tx, script.Sql);
+            await ExecAsync(conn, tx, "INSERT INTO schema_migrations (version, name, checksum) VALUES (@v, @n, @c)",
+                ("v", script.Version), ("n", script.Name), ("c", script.Checksum));
+            done.Add(script.Version);
+        }
+        await tx.CommitAsync();
+        return done;
+    }
+}
