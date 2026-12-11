@@ -1,0 +1,6 @@
+# ffmpeg for the optional Meetings and AI feature (docs/meetings.md): the build that the
+# imageio-ffmpeg wheel carries, for x86_64 and arm64 Linux. The Dockerfile and CI install
+# exactly this, checked against these hashes, and use only the ffmpeg binary inside it.
+imageio-ffmpeg==0.8.2 \
+    --hash=sha256:4749aa8d7c46c0c194373e97d0dba0b8cee66cd1c4fcea84a91ac37d46f79dc1 \
+    --hash=sha256:adc2265a001ea60b92b11898c01e47a4d1f3ff8443d7d5992c8e907dbfe8da92

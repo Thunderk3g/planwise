@@ -36,6 +36,10 @@ jobs:
       - name: Build (analyzer warnings are errors)
         working-directory: api
         run: dotnet build Planwise.slnx -c Release --no-restore
+      - name: ffmpeg for the meetings tests (the build the image ships)
+        run: |
+          python3 -m pip install --no-deps --require-hashes --target "$RUNNER_TEMP/imageio" -r api/ffmpeg-requirements.txt
+          echo "IMAGEIO_FFMPEG_EXE=$(ls "$RUNNER_TEMP"/imageio/imageio_ffmpeg/binaries/ffmpeg-linux-*)" >> "$GITHUB_ENV"
       - name: Tests
         working-directory: api
         run: |

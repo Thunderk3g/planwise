@@ -74,7 +74,7 @@ Create an admin with `docker compose exec api dotnet Planwise.Api.dll cli invite
 
 | What | Command |
 |---|---|
-| API tests (xUnit) | `docker compose --profile test run --rm api-test`, or with the .NET 10 SDK: `cd api && dotnet test` (needs the dev Postgres and Valkey on ports 55432 and 56379) |
+| API tests (xUnit) | `docker compose --profile test run --rm api-test`, or with the .NET 10 SDK: `cd api && dotnet test` (needs the dev Postgres and Valkey on ports 55432 and 56379, and `ffmpeg` on the `PATH` or named in `IMAGEIO_FFMPEG_EXE` for the meetings tests) |
 | Web lint, typecheck, build | `cd web && npm ci && npm run lint && npm run typecheck && npm run build` |
 | End-to-end (Playwright) | Start the stack with `PLANWISE_DOMAIN=planwise.test`, then run `scripts/e2e.sh` |
 | Backup and restore round trip | `scripts/test-backup-roundtrip.sh` |
