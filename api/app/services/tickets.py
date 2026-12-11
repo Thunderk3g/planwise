@@ -902,7 +902,7 @@ def my_tickets(db: Session, user_id: uuid.UUID, state: str) -> list[dict[str, An
     elif state != "all":
         query = query.where(Status.category != "done")
     rows = db.execute(
-        query.order_by(Ticket.last_public_activity_at.desc(), Issue.updated_at.desc()).limit(500)
+        query.order_by(Ticket.last_public_activity_at.desc(), Ticket.created_at.desc()).limit(500)
     ).all()
     type_ids = {row[0].request_type_id for row in rows if row[0].request_type_id}
     types = (
@@ -924,7 +924,9 @@ def my_tickets(db: Session, user_id: uuid.UUID, state: str) -> list[dict[str, An
                 "status": {"name": status.name, "category": status.category},
                 "waiting_on": ticket.waiting_on,
                 "created_at": ticket.created_at,
-                "updated_at": max(ticket.last_public_activity_at, issue.updated_at),
+                # Public activity only: the item's own time also moves with internal notes
+                # and edits the requester must not learn about.
+                "updated_at": ticket.last_public_activity_at,
                 "resolved": status.category == "done",
             }
         )
@@ -992,7 +994,7 @@ def portal_ticket_out(
         "waiting_on": ticket.waiting_on,
         "resolved": status.category == "done",
         "created_at": ticket.created_at,
-        "updated_at": max(ticket.last_public_activity_at, issue.updated_at),
+        "updated_at": ticket.last_public_activity_at,
         "resolved_at": issue.resolved_at,
         "satisfaction": ticket.satisfaction,
         "satisfaction_comment": ticket.satisfaction_comment,

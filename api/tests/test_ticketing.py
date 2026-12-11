@@ -405,3 +405,23 @@ def test_sla_alerts_leave_long_missed_targets_alone(
         assert sla_breach_alerts(session, settings) == {"tickets": 1, "notified": 1}
     note = db.scalars(select(Notification).where(Notification.kind == "sla_breached")).one()
     assert (note.payload["issue_title"], note.payload["target"]) == ("New", "resolution")
+
+
+def test_internal_work_does_not_show_in_the_requester_times(app: FastAPI, db: Session) -> None:
+    """An internal note or an agent's edit must not move the time the requester sees: it
+    would tell them that, and when, the desk is talking about their ticket."""
+    desk = set_up(app, db)
+    raise_ticket(desk)
+    before = desk.requester_api.get("/portal/tickets/IT-1").json()["updated_at"]
+    listed = desk.requester_api.get("/portal/tickets").json()[0]["updated_at"]
+    note = desk.agent_api.post(
+        "/issues/IT-1/comments", json={"body_md": "Looks like a scam", "is_internal": True}
+    )
+    assert note.status_code == 201, note.text
+    assert desk.agent_api.patch("/issues/IT-1", json={"priority": 1}).status_code == 200
+    assert desk.requester_api.get("/portal/tickets/IT-1").json()["updated_at"] == before
+    assert desk.requester_api.get("/portal/tickets").json()[0]["updated_at"] == listed
+    # A public reply does move it.
+    reply = desk.agent_api.post("/issues/IT-1/comments", json={"body_md": "On it."})
+    assert reply.status_code == 201, reply.text
+    assert desk.requester_api.get("/portal/tickets/IT-1").json()["updated_at"] > before
