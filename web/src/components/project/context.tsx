@@ -54,6 +54,7 @@ function tabs(key: string): Tab[] {
   const on = (name: ModuleKey) => (p: Project) => p.modules?.[name] !== false;
   return [
     { href: `/p/${key}/dashboard`, label: "Dashboard", show: on("dashboard") },
+    { href: `/p/${key}/queue`, label: "Queue", show: (p) => !!p.service_desk_enabled },
     { href: `/p/${key}/tasks`, label: "Tasks", show: on("tasks") },
     { href: `/p/${key}`, label: "Board" },
     { href: `/p/${key}/list`, label: "List", show: on("list") },

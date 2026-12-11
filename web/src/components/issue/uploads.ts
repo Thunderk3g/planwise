@@ -40,11 +40,16 @@ export function formatSize(bytes: number): string {
 }
 
 export function uploadFile(projectKey: string, file: File, onProgress?: (fraction: number) => void): Promise<Uploaded> {
+  return sendUpload<Uploaded>(`/api/v1/projects/${encodeURIComponent(projectKey)}/uploads`, file, onProgress);
+}
+
+/** Sends one file as a raw body to an upload route and resolves with its 201 response body. */
+export function sendUpload<T>(url: string, file: File, onProgress?: (fraction: number) => void): Promise<T> {
   const problem = checkFile(file);
   if (problem) return Promise.reject(new ApiError("unsupported_file_type", problem, 415, null));
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", `/api/v1/projects/${encodeURIComponent(projectKey)}/uploads`);
+    xhr.open("POST", url);
     xhr.setRequestHeader("Accept", "application/json");
     xhr.setRequestHeader("Content-Type", "application/octet-stream");
     xhr.setRequestHeader("X-Filename", encodeURIComponent(file.name));
@@ -54,14 +59,14 @@ export function uploadFile(projectKey: string, file: File, onProgress?: (fractio
       if (event.lengthComputable && onProgress) onProgress(event.loaded / event.total);
     };
     xhr.onload = () => {
-      let body: { error?: { code: string; message: string; request_id?: string } } & Partial<Uploaded> = {};
+      let body: { error?: { code: string; message: string; request_id?: string } } = {};
       try {
         body = JSON.parse(xhr.responseText);
       } catch {
         // Not JSON (for example Caddy's 413 page).
       }
       if (xhr.status === 201) {
-        resolve(body as Uploaded);
+        resolve(body as T);
         return;
       }
       const error = body.error

@@ -9,6 +9,7 @@ import { ErrorState, Loading } from "@/components/page";
 import { projectQueryKey, useProject } from "@/components/project/context";
 import { AddTeamCard, FieldsSettings, ModulesSettings, PlanSettings, RulesSettings } from "@/components/project/planning-settings";
 import { LabelsSettings, StatusesSettings } from "@/components/project/workflow-settings";
+import { ServiceDeskSettings } from "@/components/tickets/service-desk-settings";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -30,6 +31,7 @@ export default function ProjectSettingsPage() {
     { id: "tabs", label: "Tabs", render: () => <ModulesSettings /> },
     { id: "fields", label: "Custom fields", render: () => <FieldsSettings /> },
     { id: "rules", label: "Rules", render: () => <RulesSettings /> },
+    { id: "service-desk", label: "Service desk", render: () => <ServiceDeskSettings /> },
   ];
   const current = tabs.find((t) => t.id === params.get("tab")) ?? tabs[0];
 

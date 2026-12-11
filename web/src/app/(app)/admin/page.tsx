@@ -14,7 +14,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
 import { formatDate, formatDateTime } from "@/lib/format";
-import type { AdminUser, Invite, Project, Role } from "@/lib/types";
+import type { AccountType, AdminUser, Invite, Project, Role } from "@/lib/types";
 
 type PeopleData = { users: AdminUser[]; invites: Invite[] };
 
@@ -45,13 +45,17 @@ function InviteCard() {
   const [projectKey, setProjectKey] = useState("");
   const [role, setRole] = useState<Role>("member");
   const [makeAdmin, setMakeAdmin] = useState(false);
+  const [accountType, setAccountType] = useState<AccountType>("staff");
+  const requester = accountType === "requester";
   const invite = useMutation({
     mutationFn: () =>
       apiPost<{ link: string; emailed: boolean; invite: Invite }>("/admin/invites", {
         email,
-        make_admin: makeAdmin,
-        project_key: projectKey || null,
-        project_role: projectKey ? role : null,
+        account_type: accountType,
+        // A portal-only account never joins a project or becomes an admin.
+        make_admin: requester ? false : makeAdmin,
+        project_key: requester ? null : projectKey || null,
+        project_role: !requester && projectKey ? role : null,
       }),
     onSuccess: () => {
       setEmail("");
@@ -72,7 +76,7 @@ function InviteCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <form
-          className="grid gap-3 md:grid-cols-[2fr_1.5fr_1fr_auto] md:items-end"
+          className={requester ? "grid gap-3 md:grid-cols-[2fr_1.5fr_auto] md:items-end" : "grid gap-3 md:grid-cols-[2fr_1.5fr_1.5fr_1fr_auto] md:items-end"}
           onSubmit={(e) => {
             e.preventDefault();
             invite.mutate();
@@ -83,34 +87,52 @@ function InviteCard() {
               <Input {...props} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
             )}
           </Field>
-          <Field label="Add to project (optional)" error={errors.project_key}>
+          <Field label="Account type" error={errors.account_type}>
             {(props) => (
-              <Select {...props} value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
-                <option value="">No project yet</option>
-                {projects.data?.map((p) => (
-                  <option key={p.id} value={p.key}>
-                    {p.name} ({p.key})
-                  </option>
-                ))}
+              <Select {...props} value={accountType} onChange={(e) => setAccountType(e.target.value as AccountType)}>
+                <option value="staff">Staff</option>
+                <option value="requester">Portal only (requester)</option>
               </Select>
             )}
           </Field>
-          <Field label="Role">
-            {(props) => (
-              <Select {...props} value={role} disabled={!projectKey} onChange={(e) => setRole(e.target.value as Role)}>
-                <option value="viewer">View only</option>
-                <option value="member">Member</option>
-                <option value="admin">Project admin</option>
-              </Select>
-            )}
-          </Field>
+          {requester ? null : (
+            <>
+              <Field label="Add to project (optional)" error={errors.project_key}>
+                {(props) => (
+                  <Select {...props} value={projectKey} onChange={(e) => setProjectKey(e.target.value)}>
+                    <option value="">No project yet</option>
+                    {projects.data?.map((p) => (
+                      <option key={p.id} value={p.key}>
+                        {p.name} ({p.key})
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Role">
+                {(props) => (
+                  <Select {...props} value={role} disabled={!projectKey} onChange={(e) => setRole(e.target.value as Role)}>
+                    <option value="viewer">View only</option>
+                    <option value="member">Member</option>
+                    <option value="admin">Project admin</option>
+                  </Select>
+                )}
+              </Field>
+            </>
+          )}
           <Button type="submit" disabled={invite.isPending}>
             Create invite
           </Button>
-          <label className="flex items-center gap-2 text-sm md:col-span-4">
-            <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
-            Make them a TaskHub admin (they can see every project and manage people)
-          </label>
+          {requester ? (
+            <p className="text-sm text-muted-foreground md:col-span-3">
+              They can only raise and follow requests in the help portal. They can&apos;t see projects or join one.
+            </p>
+          ) : (
+            <label className="flex items-center gap-2 text-sm md:col-span-5">
+              <input type="checkbox" checked={makeAdmin} onChange={(e) => setMakeAdmin(e.target.checked)} />
+              Make them a TaskHub admin (they can see every project and manage people)
+            </label>
+          )}
         </form>
         {invite.error && !Object.keys(errors).length ? <Alert tone="danger">{errorText(invite.error)}</Alert> : null}
         {invite.data ? (
@@ -146,6 +168,7 @@ function PendingInvites({ invites }: { invites: Invite[] }) {
               <span>
                 {invite.email}
                 {invite.project ? <span className="text-muted-foreground"> to {invite.project.name}</span> : null}
+                {invite.account_type === "requester" ? <Badge className="ml-2">Portal only</Badge> : null}
               </span>
               <span className="flex items-center gap-2">
                 {invite.state === "expired" ? (
@@ -209,6 +232,7 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                     <div className="font-medium">
                       {user.display_name}{" "}
                       {user.is_admin ? <Badge>Admin</Badge> : null}{" "}
+                      {user.account_type === "requester" ? <Badge tone="in_progress">Portal only</Badge> : null}{" "}
                       {!user.is_active ? <Badge tone="warn">Deactivated</Badge> : null}{" "}
                       {user.sign_in_locked ? <Badge tone="danger">Sign-in locked</Badge> : null}
                     </div>
@@ -230,13 +254,15 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
                       ) : null}
                       {user.id !== me.user.id ? (
                         <>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => update.mutate({ id: user.id, changes: { is_admin: !user.is_admin } })}
-                          >
-                            {user.is_admin ? "Remove admin" : "Make admin"}
-                          </Button>
+                          {user.account_type === "requester" ? null : (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => update.mutate({ id: user.id, changes: { is_admin: !user.is_admin } })}
+                            >
+                              {user.is_admin ? "Remove admin" : "Make admin"}
+                            </Button>
+                          )}
                           <Button
                             size="sm"
                             variant="ghost"
