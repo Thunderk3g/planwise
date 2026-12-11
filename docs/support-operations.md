@@ -20,8 +20,8 @@ described yet when these notes were written.
 
 Every route below is under `/api/v1`. Responses use the API's usual snake_case JSON and error
 format. Requesters (account_type `requester`) can reach none of the new routes. The schema is in
-migration `0005_support_operations` (SQL file in the .NET build, the same DDL in Alembic revision
-`0005` in the Python build).
+migration `0009_support_operations` (SQL file in the .NET build, the same DDL in Alembic revision
+`0009` in the Python build).
 
 ## 1. Clients
 

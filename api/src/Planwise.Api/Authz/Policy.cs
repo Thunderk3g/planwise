@@ -17,8 +17,11 @@ public sealed record Actor(
     bool IsAdmin,
     string AccountType,
     DateTime IdleDeadline,
-    DateTime AbsoluteDeadline)
+    DateTime AbsoluteDeadline,
+    bool AiAccess = false)
 {
+    // AiAccess: named by an admin to use Meetings and AI.
+
     /// <summary>A portal-only account: raises tickets, never sees the internal app.</summary>
     public bool IsRequester => AccountType == "requester";
 }
@@ -37,6 +40,7 @@ public sealed record TicketRef(Ticket Ticket, Issue Issue);
 /// runs the route's declared action against the caller:
 ///   no membership              -> 404 (the same answer as "does not exist")
 ///   role too low               -> 403
+///   capability missing         -> 403 (the optional Meetings and AI feature)
 ///   archived project + write   -> 409 project_archived
 /// Every denial is logged with its real reason.
 /// </summary>
@@ -223,6 +227,8 @@ public static class Policy
         ["field"] = Child(db => db.CustomFields, "field_id"),
         ["rule"] = Child(db => db.WorkflowRules, "rule_id"),
         ["request_type"] = Child(db => db.RequestTypes, "request_type_id"),
+        ["meeting"] = Child(db => db.Meetings, "meeting_id"),
+        ["calendar_event"] = Child(db => db.CalendarEvents, "event_id"),
         ["portal_desk"] = PortalDeskLookup,
         ["portal_ticket"] = PortalTicketLookup,
         ["portal_attachment"] = PortalAttachmentLookup,
@@ -254,6 +260,7 @@ public static class Policy
         }
         var role = await EffectiveRoleAsync(db, actor, project.Id) ?? throw ctx.Deny(404, "not_member");
         if (Registry.RoleRank[role] < Registry.RoleRank[action.MinRole!]) throw ctx.Deny(403, "role_too_low");
+        if (action.Capability == "ai" && !(actor.IsAdmin || actor.AiAccess)) throw ctx.Deny(403, "no_ai_access");
         if (action.Write && project.IsArchived && !action.AllowArchived) throw ctx.Deny(409, "archived");
         ctx.Project = project;
         ctx.Role = role;

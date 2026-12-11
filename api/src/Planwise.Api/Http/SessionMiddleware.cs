@@ -159,6 +159,6 @@ public sealed class SessionMiddleware(RequestDelegate next, Settings settings, R
         var idle = lastActivity + IdleTimeout;
         return (new Actor(
             user.Id, session.Id, user.Email, user.DisplayName, user.IsAdmin, user.AccountType,
-            idle < session.ExpiresAt ? idle : session.ExpiresAt, session.ExpiresAt), null);
+            idle < session.ExpiresAt ? idle : session.ExpiresAt, session.ExpiresAt, user.AiAccess), null);
     }
 }

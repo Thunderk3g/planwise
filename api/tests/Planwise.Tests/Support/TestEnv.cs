@@ -20,7 +20,7 @@ namespace Planwise.Tests.Support;
 /// One migrated test database per test run, as the Python conftest did. Needs the compose
 /// Postgres (with the Planwise roles) and Valkey. Environment: TEST_PG_HOST, TEST_PG_PORT,
 /// POSTGRES_SUPERUSER_PASSWORD, PLANWISE_OWNER_PASSWORD, PLANWISE_APP_PASSWORD, VALKEY_URL,
-/// TEST_DB (default planwise_test_dotnet), TEST_ATTACHMENTS_DIR.
+/// TEST_DB (default planwise_test_dotnet), TEST_ATTACHMENTS_DIR, TEST_MEETINGS_DIR.
 /// </summary>
 public sealed class TestEnv : IAsyncLifetime
 {
@@ -32,6 +32,7 @@ public sealed class TestEnv : IAsyncLifetime
     public static readonly string Database = Env("TEST_DB", "planwise_test_dotnet");
     public static readonly string ValkeyUrl = Env("VALKEY_URL", "redis://valkey:6379/14");
     public static readonly string AttachmentsDir = Env("TEST_ATTACHMENTS_DIR", Path.Combine(Path.GetTempPath(), "planwise-test-attachments"));
+    public static readonly string MeetingsDir = Env("TEST_MEETINGS_DIR", Path.Combine(Path.GetTempPath(), "planwise-test-meetings"));
     private static readonly string SuperPassword = Env("POSTGRES_SUPERUSER_PASSWORD", "dev-superuser");
     public static readonly string OwnerPassword = Env("PLANWISE_OWNER_PASSWORD", "dev-owner");
     public static readonly string AppPassword = Env("PLANWISE_APP_PASSWORD", "dev-app");
@@ -56,6 +57,12 @@ public sealed class TestEnv : IAsyncLifetime
             ["PLANWISE_SECRET_KEY"] = "test-secret-key-0123456789",
             ["FAST_PASSWORD_HASHING"] = "1",
             ["ATTACHMENTS_DIR"] = AttachmentsDir,
+            ["MEETINGS_DIR"] = MeetingsDir,
+            // The developer's own environment must not leak into the tests.
+            ["CADDY_TLS"] = "internal",
+            ["PLANWISE_DOMAIN"] = "localhost",
+            ["PLANWISE_HTTPS_PORT"] = "443",
+            ["PLANWISE_HTTP_PORT"] = "80",
             ["DISK_MIN_FREE_BYTES"] = "1024",
             ["DISK_MIN_FREE_RATIO"] = "0",
             ["SMTP_HOST"] = "",

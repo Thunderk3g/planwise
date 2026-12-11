@@ -147,6 +147,33 @@ public class HealthTests(TestEnv env) : ApiTest(env)
     }
 }
 
+public class SettingsTests
+{
+    private static Dictionary<string, string?> With(params (string, string)[] pairs) => pairs.ToDictionary(p => p.Item1, p => (string?)p.Item2);
+
+    [Fact]
+    public void PublicUrlFollowsTheTlsMode()
+    {
+        Assert.Equal("https://10.10.10.74", TestEnv.MakeSettings(With(("PLANWISE_DOMAIN", "10.10.10.74"))).PublicUrl);
+        Assert.Equal("https://pw.corp:8443", TestEnv.MakeSettings(With(("PLANWISE_DOMAIN", "pw.corp"), ("PLANWISE_HTTPS_PORT", "8443"))).PublicUrl);
+        var plain = TestEnv.MakeSettings(With(("PLANWISE_DOMAIN", "10.10.10.74"), ("CADDY_TLS", "off"), ("PLANWISE_HTTP_PORT", "5081")));
+        Assert.True(plain.PlainHttp);
+        Assert.Equal("http://10.10.10.74:5081", plain.PublicUrl);
+        Assert.Equal("http://localhost", TestEnv.MakeSettings(With(("PLANWISE_DOMAIN", "localhost"), ("CADDY_TLS", "OFF"), ("PLANWISE_HTTP_PORT", "80"))).PublicUrl);
+    }
+
+    [Fact]
+    public void MeetingSettingsHaveTheSameDefaultsAsThePythonRelease()
+    {
+        var settings = TestEnv.MakeSettings(With(("MEETINGS_DIR", ""), ("CADDY_TLS", "")));
+        Assert.Equal("/data/meetings", settings.MeetingsDir);
+        Assert.Equal(600L * 1024 * 1024, settings.MeetingMaxBytes);
+        Assert.Equal(3 * 60 * 60, settings.MeetingMaxSeconds);
+        Assert.False(settings.PlainHttp);
+        Assert.Throws<InvalidOperationException>(() => TestEnv.MakeSettings(With(("PLANWISE_TZ", "Mars/Olympus"))));
+    }
+}
+
 [Collection("api")]
 public class MigratorTests(TestEnv env)
 {
@@ -155,5 +182,83 @@ public class MigratorTests(TestEnv env)
     {
         var applied = await Planwise.Data.Migrator.MigrateAsync(env.Settings.OwnerConnectionString);
         Assert.Empty(applied);
+    }
+
+    [Fact]
+    public void TheFilesAreNumberedLikeTheAlembicRevisions()
+    {
+        Assert.Equal(
+            ["0001_baseline", "0002_core_schema", "0003_demo_features", "0004_meetings_and_ai", "0005_calendar_events",
+             "0006_calendar_end_time", "0007_time_log_work_times", "0008_ticketing_portal", "0009_support_operations"],
+            Planwise.Data.Migrator.Scripts().Select(s => s.Name));
+    }
+
+    private async Task<List<string>> Versions()
+    {
+        await using var conn = new Npgsql.NpgsqlConnection(env.Settings.OwnerConnectionString);
+        await conn.OpenAsync();
+        var versions = new List<string>();
+        await using var reader = await new Npgsql.NpgsqlCommand("SELECT name FROM schema_migrations ORDER BY version", conn).ExecuteReaderAsync();
+        while (await reader.ReadAsync()) versions.Add(reader.GetString(0));
+        return versions;
+    }
+
+    private async Task Exec(string sql)
+    {
+        await using var conn = new Npgsql.NpgsqlConnection(env.Settings.OwnerConnectionString);
+        await conn.OpenAsync();
+        await new Npgsql.NpgsqlCommand(sql, conn).ExecuteNonQueryAsync();
+    }
+
+    [Fact]
+    public async Task AHelpDeskDatabaseWithTheFirstNumbersIsRenumbered()
+    {
+        var before = await Versions();
+        try
+        {
+            // As the first help desk release left it: the help desk files were 0004 and 0005.
+            await Exec("""
+                DELETE FROM schema_migrations WHERE version > '0003';
+                INSERT INTO schema_migrations (version, name, checksum) VALUES
+                    ('0004', '0004_ticketing_portal', 'x'), ('0005', '0005_support_operations', 'x');
+                """);
+            Assert.Equal(["0004", "0005", "0006", "0007"], await PendingAfterRenumbering());
+        }
+        finally
+        {
+            await Restore(before);
+        }
+    }
+
+    [Fact]
+    public async Task APythonHelpDeskDatabaseWithTheFirstNumbersIsAdopted()
+    {
+        var before = await Versions();
+        try
+        {
+            await Exec("""
+                DELETE FROM schema_migrations;
+                CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL);
+                INSERT INTO alembic_version VALUES ('0005');
+                """);
+            // Revision 0005 with the help desk tables present: 0004 and 0005 were the help desk.
+            Assert.Equal(["0004", "0005", "0006", "0007"], await PendingAfterRenumbering());
+            await Exec("DELETE FROM schema_migrations; UPDATE alembic_version SET version_num = '0009'");
+            Assert.Empty(await PendingAfterRenumbering());
+        }
+        finally
+        {
+            await Exec("DROP TABLE IF EXISTS alembic_version");
+            await Restore(before);
+        }
+    }
+
+    private Task<List<string>> PendingAfterRenumbering() => Planwise.Data.Migrator.PendingAsync(env.Settings.OwnerConnectionString);
+
+    private async Task Restore(List<string> names)
+    {
+        await Exec("DELETE FROM schema_migrations");
+        foreach (var script in Planwise.Data.Migrator.Scripts().Where(s => names.Contains(s.Name)))
+            await Exec($"INSERT INTO schema_migrations (version, name, checksum) VALUES ('{script.Version}', '{script.Name}', '{script.Checksum}')");
     }
 }

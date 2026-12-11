@@ -14,12 +14,17 @@ namespace Planwise.Authz;
 ///   issue           {issue_key} (for example MKT-42)
 ///   comment         {comment_id}
 ///   attachment      {attachment_id}
-///   status, label, sprint, phase, task_list, time_log, page, field, rule, request_type
+///   status, label, sprint, phase, task_list, time_log, page, field, rule, request_type, meeting
 ///                   {key} and the matching {&lt;name&gt;_id}
+///   calendar_event  {key} and {event_id}
 ///   portal_desk     {key}: a service desk project open to every signed-in person
 ///   portal_ticket   {issue_key}: a ticket the signed-in person raised
 ///   portal_attachment {attachment_id}: a file the person uploaded, or one on their ticket
 ///                   that is not on an internal note
+///
+/// Capability:
+///   "ai"            the optional Meetings and AI feature. On top of the role, the person must
+///                   be a global Admin or have been named by one on the People screen.
 /// </summary>
 public static class Registry
 {
@@ -31,7 +36,8 @@ public static class Registry
     public static readonly HashSet<string> ProjectResources =
     [
         "project", "issue", "comment", "attachment", "status", "label", "sprint",
-        "phase", "task_list", "time_log", "page", "field", "rule", "request_type",
+        "phase", "task_list", "time_log", "page", "field", "rule", "request_type", "meeting",
+        "calendar_event",
     ];
 
     public static readonly HashSet<string> PortalResources = ["portal_desk", "portal_ticket", "portal_attachment"];
@@ -41,6 +47,8 @@ public static class Registry
     private static ActionDef Read(string name, string resource) => new(name, resource, "viewer", false);
     private static ActionDef Member(string name, string resource) => new(name, resource, "member", true);
     private static ActionDef ProjectAdmin(string name, string resource, bool write = true) => new(name, resource, "admin", write);
+    /// <summary>A project member who may also use Meetings and AI.</summary>
+    private static ActionDef Ai(string name, string resource, bool write = true) => new(name, resource, "member", write, Capability: "ai");
     private static ActionDef Portal(string name, string resource, bool write = false) => new(name, resource, null, write, false, true);
 
     private static readonly ActionDef[] All =
@@ -72,11 +80,14 @@ public static class Registry
         User("project_groups.list"),
         User("project_templates.list"),
         User("teams.list"),
+        User("reports.projects"),
+        User("reports.projects_export"),
+        User("reports.time"),
+        User("reports.time_export"),
         // Support operations (docs/support-operations.md): staff only, never requesters.
         User("clients.list"),
         User("support.overview"),
         User("support.sla_report"),
-        User("reports.time"),
         // Global admin
         Admin("projects.create", write: true),
         Admin("admin.users.list"),
@@ -95,6 +106,11 @@ public static class Registry
         Admin("teams.create", write: true),
         Admin("teams.update", write: true),
         Admin("teams.delete", write: true),
+        Admin("admin.integrations.read"),
+        Admin("admin.integrations.update", write: true),
+        Admin("admin.integrations.limits", write: true),
+        Admin("admin.integrations.remove", write: true),
+        Admin("admin.integrations.test", write: true),
         Admin("admin.clients.list"),
         Admin("admin.clients.create", write: true),
         Admin("admin.clients.update", write: true),
@@ -121,6 +137,8 @@ public static class Registry
         Member("uploads.create", "project"),
         Read("stats.read", "project"),
         ProjectAdmin("project.export", "project", write: false),
+        Read("reports.status", "project"),
+        ProjectAdmin("reports.status_export", "project", write: false),
         Read("sprints.list", "project"),
         ProjectAdmin("sprints.create", "project"),
         ProjectAdmin("sprints.update", "sprint"),
@@ -128,6 +146,10 @@ public static class Registry
         ProjectAdmin("sprints.complete", "sprint"),
         ProjectAdmin("sprints.delete", "sprint"),
         Read("outline.read", "project"),
+        // Shared calendar entries (F-03): members add them; the author or a project admin edits.
+        Member("events.create", "project"),
+        Member("events.update", "calendar_event"),
+        Member("events.delete", "calendar_event"),
         ProjectAdmin("phases.create", "project"),
         ProjectAdmin("phases.update", "phase"),
         ProjectAdmin("phases.delete", "phase"),
@@ -149,6 +171,21 @@ public static class Registry
         ProjectAdmin("rules.update", "rule"),
         ProjectAdmin("rules.delete", "rule"),
         ProjectAdmin("members.add_team", "project"),
+        // Meetings and AI (optional feature; every action needs the "ai" capability)
+        Ai("meetings.list", "project", write: false),
+        Ai("meetings.create", "project"),
+        Ai("meeting.read", "meeting", write: false),
+        Ai("meeting.audio", "meeting", write: false),
+        Ai("meeting.upload", "meeting"),
+        Ai("meeting.finish", "meeting"),
+        Ai("meeting.retry", "meeting"),
+        Ai("meeting.delete", "meeting"),
+        Ai("meeting.proposal_update", "meeting"),
+        Ai("meeting.proposal_accept", "meeting"),
+        Ai("meeting.proposal_drop", "meeting"),
+        Ai("meeting.proposal_restore", "meeting"),
+        Ai("issue.ai_description", "issue"),
+        Ai("issue.ai_subtasks", "issue"),
         // Service desk (ticketing portal), agent side
         Read("service_desk.read", "project"),
         ProjectAdmin("service_desk.update", "project"),
@@ -212,4 +249,5 @@ public static class Registry
 /// <param name="Write">Changes data: refused in archived projects; counts as activity.</param>
 /// <param name="AllowArchived">Only for "unarchive".</param>
 /// <param name="AllowRequester">Portal-only requester accounts may use it.</param>
-public sealed record ActionDef(string Name, string Resource, string? MinRole, bool Write, bool AllowArchived = false, bool AllowRequester = false);
+/// <param name="Capability">"ai" for the optional Meetings and AI feature, else none.</param>
+public sealed record ActionDef(string Name, string Resource, string? MinRole, bool Write, bool AllowArchived = false, bool AllowRequester = false, string? Capability = null);

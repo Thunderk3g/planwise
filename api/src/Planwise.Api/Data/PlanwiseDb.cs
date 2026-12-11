@@ -52,6 +52,12 @@ public sealed class PlanwiseDb(DbContextOptions<PlanwiseDb> options) : DbContext
     public DbSet<TaskList> TaskLists => Set<TaskList>();
     public DbSet<IssueDependency> IssueDependencies => Set<IssueDependency>();
     public DbSet<TimeLog> TimeLogs => Set<TimeLog>();
+    public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();
+    public DbSet<IntegrationSetting> IntegrationSettings => Set<IntegrationSetting>();
+    public DbSet<Meeting> Meetings => Set<Meeting>();
+    public DbSet<MeetingPiece> MeetingPieces => Set<MeetingPiece>();
+    public DbSet<MeetingProposal> MeetingProposals => Set<MeetingProposal>();
+    public DbSet<AiUsage> AiUsages => Set<AiUsage>();
     public DbSet<RequestType> RequestTypes => Set<RequestType>();
     public DbSet<Ticket> Tickets => Set<Ticket>();
     public DbSet<Client> Clients => Set<Client>();
@@ -67,6 +73,8 @@ public sealed class PlanwiseDb(DbContextOptions<PlanwiseDb> options) : DbContext
         b.Entity<TeamMember>().HasKey(x => new { x.TeamId, x.UserId });
         b.Entity<IssueFollower>().HasKey(x => new { x.IssueId, x.UserId });
         b.Entity<IssueDependency>().HasKey(x => new { x.PredecessorId, x.SuccessorId });
+        b.Entity<IntegrationSetting>().HasKey(x => x.Kind);
+        b.Entity<MeetingPiece>().HasKey(x => new { x.MeetingId, x.Seq });
         b.Entity<Ticket>().HasKey(x => x.IssueId);
         b.Entity<SupportLevel>().HasKey(x => new { x.ProjectId, x.Level });
         b.Entity<EscalationContact>().HasKey(x => new { x.ProjectId, x.UserId });

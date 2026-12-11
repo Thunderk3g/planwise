@@ -43,7 +43,7 @@ public static class Auth
         var (s, u) = (signIn.Session, signIn.User);
         var idle = s.LastActivityAt + SessionMiddleware.IdleTimeout;
         return new Actor(u.Id, s.Id, u.Email, u.DisplayName, u.IsAdmin, u.AccountType,
-            idle < s.ExpiresAt ? idle : s.ExpiresAt, s.ExpiresAt);
+            idle < s.ExpiresAt ? idle : s.ExpiresAt, s.ExpiresAt, u.AiAccess);
     }
 
     public static Task<int> RevokeSessionsAsync(PlanwiseDb db, Guid userId, string reason, Guid? keep = null)

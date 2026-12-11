@@ -13,8 +13,13 @@ namespace Planwise.Data;
 /// 2. Apply the embedded SQL files in Data/Migrations in order, in one transaction, as
 ///    planwise_owner. Applied versions are recorded in <c>schema_migrations</c>.
 ///
-/// Databases created by the Python release (Alembic) are adopted: the Alembic revision
-/// tells which of 0001-0003 already ran, and only the newer files are applied.
+/// Databases created by the Python release (Alembic) are adopted: the file numbers are the
+/// Alembic revision ids ("0001" to "0009"), so the Alembic revision tells which files already
+/// ran, and only the newer ones are applied.
+///
+/// The first help desk releases numbered the two help desk files 0004 and 0005, before the
+/// main line took 0004 to 0007. Such a database is recognised and its two entries become
+/// 0008 and 0009, so the four files in between are still applied.
 /// </summary>
 public static class Migrator
 {
@@ -39,6 +44,13 @@ public static class Migrator
         }
         return scripts;
     }
+
+    /// <summary>The help desk files under their first numbers (old name, table it created).</summary>
+    private static readonly (string OldVersion, string OldName, string Version, string Table)[] RenumberedHelpDesk =
+    [
+        ("0004", "0004_ticketing_portal", "0008", "tickets"),
+        ("0005", "0005_support_operations", "0009", "support_levels"),
+    ];
 
     public static async Task CheckCollationAsync(NpgsqlConnection conn)
     {
@@ -78,6 +90,33 @@ public static class Migrator
         await conn.OpenAsync();
         await CheckCollationAsync(conn);
         await using var tx = await conn.BeginTransactionAsync();
+        var ran = new List<string>();
+        foreach (var script in await PlanAsync(conn, tx, log))
+        {
+            log?.LogInformation("applying migration {Name}", script.Name);
+            await ExecAsync(conn, tx, script.Sql);
+            await ExecAsync(conn, tx, "INSERT INTO schema_migrations (version, name, checksum) VALUES (@v, @n, @c)",
+                ("v", script.Version), ("n", script.Name), ("c", script.Checksum));
+            ran.Add(script.Version);
+        }
+        await tx.CommitAsync();
+        return ran;
+    }
+
+    /// <summary>The versions a migrate would apply now. Changes nothing.</summary>
+    public static async Task<List<string>> PendingAsync(string ownerConnectionString)
+    {
+        await using var conn = new NpgsqlConnection(ownerConnectionString);
+        await conn.OpenAsync();
+        await using var tx = await conn.BeginTransactionAsync();
+        var pending = (await PlanAsync(conn, tx, null)).Select(s => s.Version).ToList();
+        await tx.RollbackAsync();
+        return pending;
+    }
+
+    /// <summary>Brings the bookkeeping up to date and returns the files still to apply, in order.</summary>
+    private static async Task<List<Script>> PlanAsync(NpgsqlConnection conn, NpgsqlTransaction tx, ILogger? log)
+    {
         // One migrate at a time, even if two are started by mistake.
         await ExecAsync(conn, tx, "SELECT pg_advisory_xact_lock(7426_1001)");
         await ExecAsync(conn, tx, """
@@ -89,19 +128,37 @@ public static class Migrator
                 CONSTRAINT pk_schema_migrations PRIMARY KEY (version)
             )
             """);
+        var scripts = Scripts();
+        // A database from the first help desk release: move its two entries to the new numbers
+        // (0005 first, so the numbers never clash).
+        foreach (var (_, oldName, version, _) in RenumberedHelpDesk.Reverse())
+        {
+            var script = scripts.Single(s => s.Version == version);
+            await ExecAsync(conn, tx, "UPDATE schema_migrations SET version = @v, name = @n, checksum = @c WHERE name = @old",
+                ("v", script.Version), ("n", script.Name), ("c", script.Checksum), ("old", oldName));
+        }
         var applied = new HashSet<string>();
         await using (var cmd = new NpgsqlCommand("SELECT version FROM schema_migrations", conn, tx))
         await using (var reader = await cmd.ExecuteReaderAsync())
             while (await reader.ReadAsync()) applied.Add(reader.GetString(0));
 
-        var scripts = Scripts();
         if (applied.Count == 0)
         {
             // Adopt a database migrated by Alembic (the Python release).
             var hasAlembic = (bool)(await ScalarAsync(conn, tx, "SELECT to_regclass('public.alembic_version') IS NOT NULL"))!;
             if (hasAlembic && await ScalarAsync(conn, tx, "SELECT version_num FROM alembic_version LIMIT 1") is string revision)
             {
-                foreach (var script in scripts.Where(s => string.CompareOrdinal(s.Version, revision) <= 0))
+                var done = scripts.Where(s => string.CompareOrdinal(s.Version, revision) <= 0).Select(s => s.Version).ToHashSet();
+                // The same renumbering for a Python help desk database: its revisions 0004 and
+                // 0005 were the help desk, which shows in the tables that exist.
+                foreach (var (oldVersion, _, version, table) in RenumberedHelpDesk)
+                {
+                    if (string.CompareOrdinal(revision, "0008") >= 0 || string.CompareOrdinal(oldVersion, revision) > 0) continue;
+                    if (!(bool)(await ScalarAsync(conn, tx, $"SELECT to_regclass('public.{table}') IS NOT NULL"))!) continue;
+                    done.Add(version);
+                    done.RemoveWhere(v => string.CompareOrdinal(v, "0003") > 0 && string.CompareOrdinal(v, "0008") < 0);
+                }
+                foreach (var script in scripts.Where(s => done.Contains(s.Version)))
                 {
                     await ExecAsync(conn, tx, "INSERT INTO schema_migrations (version, name, checksum) VALUES (@v, @n, @c)",
                         ("v", script.Version), ("n", script.Name), ("c", script.Checksum));
@@ -110,17 +167,6 @@ public static class Migrator
                 log?.LogInformation("adopted Alembic database at revision {Revision}", revision);
             }
         }
-
-        var done = new List<string>();
-        foreach (var script in scripts.Where(s => !applied.Contains(s.Version)))
-        {
-            log?.LogInformation("applying migration {Name}", script.Name);
-            await ExecAsync(conn, tx, script.Sql);
-            await ExecAsync(conn, tx, "INSERT INTO schema_migrations (version, name, checksum) VALUES (@v, @n, @c)",
-                ("v", script.Version), ("n", script.Name), ("c", script.Checksum));
-            done.Add(script.Version);
-        }
-        await tx.CommitAsync();
-        return done;
+        return scripts.Where(s => !applied.Contains(s.Version)).ToList();
     }
 }

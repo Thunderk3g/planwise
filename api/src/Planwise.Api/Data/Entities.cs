@@ -381,6 +381,9 @@ public sealed class TimeLog
     [Column("decided_at")] public DateTime? DecidedAt { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    // When the work was done on that day, if the person said (both optional; the end needs a start).
+    [Column("start_time")] public TimeOnly? StartTime { get; set; }
+    [Column("end_time")] public TimeOnly? EndTime { get; set; }
 }
 
 [Table("users")]
@@ -397,6 +400,8 @@ public sealed class User
     [Column("password_changed_at")] public DateTime? PasswordChangedAt { get; set; }
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    // May use Meetings and AI (global admins always may).
+    [Column("ai_access")] public bool AiAccess { get; set; } = false;
     [Column("account_type")] public string AccountType { get; set; } = "staff";
     [Column("client_id")] public Guid? ClientId { get; set; }
 }
@@ -505,5 +510,133 @@ public sealed class EscalationContact
 {
     [Column("project_id")] public Guid ProjectId { get; set; }
     [Column("user_id")] public Guid UserId { get; set; }
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+}
+
+/// <summary>
+/// A shared calendar entry (F-03): an event or a reminder on a project's calendar. Seen by
+/// everyone who can see the project. <c>AtTime</c> is in the Planwise time zone; none means all
+/// day. A reminder tells the project's members in the bell when it comes.
+/// </summary>
+[Table("calendar_events")]
+public sealed class CalendarEvent
+{
+    [Column("id")] public Guid Id { get; set; } = Guid.NewGuid();
+    [Column("project_id")] public Guid ProjectId { get; set; }
+    [Column("kind")] public string Kind { get; set; } = "event";
+    [Column("title")] public string Title { get; set; } = "";
+    [Column("on_date")] public DateOnly OnDate { get; set; }
+    [Column("at_time")] public TimeOnly? AtTime { get; set; }
+    [Column("note")] public string Note { get; set; } = "";
+    // When the bell reminder is due (UTC), and when it went out; none for plain events.
+    [Column("remind_at")] public DateTime? RemindAt { get; set; }
+    [Column("reminded_at")] public DateTime? RemindedAt { get; set; }
+    [Column("created_by")] public Guid? CreatedBy { get; set; }
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+    // Optional; only with AtTime.
+    [Column("end_time")] public TimeOnly? EndTime { get; set; }
+}
+
+// ---- Meetings and AI (optional feature; docs/meetings.md) ----
+
+/// <summary>One row per kind ('speech', 'ai', 'meetings'): the outside service an admin chose.</summary>
+[Table("integration_settings")]
+public sealed class IntegrationSetting
+{
+    [Column("kind")] public string Kind { get; set; } = "";
+    [Column("provider")] public string Provider { get; set; } = "";
+    [Column("model")] public string Model { get; set; } = "";
+    [Column("secret")] public byte[]? Secret { get; set; }
+    [Column("secret_hint")] public string SecretHint { get; set; } = "";
+    [Column("options", TypeName = "jsonb")] public JsonObject Options { get; set; } = new JsonObject();
+    [Column("updated_by")] public Guid? UpdatedBy { get; set; }
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("meetings")]
+public sealed class Meeting
+{
+    [Column("id")] public Guid Id { get; set; } = Guid.NewGuid();
+    [Column("project_id")] public Guid ProjectId { get; set; }
+    [Column("created_by")] public Guid? CreatedBy { get; set; }
+    [Column("title")] public string Title { get; set; } = "";
+    [Column("held_on")] public DateOnly HeldOn { get; set; }
+    [Column("language")] public string Language { get; set; } = "unknown";
+    [Column("minutes_language")] public string MinutesLanguage { get; set; } = "en";
+    [Column("source")] public string Source { get; set; } = "";
+    [Column("filename")] public string Filename { get; set; } = "";
+    [Column("status")] public string Status { get; set; } = "uploading";
+    [Column("stage")] public string Stage { get; set; } = "";
+    [Column("error_code")] public string? ErrorCode { get; set; }
+    [Column("error")] public string? Error { get; set; }
+    [Column("next_seq")] public int NextSeq { get; set; } = 0;
+    [Column("size_bytes")] public long SizeBytes { get; set; } = 0;
+    [Column("duration_seconds")] public int DurationSeconds { get; set; } = 0;
+    [Column("pieces_total")] public int PiecesTotal { get; set; } = 0;
+    [Column("pieces_done")] public int PiecesDone { get; set; } = 0;
+    [Column("consent_at")] public DateTime ConsentAt { get; set; }
+    [Column("summary")] public string Summary { get; set; } = "";
+    [Column("minutes_md")] public string MinutesMd { get; set; } = "";
+    [Column("decisions", TypeName = "jsonb")] public JsonArray Decisions { get; set; } = new JsonArray();
+    [Column("transcript")] public string Transcript { get; set; } = "";
+    [Column("clean_parts", TypeName = "jsonb")] public JsonArray CleanParts { get; set; } = new JsonArray();
+    [Column("transcript_clean")] public string TranscriptClean { get; set; } = "";
+    [Column("attempts")] public int Attempts { get; set; } = 0;
+    [Column("heartbeat_at")] public DateTime? HeartbeatAt { get; set; }
+    [Column("audio_state")] public string AudioState { get; set; } = "none";
+    [Column("audio_delete_after")] public DateTime? AudioDeleteAfter { get; set; }
+    [Column("usage", TypeName = "jsonb")] public JsonObject Usage { get; set; } = new JsonObject();
+    [Column("processed_at")] public DateTime? ProcessedAt { get; set; }
+    [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+    [Column("updated_at")] public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
+}
+
+[Table("meeting_pieces")]
+public sealed class MeetingPiece
+{
+    [Column("meeting_id")] public Guid MeetingId { get; set; }
+    [Column("seq")] public int Seq { get; set; }
+    [Column("start_seconds")] public int StartSeconds { get; set; }
+    [Column("status")] public string Status { get; set; } = "pending";
+    [Column("body")] public string Body { get; set; } = "";
+    [Column("attempts")] public int Attempts { get; set; } = 0;
+}
+
+[Table("meeting_proposals")]
+public sealed class MeetingProposal
+{
+    [Column("id")] public Guid Id { get; set; } = Guid.NewGuid();
+    [Column("meeting_id")] public Guid MeetingId { get; set; }
+    [Column("position")] public int Position { get; set; }
+    [Column("title")] public string Title { get; set; } = "";
+    [Column("description")] public string Description { get; set; } = "";
+    [Column("assignee_id")] public Guid? AssigneeId { get; set; }
+    [Column("assignee_spoken")] public string AssigneeSpoken { get; set; } = "";
+    [Column("due_date")] public DateOnly? DueDate { get; set; }
+    [Column("due_spoken")] public string DueSpoken { get; set; } = "";
+    [Column("task_list_id")] public Guid? TaskListId { get; set; }
+    [Column("priority")] public short Priority { get; set; } = 3;
+    [Column("quote")] public string Quote { get; set; } = "";
+    [Column("status")] public string Status { get; set; } = "proposed";
+    [Column("issue_id")] public Guid? IssueId { get; set; }
+    [Column("decided_by")] public Guid? DecidedBy { get; set; }
+    [Column("decided_at")] public DateTime? DecidedAt { get; set; }
+}
+
+/// <summary>A record of one outside call (speech or AI), for the admin's usage figures.</summary>
+[Table("ai_usage")]
+public sealed class AiUsage
+{
+    [Column("id")] public Guid Id { get; set; } = Guid.NewGuid();
+    [Column("kind")] public string Kind { get; set; } = "";
+    [Column("purpose")] public string Purpose { get; set; } = "";
+    [Column("user_id")] public Guid? UserId { get; set; }
+    [Column("meeting_id")] public Guid? MeetingId { get; set; }
+    [Column("provider")] public string Provider { get; set; } = "";
+    [Column("model")] public string Model { get; set; } = "";
+    [Column("audio_seconds")] public int AudioSeconds { get; set; } = 0;
+    [Column("input_tokens")] public int InputTokens { get; set; } = 0;
+    [Column("output_tokens")] public int OutputTokens { get; set; } = 0;
     [Column("created_at")] public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

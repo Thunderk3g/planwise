@@ -28,6 +28,9 @@ public sealed record Settings
     /// <summary>Used to build links in emails and the invite/reset links shown to admins.</summary>
     public string Domain { get; init; } = "localhost";
     public int HttpsPort { get; init; } = 443;
+    public int HttpPort { get; init; } = 80;
+    /// <summary>Caddy's TLS setting; "off" means plain HTTP only (no certificate at all).</summary>
+    public string CaddyTls { get; init; } = "internal";
 
     // Email (optional, architecture.md 6.2). Without SMTP_HOST, Planwise sends no email.
     public string SmtpHost { get; init; } = "";
@@ -41,6 +44,12 @@ public sealed record Settings
     public long UploadDailyCapBytes { get; init; } = 1024L * 1024 * 1024;
     public long DiskMinFreeBytes { get; init; } = 5L * 1024 * 1024 * 1024;
     public double DiskMinFreeRatio { get; init; } = 0.10;
+
+    // Meetings and AI (optional; off until an admin enters keys on the Admin screen).
+    // Recordings live on their own volume, which is never backed up (docs/meetings.md).
+    public string MeetingsDir { get; init; } = "/data/meetings";
+    public long MeetingMaxBytes { get; init; } = 600L * 1024 * 1024;
+    public int MeetingMaxSeconds { get; init; } = 3 * 60 * 60;
 
     /// <summary>Tests only: cheaper argon2 parameters. Production always uses architecture.md 4.2.</summary>
     public bool FastPasswordHashing { get; init; }
@@ -60,7 +69,12 @@ public sealed record Settings
     public bool IsTest => Env == "test";
     public bool IsDevelopment => Env == "development";
 
-    public string PublicUrl => HttpsPort == 443 ? $"https://{Domain}" : $"https://{Domain}:{HttpsPort}";
+    /// <summary>CADDY_TLS=off: served over plain HTTP, so cookies cannot be Secure.</summary>
+    public bool PlainHttp => CaddyTls.Trim().Equals("off", StringComparison.OrdinalIgnoreCase);
+
+    public string PublicUrl => PlainHttp
+        ? (HttpPort == 80 ? $"http://{Domain}" : $"http://{Domain}:{HttpPort}")
+        : (HttpsPort == 443 ? $"https://{Domain}" : $"https://{Domain}:{HttpsPort}");
     public bool SmtpConfigured => SmtpHost.Length > 0 && SmtpFrom.Length > 0;
     public TimeZoneInfo TimeZone => TimeZoneInfo.FindSystemTimeZoneById(Tz);
 
@@ -103,6 +117,8 @@ public sealed record Settings
             SecretKey = Get("PLANWISE_SECRET_KEY") is { Length: > 0 } key ? key : throw new InvalidOperationException("PLANWISE_SECRET_KEY must be set"),
             Domain = Str("PLANWISE_DOMAIN", "localhost"),
             HttpsPort = Int("PLANWISE_HTTPS_PORT", 443),
+            HttpPort = Int("PLANWISE_HTTP_PORT", 80),
+            CaddyTls = Str("CADDY_TLS", "internal"),
             SmtpHost = Str("SMTP_HOST", ""),
             SmtpPort = Int("SMTP_PORT", 587),
             SmtpSecurity = Str("SMTP_SECURITY", "starttls").ToLowerInvariant(),
@@ -113,6 +129,9 @@ public sealed record Settings
             UploadDailyCapBytes = Long("UPLOAD_DAILY_CAP_BYTES", 1024L * 1024 * 1024),
             DiskMinFreeBytes = Long("DISK_MIN_FREE_BYTES", 5L * 1024 * 1024 * 1024),
             DiskMinFreeRatio = double.TryParse(Get("DISK_MIN_FREE_RATIO"), System.Globalization.CultureInfo.InvariantCulture, out var ratio) ? ratio : 0.10,
+            MeetingsDir = Str("MEETINGS_DIR", "/data/meetings"),
+            MeetingMaxBytes = Long("MEETING_MAX_BYTES", 600L * 1024 * 1024),
+            MeetingMaxSeconds = Int("MEETING_MAX_SECONDS", 3 * 60 * 60),
             FastPasswordHashing = Bool("FAST_PASSWORD_HASHING"),
             DbPoolSize = Int("DB_POOL_SIZE", 10),
             WorkerHeartbeatFile = Str("WORKER_HEARTBEAT_FILE", "/tmp/planwise-worker-heartbeat"),

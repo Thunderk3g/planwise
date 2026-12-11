@@ -86,7 +86,13 @@ public partial class AuthzTests(TestEnv env) : ApiTest(env)
         var field = new CustomField { ProjectId = project.Id, Name = "Region" };
         var rule = new WorkflowRule { ProjectId = project.Id, Name = "Tell the lead", Trigger = "created", Action = "set_priority", ActionPriority = 2 };
         var requestType = new RequestType { ProjectId = project.Id, Name = "Access" };
-        db.AddRange(attachment, phase, taskList, timeLog, page, field, rule, requestType);
+        var meeting = new Meeting
+        {
+            ProjectId = project.Id, CreatedBy = member.Id, Title = "Weekly sync", HeldOn = new DateOnly(2026, 12, 1),
+            Source = "upload", ConsentAt = DateTime.UtcNow,
+        };
+        var calendarEvent = new CalendarEvent { ProjectId = project.Id, CreatedBy = member.Id, Title = "Launch", OnDate = new DateOnly(2026, 12, 1) };
+        db.AddRange(attachment, phase, taskList, timeLog, page, field, rule, requestType, meeting, calendarEvent);
         await db.SaveChangesAsync();
         var values = new Dictionary<string, string>
         {
@@ -105,6 +111,9 @@ public partial class AuthzTests(TestEnv env) : ApiTest(env)
             ["field_id"] = field.Id.ToString(),
             ["rule_id"] = rule.Id.ToString(),
             ["request_type_id"] = requestType.Id.ToString(),
+            ["meeting_id"] = meeting.Id.ToString(),
+            ["event_id"] = calendarEvent.Id.ToString(),
+            ["seq"] = "0",
         };
         return new World(await SignedIn(outsider), await SignedIn(viewer), await SignedIn(member), await SignedIn(requester), values);
     }
