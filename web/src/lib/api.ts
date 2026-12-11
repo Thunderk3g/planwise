@@ -3,7 +3,9 @@
  * (architecture.md 3.4). Errors follow the API's single error format.
  *
  * - Unsafe requests carry the CSRF token from /auth/me (architecture.md 4.2).
- * - On `csrf_invalid` the client refreshes the token and retries once.
+ * - On `csrf_invalid` the client refreshes the token and retries once, but only when the
+ *   session still belongs to the same person: if another tab signed in as someone else, the
+ *   write is refused (`different_user`) instead of being saved under the other account.
  * - When a write gets a 401, a sign-in dialog opens; after signing in as the same person,
  *   the write is sent again, so typed text is not lost.
  * - Every response's session deadlines are passed to the session watcher.
@@ -31,6 +33,8 @@ const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const SIGNED_OUT = new Set(["unauthenticated", "session_expired_idle", "session_expired_absolute"]);
 
 type Deadlines = { idle: string | null; absolute: string | null };
+/** The browser's session now belongs to `userId`, not to the person this tab was opened by. */
+export type AccountChange = { previousUserId: string; userId: string; writeRefused: boolean };
 type SignInWaiter = { resolve: (userId: string) => void; reject: (error: Error) => void };
 
 const state: {
@@ -39,12 +43,14 @@ const state: {
   waiters: SignInWaiter[];
   signInListeners: Set<(error: ApiError) => void>;
   deadlineListeners: Set<(d: Deadlines) => void>;
+  accountListeners: Set<(change: AccountChange) => void>;
 } = {
   csrf: null,
   userId: null,
   waiters: [],
   signInListeners: new Set(),
   deadlineListeners: new Set(),
+  accountListeners: new Set(),
 };
 
 export function setSession(csrf: string | null, userId: string | null) {
@@ -78,6 +84,27 @@ export function onDeadlines(listener: (d: Deadlines) => void) {
   return () => {
     state.deadlineListeners.delete(listener);
   };
+}
+
+/**
+ * The session watcher subscribes here. It hears when the session cookie turns out to belong
+ * to someone else (another tab signed in with a different account), so the tab can stop
+ * showing the first person's data.
+ */
+export function onAccountChanged(listener: (change: AccountChange) => void) {
+  state.accountListeners.add(listener);
+  return () => {
+    state.accountListeners.delete(listener);
+  };
+}
+
+/** Tell the session watcher that the session now belongs to another account. */
+export function reportAccountChanged(change: AccountChange) {
+  for (const listener of state.accountListeners) listener(change);
+}
+
+function differentUser(): ApiError {
+  return new ApiError("different_user", "You signed in as someone else, so this change was not saved.", 401, null);
 }
 
 /** Called by the sign-in dialog after a successful sign-in. */
@@ -162,10 +189,19 @@ function publishDeadlines(response: Response) {
   }
 }
 
-async function refreshCsrf(): Promise<boolean> {
+/**
+ * Fetch a fresh CSRF token. When the session now belongs to someone other than `expectedUser`
+ * the token is NOT taken (so no later write can go out under the other account either) and
+ * `different_user` is thrown.
+ */
+async function refreshCsrf(expectedUser: string | null): Promise<boolean> {
   const response = await send("GET", "/auth/me", {});
   if (!response.ok) return false;
   const me = (await response.json()) as { csrf_token: string; user: { id: string } };
+  if (expectedUser !== null && me.user.id !== expectedUser) {
+    reportAccountChanged({ previousUserId: expectedUser, userId: me.user.id, writeRefused: true });
+    throw differentUser();
+  }
   setSession(me.csrf_token, me.user.id);
   return true;
 }
@@ -184,7 +220,7 @@ export async function request<T>(method: string, path: string, options: RequestO
 
   if (response.status === 403 && UNSAFE.has(method)) {
     const error = await toApiError(response.clone());
-    if (error.code === "csrf_invalid" && (await refreshCsrf())) {
+    if (error.code === "csrf_invalid" && (await refreshCsrf(userBefore))) {
       response = await send(method, path, options);
       publishDeadlines(response);
     }
@@ -199,14 +235,7 @@ export async function request<T>(method: string, path: string, options: RequestO
         throw error;
       }
       const userAfter = await waitForSignIn(error);
-      if (userAfter !== userBefore) {
-        throw new ApiError(
-          "different_user",
-          "You signed in as someone else, so this change was not saved.",
-          401,
-          null,
-        );
-      }
+      if (userAfter !== userBefore) throw differentUser();
       response = await send(method, path, options);
       publishDeadlines(response);
     } else {
