@@ -2,7 +2,7 @@
 
 Planwise is a self-hosted work tracker for small teams (20–30 people), built to replace Jira. It runs as one Docker Compose stack on a single 2 vCPU / 4 GB VM. By default it uses no outside services at runtime: no SaaS, no CDNs, no telemetry. One optional feature, Meetings and AI, sends meeting recordings and text to services an admin chooses; it is off until an admin enters keys ([`docs/meetings.md`](docs/meetings.md)).
 
-**Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, printable reports (project status, time by person, all projects), CSV export, admin screens, a help desk ticketing portal, and verified encrypted backups. Added since: optional meeting recording with AI-written minutes and proposed tasks, and AI drafts for task descriptions and sub-tasks. The backend is ASP.NET Core (.NET 10) with EF Core on PostgreSQL. The operations guide is [`docs/ops.md`](docs/ops.md).
+**Status:** all planned phases (0 to 7) are built: sign-in and invites, roles and projects, issues with templates and history, a drag-and-drop board, comments and mentions, attachments, search and saved filters, My Work, calendar, notifications with optional email, sprints, dashboards, printable reports (project status, time by person, all projects), CSV export, admin screens, and verified encrypted backups. Added since: optional meeting recording with AI-written minutes and proposed tasks, AI drafts for task descriptions and sub-tasks, and a help desk (a ticketing portal, service desks with SLA targets, clients, support levels and support reports). The backend is ASP.NET Core (.NET 10) with EF Core on PostgreSQL. The operations guide is [`docs/ops.md`](docs/ops.md).
 
 * What the owner asked for: [`docs/requirements.md`](docs/requirements.md)
 * How it is built and why: [`docs/architecture.md`](docs/architecture.md)
@@ -24,13 +24,15 @@ Planwise is a self-hosted work tracker for small teams (20–30 people), built t
 ## The help desk (ticketing portal)
 
 * **Any project can be a service desk.** A project admin turns it on under *Project settings → Service desk*, writes a short intro and adds request types (for example *Laptop problem* or *Access request*), each with a default priority, an optional default assignee and SLA targets in hours for the first response and for resolution.
-* **Everyone in the company can raise a ticket** at `/portal`. Staff use their normal account. People who only need help get a **requester** account (Admin → People → invite, account type *Requester*): they see only the portal and their own tickets.
+* **Everyone in the company can raise a ticket** at `/portal`. Staff use their normal account. People who only need help get a **requester** account (Admin → People → invite, account type *Requester*, or `dotnet Planwise.Api.dll cli create-user EMAIL NAME --requester`): they see only the portal and their own tickets.
 * **Agents work tickets as normal issues** on the board, and in the project's **Queue** (`/p/<KEY>/queue`), sorted by the nearest SLA deadline, with views for unassigned, mine, breached, waiting on the requester and resolved.
 * **Replies or internal notes:** an agent's comment on a ticket is a public reply unless they switch it to *Internal*. Requesters never see internal notes.
 * The requester is notified when an agent replies or the ticket's status changes. A requester reply reopens a resolved ticket. Requesters can mark a ticket resolved and rate it from 1 to 5. Every hour the worker tells the assignee (or the desk admins) about tickets that have missed an SLA target.
 * **Clients:** admins keep a list of the companies the team supports (Admin → Clients) and link requesters, invites and projects to them. A new ticket takes the requester's client, else the desk project's; agents can change it on the ticket.
 * **Levels and escalation:** each ticket is L1, L2 or L3 (from its request type, changeable by agents). A desk can set SLA hours per level, which win over the request type's hours, and name escalation contacts who are also told when a ticket misses a target.
 * **Support reports** (`/support`): an overview of open, closed and breached tickets by client, level, status and desk; an SLA report of every target that was missed or is overdue; and a time report of hours per person and day, split into support (tickets) and implementation (other project work) by client. See [`docs/support-operations.md`](docs/support-operations.md).
+
+The full description, including the API, is in [`docs/ticketing.md`](docs/ticketing.md).
 
 ## What runs
 

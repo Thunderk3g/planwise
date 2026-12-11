@@ -46,6 +46,10 @@ public static class Activity
         ["parent_task"] = "the parent task",
         ["repeat"] = "the repeat",
         ["dependency"] = "a dependency",
+        // Help desk tickets (docs/ticketing.md, docs/support-operations.md)
+        ["client"] = "the client",
+        ["level"] = "the support level",
+        ["satisfaction"] = "the satisfaction rating",
     };
 
     private static readonly Dictionary<long, string> Priority = new()

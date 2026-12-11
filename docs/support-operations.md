@@ -21,7 +21,8 @@ described yet when these notes were written.
 Every route below is under `/api/v1`. Responses use the API's usual snake_case JSON and error
 format. Requesters (account_type `requester`) can reach none of the new routes. The schema is in
 migration `0009_support_operations` (SQL file in the .NET build, the same DDL in Alembic revision
-`0009` in the Python build).
+`0009` in the Python build). It follows `0008_ticketing_portal`; both come after Planwise's own
+migrations `0001` to `0007`.
 
 ## 1. Clients
 
@@ -55,7 +56,8 @@ Each ticket has a level: `L1`, `L2` or `L3`.
 
 * `client: {id, name} | null`, `level`;
 * `elapsed_hours`: hours from `created_at` to the issue's `resolved_at`, or to now if it is still open, to one decimal place;
-* `logged_hours`: the sum of the issue's time logs, to two decimal places.
+* `logged_hours`: the sum of the issue's time logs, to two decimal places. Time that was rejected
+  in the approval step is left out, as everywhere else in Planwise.
 
 `PATCH /issues/{issue_key}/ticket` `{client_id?, level?}`: action `ticket.update` on the issue, member role or higher, write.
 
@@ -115,13 +117,19 @@ It is sent once per person, ticket and target (dedupe key `sla:{issue_id}:{targe
 
 ## 7. Time report
 
-`GET /reports/time?from=&to=&user_id=&client_id=`
+`GET /support/time-report?from=&to=&user_id=&client_id=` (action `support.time_report`)
+
+This is the support team's report. It used to be at `GET /reports/time`; that address now belongs
+to the Reports area's "time by person" report (`reports.time`, with `start_date`, `end_date`,
+`project` and `person`), so this one moved under `/support`.
 
 * `from` and `to` are required ISO dates, at most 92 days apart.
 * A global admin sees everyone's time logs, and can narrow them with `user_id`.
 * Everyone else sees only their own time logs; `user_id` is ignored.
 * `client_id` takes a uuid, or `none`.
 * **Kind:** a time log is `support` when its issue is a ticket, and `implementation` otherwise.
+* Rejected time logs are not counted. Time waiting for approval and approved time both count.
+* A time log's optional start and end time of day do not change the report: it adds up `hours` by `log_date`.
 * **Client:** the ticket's client for support, or the project's client for implementation.
 
 ```json
@@ -141,7 +149,7 @@ It is sent once per person, ticket and target (dedupe key `sla:{issue_id}:{targe
 
 * **Admin → Clients:** list, add, rename, deactivate. Admin → People lets an admin choose a client for each person and for each invite.
 * **Project settings:** choose the project's client. The service desk settings add the level SLA table, the escalation contacts, and each request type's default level.
-* **Ticket panel on an issue:** client and level pickers, elapsed and logged hours, and a quick time-log form that uses the existing time-log route.
+* **Ticket panel on an issue:** client and level pickers, elapsed and logged hours, and a quick time-log form that uses the existing time-log route (hours, or a start and end time that the hours are worked out from).
 * **Queue:** client and level filters, with client and level shown on each row.
 * **Support** (`/support`, in the main navigation for staff), with three tabs:
   * the overview by client, with a drill-down into that client's queue rows;

@@ -4,7 +4,7 @@ For the person who keeps Planwise running. Every command runs in the Planwise fo
 
 ## Daily: nothing
 
-Planwise runs its own jobs: email, reminders, the daily digest, clean-up and the nightly backup. Global admins see a banner and a bell notification when something needs attention.
+Planwise runs its own jobs: email, reminders, the daily digest, help desk SLA alerts, clean-up and the nightly backup. Global admins see a banner and a bell notification when something needs attention.
 
 ## Install on a new VM
 
@@ -125,7 +125,7 @@ docker compose up -d --wait
 docker compose exec api dotnet Planwise.Api.dll cli seed-demo
 ```
 
-Creates demo people (password `demo password 1`), project groups and teams, the Marketing and Operations projects, a flagship project part-way through its plan (`APP`, "Mobile app launch": phases, task lists, sub-tasks, links, time logs, bugs, pages, documents, custom fields and rules) and two projects built from the gallery (`WEB`, `EVT`). It refuses to run when `PLANWISE_ENV=production`. Running it again adds only what is missing.
+Creates demo people (password `demo password 1`), project groups and teams, the Marketing and Operations projects, a flagship project part-way through its plan (`APP`, "Mobile app launch": phases, task lists, sub-tasks, links, time logs, bugs, pages, documents, custom fields and rules) and two projects built from the gallery (`WEB`, `EVT`). It also turns Operations into a help desk: three request types, three clients, tickets at different stages (answered, waiting, breached, resolved and rated), and a portal-only requester, `demo-requester@example.com`. It refuses to run when `PLANWISE_ENV=production`. Running it again adds only what is missing.
 
 Every date in the demo is relative to the day it is seeded. To start again from an empty database on the day of a demo:
 

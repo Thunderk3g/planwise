@@ -184,7 +184,7 @@ Action("issue.update", resource="issue", lookup=issue_by_project_key_number,
 | Reports: other people's hours in the project; report CSV (audited) | – | – | ✓ | ✓ |
 | Create projects, invite/deactivate users, reset links, full export, status page | – | – | – | ✓ |
 
-People who only file requests join as Members (O5). History records every change they make.
+People who only file requests join as Members (O5). History records every change they make. Since the help desk was added (section 19), someone who only needs help can instead get a **requester** account: `authorize()` refuses a requester every action that is not marked `allow_requester` (their own sign-in, preferences, notifications and the portal), before any role check, and a test walks every route to prove it.
 
 ### 4.2 Sessions and CSRF (M12, D10)
 
@@ -523,6 +523,7 @@ erDiagram
 | Email sweep | every tick | 5 |
 | Due-soon reminders (due within 2 days, one per issue per due date) | daily | 5 |
 | Daily digest at 08:00 `PLANWISE_TZ` | daily | 5 |
+| SLA alerts (`sla_breach_alerts`): one notification per ticket target that is past due and unmet | hourly | help desk |
 
 ### 6.2 Notifications (M10, M19)
 
@@ -869,3 +870,19 @@ The owner asked for meeting recording with AI-written minutes and tasks, and acc
 | Deletion | Deleting a meeting removes its rows and files. A daily job deletes recordings past the retention period and uploads abandoned for 7 days. |
 
 Not done: speaker separation, live captions, video, and Claude's server-side refusal fallbacks (the model is chosen by the admin, and a refusal is reported to the user instead).
+
+## 19. Help desk (added 2026-12)
+
+A project can be turned into a service desk. People raise tickets in a portal at `/portal`; each ticket is an ordinary issue plus a `tickets` row. The guides are [`docs/ticketing.md`](ticketing.md) (portal, desks, request types, queue, SLA, internal notes) and [`docs/support-operations.md`](support-operations.md) (clients, support levels, escalation contacts, support reports).
+
+| Part | How it is built |
+|---|---|
+| Schema | Migrations `0008_ticketing_portal` and `0009_support_operations`: tables `request_types`, `tickets`, `clients`, `support_levels`, `escalation_contacts`; columns `users.account_type`, `users.client_id`, `invites.account_type`, `invites.client_id`, `projects.service_desk_enabled`, `projects.portal_intro`, `projects.client_id`, `comments.is_internal`. |
+| Accounts | `users.account_type` is `staff` or `requester`. The session's `Actor` carries it. Requesters are refused every action without `allow_requester` (4.1) and are never project members. |
+| Routes | Portal: `/portal/desks`, `/portal/desks/{key}/tickets`, `/portal/desks/{key}/uploads`, `/portal/tickets`, `/portal/tickets/{issue_key}` (comments, resolve, rating), `/portal/attachments/{id}/content`. Staff: `/projects/{key}/service-desk`, `/projects/{key}/request-types`, `/projects/{key}/queue`, `/issues/{issue_key}/ticket`, `/clients`, `/admin/clients`, `/support/overview`, `/support/sla-report`, `/support/time-report`. |
+| Resources | The portal's resources (`portal_desk`, `portal_ticket`, `portal_attachment`) have their own lookups: a desk is found only while its portal is on, a ticket and its files only by the person who raised it. Everything else reads as 404. |
+| Notifications | Kinds `ticket_created`, `ticket_reply`, `ticket_status` and `sla_breached`. `notify()` takes `ticket_issue_id` so that the requester of that one ticket, who is not a member, can be a recipient. A requester's links point into the portal. |
+| Jobs | `sla_breach_alerts`, hourly (6.1). |
+| Internal notes | `comments.is_internal`. Only the issue page's comment list returns them. The portal, the requester's notifications, the activity log, reports, exports and AI drafts never carry their text. |
+| Reports | The support reports live under `/support`. `GET /reports/time` is the Reports area's time by person; the support time report is `GET /support/time-report`. Both leave out rejected time. |
+| Web | The `(portal)` route group with its own frame (`components/tickets/portal-shell.tsx`), a simpler sibling of the app's frame. Staff pages: `/support`, `/p/{key}/queue`, `/admin/clients`, the ticket panel on the issue page and the service desk tab in project settings. |

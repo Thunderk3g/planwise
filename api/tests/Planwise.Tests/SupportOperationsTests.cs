@@ -8,7 +8,7 @@ using Planwise.Tests.Support;
 namespace Planwise.Tests;
 
 /// <summary>Support operations (docs/support-operations.md): clients, levels, escalation and the support reports.</summary>
-public class SupportOperationsTests(TestEnv env) : ApiTest(env)
+public partial class SupportOperationsTests(TestEnv env) : ApiTest(env)
 {
     private sealed record Desk(User Admin, User Agent, User Requester, User Boss, Project Project, Guid TypeId,
         Api AdminApi, Api AgentApi, Api RequesterApi, Api BossApi);
@@ -722,7 +722,7 @@ public class SupportOperationsTests(TestEnv env) : ApiTest(env)
         await desk.AdminApi.Post("/issues/APP-1/time-logs", new { hours = 1.1, log_date = Iso(today.AddDays(-40)) }).Ok(HttpStatusCode.Created);
 
         var range = $"from={Iso(today.AddDays(-7))}&to={Iso(today)}";
-        var report = await desk.BossApi.Get($"/reports/time?{range}").Ok();
+        var report = await desk.BossApi.Get($"/support/time-report?{range}").Ok();
         var rows = report["rows"]!.AsArray();
         Assert.Equal(
             [$"{Iso(yesterday)}|Agent Smith|Acme|support|1.58", $"{Iso(yesterday)}|Agent Smith|Beta|implementation|3",
@@ -751,20 +751,20 @@ public class SupportOperationsTests(TestEnv env) : ApiTest(env)
         Assert.Equal(7.08, report["totals"]!["total_hours"]!.GetValue<double>());
 
         // Filters: a person (admins only), a client, or no client.
-        var lead = await desk.BossApi.Get($"/reports/time?{range}&user_id={desk.Admin.Id}").Ok();
+        var lead = await desk.BossApi.Get($"/support/time-report?{range}&user_id={desk.Admin.Id}").Ok();
         Assert.Equal(2.0, lead["totals"]!["total_hours"]!.GetValue<double>());
-        var acmeOnly = await desk.BossApi.Get($"/reports/time?{range}&client_id={acme.Id}").Ok();
+        var acmeOnly = await desk.BossApi.Get($"/support/time-report?{range}&client_id={acme.Id}").Ok();
         Assert.Equal(3.58, acmeOnly["totals"]!["total_hours"]!.GetValue<double>());
-        var noClient = await desk.BossApi.Get($"/reports/time?{range}&client_id=none").Ok();
+        var noClient = await desk.BossApi.Get($"/support/time-report?{range}&client_id=none").Ok();
         Assert.Equal(0.5, noClient["totals"]!["total_hours"]!.GetValue<double>());
-        var older = await desk.BossApi.Get($"/reports/time?from={Iso(today.AddDays(-92))}&to={Iso(today)}").Ok();
+        var older = await desk.BossApi.Get($"/support/time-report?from={Iso(today.AddDays(-92))}&to={Iso(today)}").Ok();
         Assert.Equal(8.18, older["totals"]!["total_hours"]!.GetValue<double>());
 
         // Everyone else sees only their own time, whatever user_id says.
-        var own = await desk.AgentApi.Get($"/reports/time?{range}&user_id={desk.Admin.Id}").Ok();
+        var own = await desk.AgentApi.Get($"/support/time-report?{range}&user_id={desk.Admin.Id}").Ok();
         Assert.Equal(5.08, own["totals"]!["total_hours"]!.GetValue<double>());
         Assert.All(own["rows"]!.AsArray(), r => Assert.Equal(desk.Agent.Id.ToString(), r!["user"]!["id"]!.GetValue<string>()));
-        var empty = await (await As(await MakeUser("idle@example.com"))).Get($"/reports/time?{range}").Ok();
+        var empty = await (await As(await MakeUser("idle@example.com"))).Get($"/support/time-report?{range}").Ok();
         Assert.Empty(empty["rows"]!.AsArray());
         Assert.Equal(0.0, empty["totals"]!["total_hours"]!.GetValue<double>());
     }
@@ -773,17 +773,17 @@ public class SupportOperationsTests(TestEnv env) : ApiTest(env)
     public async Task TheTimeReportNeedsABoundedRange()
     {
         var api = await As(await MakeUser("staff@example.com"));
-        Assert.Equal("from", await FirstField(await api.Get("/reports/time?to=2026-12-01")));
-        Assert.Equal("to", await FirstField(await api.Get("/reports/time?from=2026-12-01")));
-        Assert.Equal("to", await FirstField(await api.Get("/reports/time?from=2026-12-02&to=2026-12-01")));
+        Assert.Equal("from", await FirstField(await api.Get("/support/time-report?to=2026-12-01")));
+        Assert.Equal("to", await FirstField(await api.Get("/support/time-report?from=2026-12-01")));
+        Assert.Equal("to", await FirstField(await api.Get("/support/time-report?from=2026-12-02&to=2026-12-01")));
         // 2026-09-01 to 2026-12-02 is 92 days apart; one more is too many.
-        await api.Get("/reports/time?from=2026-09-01&to=2026-12-02").Ok();
-        var tooLong = await api.Get("/reports/time?from=2026-09-01&to=2026-12-03");
+        await api.Get("/support/time-report?from=2026-09-01&to=2026-12-02").Ok();
+        var tooLong = await api.Get("/support/time-report?from=2026-09-01&to=2026-12-03");
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong.StatusCode);
         Assert.Equal("to", await FirstField(tooLong));
-        Assert.Equal("client_id", await FirstField(await api.Get("/reports/time?from=2026-12-01&to=2026-12-01&client_id=nobody")));
-        Assert.Equal("user_id", await FirstField(await api.Get("/reports/time?from=2026-12-01&to=2026-12-01&user_id=nobody")));
+        Assert.Equal("client_id", await FirstField(await api.Get("/support/time-report?from=2026-12-01&to=2026-12-01&client_id=nobody")));
+        Assert.Equal("user_id", await FirstField(await api.Get("/support/time-report?from=2026-12-01&to=2026-12-01&user_id=nobody")));
         var requester = await As(await MakeUser("asker@example.com", accountType: "requester"));
-        Assert.Equal(HttpStatusCode.Forbidden, await Status(requester.Get("/reports/time?from=2026-12-01&to=2026-12-01")));
+        Assert.Equal(HttpStatusCode.Forbidden, await Status(requester.Get("/support/time-report?from=2026-12-01&to=2026-12-01")));
     }
 }

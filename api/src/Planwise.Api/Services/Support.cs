@@ -264,7 +264,8 @@ public static class Support
                     join p in db.Projects on l.ProjectId equals p.Id
                     join t in db.Tickets on i.Id equals t.IssueId into tickets
                     from t in tickets.DefaultIfEmpty()
-                    where i.DeletedAt == null && l.LogDate >= fromDay && l.LogDate <= toDay
+                    // Hours an admin rejected are not counted, as in every other report.
+                    where i.DeletedAt == null && l.LogDate >= fromDay && l.LogDate <= toDay && l.Approval != "rejected"
                     select new { l.LogDate, l.UserId, l.Hours, IsTicket = t != null, TicketClient = t == null ? null : t.ClientId, ProjectClient = p.ClientId };
         if (onlyUser is { } only) query = query.Where(r => r.UserId == only);
         var logs = (await query.ToListAsync())

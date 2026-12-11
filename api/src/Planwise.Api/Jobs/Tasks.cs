@@ -72,7 +72,7 @@ public static class Tasks
         new("due_soon", DailyAt(7, 0), EmailJobs.DueSoonAsync),
         new("email_digest", DailyAt(8, 0), EmailJobs.SendDigestsAsync),
         new("status_alerts", Hourly, EmailJobs.WatchStatusAsync),
-        new("calendar_reminders", Every5Minutes, CalendarEvents.SendRemindersAsync),
         new("sla_breach_alerts", Hourly, Tickets.SlaBreachAlertsAsync),
+        new("calendar_reminders", Every5Minutes, CalendarEvents.SendRemindersAsync),
     ];
 }

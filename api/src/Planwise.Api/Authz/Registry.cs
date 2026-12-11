@@ -88,6 +88,7 @@ public static class Registry
         User("clients.list"),
         User("support.overview"),
         User("support.sla_report"),
+        User("support.time_report"),
         // Global admin
         Admin("projects.create", write: true),
         Admin("admin.users.list"),

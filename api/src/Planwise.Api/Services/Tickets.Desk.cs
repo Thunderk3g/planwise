@@ -287,7 +287,7 @@ public static partial class Tickets
         var types = await db.RequestTypes.Where(t => typeIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id);
         var clients = await Clients.ByIdAsync(db, rows.Select(r => r.Ticket.ClientId));
         var issueIds = rows.Select(r => r.Issue.Id).ToList();
-        var hours = await db.TimeLogs.Where(l => issueIds.Contains(l.IssueId))
+        var hours = await db.TimeLogs.Where(l => issueIds.Contains(l.IssueId) && l.Approval != "rejected")
             .GroupBy(l => l.IssueId).Select(g => new { g.Key, Hours = g.Sum(l => l.Hours) })
             .ToDictionaryAsync(g => g.Key, g => g.Hours);
         var now = DateTime.UtcNow;

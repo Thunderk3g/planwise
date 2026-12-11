@@ -101,6 +101,11 @@ public static partial class Admin
                     user.IsAdmin = false;
                     Common.Audit(db, actor.UserId, "user.admin_removed", "user", user.Id, ip);
                 }
+                if (user.AiAccess)
+                {
+                    user.AiAccess = false;
+                    Common.Audit(db, actor.UserId, "user.ai_access_removed", "user", user.Id, ip);
+                }
             }
             Common.Audit(db, actor.UserId, "user.account_type_changed", "user", user.Id, ip,
                 new Dictionary<string, object?> { ["from"] = previous, ["to"] = finalType, ["memberships_removed"] = removed });
@@ -112,6 +117,8 @@ public static partial class Admin
         }
         if (patch.Has("ai_access") && (changes.AiAccess ?? false) != user.AiAccess)
         {
+            if (changes.AiAccess == true && finalType == "requester")
+                throw Common.FieldError("ai_access", "A requester account only uses the help portal. Make it a staff account first.");
             user.AiAccess = changes.AiAccess ?? false;
             Common.Audit(db, actor.UserId, user.AiAccess ? "user.ai_access_granted" : "user.ai_access_removed", "user", user.Id, ip);
         }

@@ -44,7 +44,8 @@ public static class SupportEndpoints
             return Respond.Ok(await Support.SlaReportAsync(ctx.Db, ctx.Settings, ctx.Actor, level, client, projectKey, from, to));
         }).Action("support.sla_report");
 
-        api.MapGet("/reports/time", async (Ctx ctx) =>
+        // Not /reports/time: that is the Reports area's "time by person" report.
+        api.MapGet("/support/time-report", async (Ctx ctx) =>
         {
             var q = new Query(ctx.Http);
             var from = q.Date("from") ?? throw Query.Invalid("from", "Field required");
@@ -52,6 +53,6 @@ public static class SupportEndpoints
             var userId = q.Guid("user_id");
             var client = ClientFilter.FromQuery(q);
             return Respond.Ok(await Support.TimeReportAsync(ctx.Db, ctx.Actor, from, to, userId, client));
-        }).Action("reports.time");
+        }).Action("support.time_report");
     }
 }
