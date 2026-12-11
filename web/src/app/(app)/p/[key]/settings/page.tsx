@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArchiveIcon, ArchiveRestoreIcon, DownloadIcon, UserPlusIcon } from "lucide-react";
+import { ArchiveIcon, ArchiveRestoreIcon, DownloadIcon, UserMinusIcon, UserPlusIcon } from "lucide-react";
 import { useSearchParams } from "next/navigation";
 import { useState, type ReactNode } from "react";
 
@@ -431,6 +431,7 @@ function MembersSettings() {
                       if (ok) remove.mutate(m.user.id, { onSuccess: () => notify.success(`${m.user.display_name} removed.`) });
                     }}
                   >
+                    <UserMinusIcon aria-hidden />
                     Remove
                   </Button>
                 </span>

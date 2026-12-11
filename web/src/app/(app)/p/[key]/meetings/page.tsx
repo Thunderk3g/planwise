@@ -27,15 +27,17 @@ export default function MeetingsPage() {
   const query = useQuery({
     queryKey: ["project", project.key, "meetings"],
     queryFn: () => apiGet<MeetingList>(`/projects/${project.key}/meetings`),
+    // The tab is hidden from people without Meetings and AI; an address typed by hand gets the note below, not a refused request.
+    enabled: me.ai.access,
     // Keep the list fresh while something is being worked on.
     refetchInterval: (q) => (q.state.data?.meetings.some((m) => m.status === "queued" || m.status === "processing") ? 5000 : false),
   });
 
+  const notAllowed = <Alert variant="info">Meetings is open to the people a Planwise admin has allowed to use Meetings and AI. Ask an admin if you need it.</Alert>;
+  if (!me.ai.access) return notAllowed;
   if (query.isPending) return <TableSkeleton rows={4} columns={5} />;
   if (query.error) {
-    if (query.error instanceof ApiError && query.error.status === 403) {
-      return <Alert variant="info">Meetings is open to the people a Planwise admin has allowed to use Meetings and AI. Ask an admin if you need it.</Alert>;
-    }
+    if (query.error instanceof ApiError && query.error.status === 403) return notAllowed;
     return <ErrorState error={query.error} onRetry={() => void query.refetch()} />;
   }
   const list = query.data;

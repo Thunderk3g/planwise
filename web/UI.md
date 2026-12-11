@@ -185,7 +185,8 @@ Spacing and type:
   ```
 - **`Section`** is a titled part of a page that is not a card: an `<h2>`, an optional
   description, `actions` on the right, then the content. The actions stay on the right
-  however long the description is. `SettingsSection` does the same for a card (`action`).
+  however long the description is; on a phone they drop under the text instead of squeezing
+  it. `SettingsSection` does the same for a card (`action`).
 - **Width.** Lists, tables and boards use the full width. A page that is mostly a form or
   prose is capped: `max-w-3xl` (`SettingsLayout` does this).
 
@@ -438,7 +439,11 @@ opener is gone (the row was deleted), the focus is left to the browser.
 - **Error**: `ErrorState error={query.error} onRetry={() => void query.refetch()}`. Pass
   `what="the project MKT"` on pages where a 404 means "not found or not a member". Show it
   only when there is nothing to show (`query.error && !query.data`): a page that loaded and
-  then failed to refresh keeps what it has, with a warning `Alert` above.
+  then failed to refresh keeps what it has, with a warning `Alert` above. Where the error
+  replaces the whole page (a project or an item that does not exist), also pass
+  `back={{ href: "/projects", label: "See projects" }}` so the person has a way out.
+  A request the server refused (404, 403 and the like) is not asked again; a dropped
+  connection or a server error gets one more try (`app/providers.tsx`).
 - **A page that crashed, or an address that does not exist**: `app/error.tsx`,
   `app/(app)/error.tsx`, `app/(portal)/error.tsx` and `app/not-found.tsx` render `RouteError`
   and `RouteNotFound` from `components/route-error.tsx`, inside the shell the person was in
