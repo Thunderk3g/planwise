@@ -412,17 +412,28 @@ def remove_member(ctx: Ctx, user_id: uuid.UUID) -> None:
     )
 
 
-def directory(db: Session, query: str | None, limit: int = 50) -> list[dict[str, Any]]:
-    stmt = select(User).where(User.is_active.is_(True)).order_by(func.lower(User.display_name))
-    if query:
+def directory(
+    db: Session, query: str | None, limit: int = 50, offset: int = 0
+) -> tuple[list[dict[str, Any]], int]:
+    """One page of active people by name, and how many match in all.
+
+    The total lets a picker say that its list is cut, or fetch the remaining pages: without
+    it, people after the first page could not be chosen and nothing said so.
+    """
+    matching = User.is_active.is_(True)
+    if query and query.strip():
         like = f"%{query.strip().lower()}%"
-        stmt = stmt.where(
+        matching = matching & (
             func.lower(User.display_name).like(like) | func.lower(User.email).like(like)
         )
-    return [
+    total = db.scalar(select(func.count()).select_from(User).where(matching)) or 0
+    # The id breaks ties, so people with the same name keep one order from page to page.
+    stmt = select(User).where(matching).order_by(func.lower(User.display_name), User.id)
+    people = [
         {"id": u.id, "display_name": u.display_name, "email": u.email}
-        for u in db.scalars(stmt.limit(limit))
+        for u in db.scalars(stmt.offset(offset).limit(limit))
     ]
+    return people, total
 
 
 def touch(project: Project) -> None:

@@ -83,6 +83,37 @@ def test_directory_and_preferences(app: FastAPI, db: Session) -> None:
     assert updated.json() == {"email_mode": "daily", "mentions_immediately": False}
 
 
+def test_directory_pages_through_everyone(app: FastAPI, db: Session) -> None:
+    """People after the first page can be reached, and the total says how many there are."""
+    me = make_user(db, "zed@example.com", "Zed Last")
+    for n in range(60):
+        make_user(db, f"person{n:02d}@example.com", f"Person {n:02d}")
+    make_user(db, "gone@example.com", "Aaa Gone").is_active = False
+    db.commit()
+    api = signed_in(app, me)
+
+    first = api.get("/users")
+    assert first.headers["x-total-count"] == "61"  # active people only
+    assert len(first.json()) == 50 and first.json()[0]["display_name"] == "Person 00"
+    assert set(first.json()[0]) == {"id", "display_name", "email"}
+
+    rest = api.get("/users", params={"offset": 50})
+    assert rest.headers["x-total-count"] == "61"
+    assert [u["display_name"] for u in rest.json()][-1] == "Zed Last" and len(rest.json()) == 11
+    assert not {u["id"] for u in first.json()} & {u["id"] for u in rest.json()}
+
+    everyone = api.get("/users", params={"limit": 200})
+    assert len(everyone.json()) == 61
+    assert api.get("/users", params={"offset": 61}).json() == []
+
+    found = api.get("/users", params={"q": "person 1", "limit": 3})
+    assert found.headers["x-total-count"] == "10" and len(found.json()) == 3
+    assert api.get("/users", params={"q": "  "}).headers["x-total-count"] == "61"
+
+    for bad in ({"limit": 0}, {"limit": 201}, {"offset": -1}):
+        assert api.get("/users", params=bad).status_code == 422
+
+
 def test_status_page_has_five_checks(app: FastAPI, db: Session) -> None:
     admin = make_user(db, "admin@example.com", is_admin=True)
     body = signed_in(app, admin).get("/admin/status").json()
