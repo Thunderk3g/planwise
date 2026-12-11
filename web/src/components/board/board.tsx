@@ -31,6 +31,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { ChoiceSelect } from "@/components/commit-inputs";
 import { Avatar, DueDate, LabelChip, PriorityIcon, RepeatLine, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
@@ -430,13 +431,13 @@ function SortableCard({
         }}
         moveMenu={
           canWrite ? (
-            <Select
+            <ChoiceSelect
               aria-label={`Move ${issue.key} to…`}
               value=""
               className="h-7 w-auto border-0 bg-transparent px-1 py-0 text-xs text-muted-foreground shadow-none"
               onPointerDown={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
-              onChange={(e) => e.target.value && onMoveTo(issue, e.target.value)}
+              onChoose={(statusId) => statusId && onMoveTo(issue, statusId)}
             >
               <option value="">Move to…</option>
               {columns
@@ -446,7 +447,7 @@ function SortableCard({
                     {c.name}
                   </option>
                 ))}
-            </Select>
+            </ChoiceSelect>
           ) : null
         }
       />
