@@ -18,6 +18,7 @@ from app.authz import Ctx, require
 from app.core.errors import AppError
 from app.services import attachments as files
 from app.services import tickets as service
+from app.services.common import MAX_OFFSET
 
 router = APIRouter(prefix="/portal", tags=["portal"])
 
@@ -81,7 +82,7 @@ def list_tickets(
     response: Response,
     state: Literal["open", "closed", "all"] = "open",
     limit: int = Query(default=service.MY_TICKETS_MAX, ge=1, le=service.MY_TICKETS_MAX),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=MAX_OFFSET),
     ctx: Ctx = require("portal.tickets.list"),
 ) -> list[Any]:
     """The person's tickets. X-Total-Count says how many there are, whatever the page."""

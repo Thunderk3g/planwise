@@ -234,8 +234,15 @@ def test_my_tickets_come_in_pages_with_a_total(app: FastAPI, db: Session) -> Non
     other = signed_in(app, make_user(db, "other@example.com", account_type="requester"))
     assert other.get("/portal/tickets?state=all").headers["x-total-count"] == "0"
 
-    for bad in ({"limit": 0}, {"limit": 501}, {"offset": -1}):
+    for bad in (
+        {"limit": 0},
+        {"limit": 501},
+        {"offset": -1},
+        {"offset": 1000001},
+        {"offset": 2**63},
+    ):
         assert api.get("/portal/tickets", params=bad).status_code == 422
+    assert api.get("/portal/tickets", params={"offset": 1000000}).json() == []
 
 
 def test_internal_notes_stay_out_of_the_portal(app: FastAPI, db: Session) -> None:

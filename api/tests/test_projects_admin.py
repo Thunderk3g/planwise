@@ -116,8 +116,16 @@ def test_directory_pages_through_everyone(app: FastAPI, db: Session) -> None:
     assert found.headers["x-total-count"] == "10" and len(found.json()) == 3
     assert api.get("/users", params={"q": "  "}).headers["x-total-count"] == "61"
 
-    for bad in ({"limit": 0}, {"limit": 201}, {"offset": -1}):
+    # An offset the database cannot hold is refused like any other bad one.
+    for bad in (
+        {"limit": 0},
+        {"limit": 201},
+        {"offset": -1},
+        {"offset": 1000001},
+        {"offset": 2**63},
+    ):
         assert api.get("/users", params=bad).status_code == 422
+    assert api.get("/users", params={"offset": 1000000}).json() == []
 
 
 def test_status_page_has_five_checks(app: FastAPI, db: Session) -> None:

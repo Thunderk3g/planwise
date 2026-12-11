@@ -46,7 +46,6 @@ def check_range(start: date | None, end: date | None) -> None:
 
 MAX_SLA_ROWS = 1000  # targets in one SLA report answer
 SLA_ROWS = 500
-MAX_SLA_OFFSET = 1_000_000
 
 
 def _crossed(due: Any, met: Any, now: datetime) -> Any:

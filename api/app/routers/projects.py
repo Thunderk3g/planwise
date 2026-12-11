@@ -14,7 +14,7 @@ from app.authz import Ctx, require
 from app.models import NotificationPref
 from app.project_templates import TEMPLATES, build_project, gallery
 from app.services import projects as service
-from app.services.common import field_error, utcnow
+from app.services.common import MAX_OFFSET, field_error, utcnow
 
 router = APIRouter(tags=["projects"])
 
@@ -152,7 +152,7 @@ def user_directory(
     response: Response,
     q: str | None = None,
     limit: int = Query(default=50, ge=1, le=200),
-    offset: int = Query(default=0, ge=0),
+    offset: int = Query(default=0, ge=0, le=MAX_OFFSET),
     ctx: Ctx = require("users.list"),
 ) -> list[Any]:
     """Active people by name. X-Total-Count says how many match, whatever the page."""

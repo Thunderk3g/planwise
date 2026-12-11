@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 
 from app.authz import Ctx, require
 from app.services import clients, support
+from app.services.common import MAX_OFFSET
 from app.services.ticket_levels import ClientFilter, update_ticket
 
 router = APIRouter(tags=["support"])
@@ -100,7 +101,7 @@ def sla_report(
     from_: FromDate = None,
     to: date | None = None,
     limit: int = Query(default=support.SLA_ROWS, ge=1, le=support.MAX_SLA_ROWS),
-    offset: int = Query(default=0, ge=0, le=support.MAX_SLA_OFFSET),
+    offset: int = Query(default=0, ge=0, le=MAX_OFFSET),
     ctx: Ctx = require("support.sla_report"),
 ) -> dict[str, Any]:
     """One page of the report: `limit` targets from `offset` on. `total` and `summary` count
