@@ -29,7 +29,8 @@ test("the queue keeps its tickets through a failed refresh and goes on refreshin
   await page.goto("/p/DESK/queue");
   const ticket = page.getByRole("link", { name: OLD_TICKET });
   await expect(ticket).toBeVisible();
-  const openCount = await page.getByRole("button", { name: /^All open/ }).textContent();
+  // The views are tabs; each carries its count.
+  const openCount = await page.getByRole("tab", { name: /^All open/ }).textContent();
 
   // The server starts failing. The next refresh of the queue (they come by themselves) fails.
   const isQueue = (url: string) => new URL(url).pathname.endsWith("/projects/DESK/queue");
@@ -40,7 +41,7 @@ test("the queue keeps its tickets through a failed refresh and goes on refreshin
   await runClockUntil(page, page.waitForResponse((response) => isQueue(response.url()) && response.status() === 502), 2 * 60_000);
   await expect(page.getByText("Can't refresh the queue right now")).toBeVisible();
   await expect(ticket).toBeVisible();
-  await expect(page.getByRole("button", { name: /^All open/ })).toHaveText(openCount ?? "");
+  await expect(page.getByRole("tab", { name: /^All open/ })).toHaveText(openCount ?? "");
 
   // The server is back. Nobody touches the page: the queue asks again by itself.
   await page.unrouteAll({ behavior: "ignoreErrors" });

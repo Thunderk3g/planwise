@@ -144,8 +144,9 @@ function FilterBox({ label, htmlFor, active, children, className }: { label: str
         className,
       )}
     >
-      <label htmlFor={htmlFor} className="shrink-0 pl-3 text-base whitespace-nowrap text-muted-foreground md:text-sm">
-        {label}:
+      {/* The colon is drawn, not written: the control is named "Due from", not "Due from:". */}
+      <label htmlFor={htmlFor} className="shrink-0 pl-3 text-base whitespace-nowrap text-muted-foreground after:content-[':'] md:text-sm">
+        {label}
       </label>
       {children}
     </div>

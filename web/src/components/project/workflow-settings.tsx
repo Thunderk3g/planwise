@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from "lucide-react";
 import { useState } from "react";
 
+import { useHeldChoice } from "@/components/commit-inputs";
 import { ConfirmDialog, useConfirm } from "@/components/confirm-dialog";
 import { Field, FormSection } from "@/components/form";
 import { LabelChip, StatusDot } from "@/components/issue/bits";
@@ -50,9 +51,11 @@ function CategorySelect({
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
 }) {
+  // In a row it saves at once: letters typed on the closed button must not save each option they pass.
+  const held = useHeldChoice(value, (next) => onValueChange(next as Category));
   return (
-    <Select value={value} onValueChange={(next) => onValueChange(next as Category)} disabled={disabled}>
-      <SelectTrigger size={size} className={className} {...trigger}>
+    <Select {...held.select} disabled={disabled}>
+      <SelectTrigger size={size} className={className} {...trigger} {...held.trigger}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -274,9 +277,10 @@ function ColourSelect({
   "aria-describedby"?: string;
   "aria-invalid"?: boolean;
 }) {
+  const held = useHeldChoice(value, onValueChange);
   return (
-    <Select value={value} onValueChange={onValueChange} disabled={disabled}>
-      <SelectTrigger className={className} {...trigger}>
+    <Select {...held.select} disabled={disabled}>
+      <SelectTrigger className={className} {...trigger} {...held.trigger}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

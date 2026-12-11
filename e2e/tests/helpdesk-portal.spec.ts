@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Page } from "@playwright/test";
 
-import { raiseTicket, signIn, unique } from "./helpers";
+import { choose, raiseTicket, signIn, unique } from "./helpers";
 
 /** Let the page's clock run on (in steps, with no real waiting) until `event` has happened. */
 async function runClockUntil<T>(page: Page, event: Promise<T>, atMostMs: number): Promise<T> {
@@ -83,7 +83,7 @@ test("a request sent again after its answer was lost is still one ticket", async
   expect(mine.filter((ticket) => ticket.title === title)).toHaveLength(1);
 
   await page.getByRole("button", { name: "Mark as resolved" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Mark as resolved" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Mark as resolved" }).click();
   await expect(page.getByText("How did we do?")).toBeVisible();
 });
 
@@ -101,9 +101,14 @@ test("a portal account has a settings page for its password and its emails", asy
 
   // A setting really saves from here (the API answers a portal account, it does not refuse it).
   const saved = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/preferences") && response.request().method() === "PUT");
-  await page.getByLabel("Email me", { exact: true }).selectOption("daily");
+  const emailMe = page.getByLabel("Email me", { exact: true });
+  await choose(page, emailMe, "Once a day, as a summary at 08:00");
   expect((await saved).status()).toBe(200);
   expect((await (await saved).json()).email_mode).toBe("daily");
-  await expect(page.getByText("Saved.")).toBeVisible();
-  await page.getByLabel("Email me", { exact: true }).selectOption("immediate");
+  await expect(page.getByText("Notification settings saved.")).toBeVisible();
+  // Back to how it was, for the next run (the field is off while the first save is on its way).
+  await expect(emailMe).toBeEnabled();
+  const back = page.waitForResponse((response) => response.url().endsWith("/api/v1/me/preferences") && response.request().method() === "PUT");
+  await choose(page, emailMe, "Right away, for each update");
+  expect((await (await back).json()).email_mode).toBe("immediate");
 });

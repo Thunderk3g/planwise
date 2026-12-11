@@ -49,7 +49,8 @@ async function meetingsReady(page: Page) {
 
 async function openRecordDialog(page: Page, name: string) {
   await page.goto("/p/E2E/meetings");
-  await page.getByRole("button", { name: "Record meeting" }).click();
+  // With no meetings yet the empty list offers the button too: the one at the top is always there.
+  await page.getByRole("button", { name: "Record meeting" }).first().click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Meeting name").fill(name);
   await dialog.getByRole("checkbox").check();

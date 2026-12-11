@@ -3,13 +3,13 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { EmailModeSelect, type EmailMode } from "@/components/email-mode";
 import { CheckboxField, Field, PasswordInput } from "@/components/form";
 import { ErrorState, PageHeader } from "@/components/page";
 import { useMe } from "@/components/session";
 import { SettingsLayout, SettingsSection } from "@/components/settings";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiGet, apiPost, apiPut, errorText, fieldErrors } from "@/lib/api";
 import { notify } from "@/lib/notify";
@@ -28,7 +28,7 @@ export default function SettingsPage() {
   );
 }
 
-const EMAIL_MODES: { value: Prefs["email_mode"]; label: string }[] = [
+const EMAIL_MODES: EmailMode[] = [
   { value: "immediate", label: "Right away, for each notification" },
   { value: "daily", label: "Once a day, as a summary at 08:00" },
   { value: "off", label: "Never" },
@@ -69,22 +69,13 @@ function NotificationSettings() {
         <>
           <Field label="Email me">
             {(props) => (
-              <Select
+              <EmailModeSelect
+                {...props}
+                modes={EMAIL_MODES}
                 value={prefs.data.email_mode}
                 disabled={save.isPending}
-                onValueChange={(value) => save.mutate({ ...prefs.data, email_mode: value as Prefs["email_mode"] })}
-              >
-                <SelectTrigger {...props}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {EMAIL_MODES.map((mode) => (
-                    <SelectItem key={mode.value} value={mode.value}>
-                      {mode.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                onChoose={(email_mode) => save.mutate({ ...prefs.data, email_mode })}
+              />
             )}
           </Field>
           <CheckboxField
@@ -130,7 +121,6 @@ function PasswordSettings() {
         {(props) => <PasswordInput {...props} autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} required />}
       </Field>
       {change.error && !Object.keys(errors).length ? <Alert variant="destructive">{errorText(change.error)}</Alert> : null}
-      {change.isSuccess ? <Alert variant="success">Password changed.</Alert> : null}
     </SettingsSection>
   );
 }

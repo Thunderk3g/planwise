@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import type { Browser, Page } from "@playwright/test";
 
-import { raiseTicket, signIn, unique } from "./helpers";
+import { choose, raiseTicket, signIn, unique } from "./helpers";
 
 // seed-e2e sets up the help desk: project DESK with the agent Arjun Agent and the requester
 // Rita Requester (see helpdesk.spec.ts).
@@ -17,7 +17,7 @@ async function newTicket(browser: Browser, title: string): Promise<string> {
 
 /** Close the ticket, so that repeated runs don't fill the open queue. */
 async function closeTicket(page: Page) {
-  await page.getByLabel("Status").selectOption({ label: "Done" });
+  await choose(page, page.getByLabel("Status"), "Done");
   await expect(page.getByRole("region", { name: "Help desk ticket" })).toContainText("Time to resolve");
 }
 

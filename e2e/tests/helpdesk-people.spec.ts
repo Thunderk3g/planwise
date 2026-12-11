@@ -33,8 +33,10 @@ const PERSON = {
 };
 
 /**
- * The Client select in the people table moves an account to another client. It used to save
- * on every change of the select, so each arrow key on the way to a client was a real move.
+ * Moving an account to another client changes what a customer can see. It used to be a select
+ * in the people table that saved on every change, so each arrow key on the way to a client
+ * was a real move. It is now a dialog from the row's menu: choosing saves nothing, the dialog
+ * says what Save will do, and Save sends one request.
  */
 test("the people table asks before it changes someone's client, and saves once", async ({ page }, testInfo) => {
   const person = testInfo.project.name === "phone" ? PERSON.phone : PERSON.desktop;
@@ -46,43 +48,53 @@ test("the people table asks before it changes someone's client, and saves once",
   await addClient(page, first);
   const secondId = await addClient(page, second);
   await page.goto("/admin");
-  const select = page.getByLabel(`Client for ${person.name}`);
-  await expect(select.getByRole("option", { name: second })).toBeAttached();
 
   const saves: string[] = [];
   page.on("request", (request) => {
     if (request.method() === "PATCH" && /\/api\/v1\/admin\/users\//.test(request.url())) saves.push(request.postData() ?? "");
   });
-  const questions: string[] = [];
-  let answer = false;
-  page.on("dialog", (dialog) => {
-    questions.push(dialog.message());
-    void (answer ? dialog.accept() : dialog.dismiss());
-  });
+  const menu = page.getByRole("button", { name: `Actions for ${person.name}` });
+  const openDialog = async () => {
+    await menu.click();
+    await page.getByRole("menuitem", { name: "Change client" }).click();
+    const dialog = page.getByRole("dialog", { name: `Client for ${person.name}` });
+    await expect(dialog.getByLabel("Client").getByRole("option", { name: second })).toBeAttached();
+    return dialog;
+  };
 
-  // Chosen, then "Cancel": nothing is saved and the select shows the saved client again.
-  await select.selectOption({ label: second });
-  await expect.poll(() => questions.length).toBe(1);
-  expect(questions[0]).toContain(`Put ${person.name} in ${second}?`);
-  await expect(select).toHaveValue("");
+  // Chosen, then "Cancel": the dialog said what Save would do, and nothing is saved.
+  let dialog = await openDialog();
+  await expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
+  await dialog.getByLabel("Client").selectOption({ label: second });
+  await expect(dialog.getByText(`Put ${person.name} in ${second}?`)).toBeVisible();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  // The focus is back on the row's menu, where the dialog came from.
+  await expect(menu).toBeFocused();
   expect(saves).toHaveLength(0);
 
-  // With the keyboard: every arrow key lands on another client; only where it stops is asked about.
+  // With the keyboard: every arrow key lands on another client; nothing is saved on the way.
+  dialog = await openDialog();
+  const select = dialog.getByLabel("Client");
+  await expect(select).toHaveValue("");
   await select.focus();
   const options = await select.getByRole("option").allTextContents();
   for (let i = 0; i < options.indexOf(second); i += 1) await select.press("ArrowDown");
-  expect(saves).toHaveLength(0);
-  expect(questions).toHaveLength(1);
-  answer = true;
-  await select.press("Tab");
-  await expect.poll(() => questions.length).toBe(2);
   await expect(select).toHaveValue(secondId);
+  await expect(dialog.getByText(`Put ${person.name} in ${second}?`)).toBeVisible();
+  expect(saves).toHaveLength(0);
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByText(`Client saved for ${person.name}.`)).toBeVisible();
+  await expect(dialog).toHaveCount(0);
   expect(saves).toEqual([JSON.stringify({ client_id: secondId })]);
 
   // Back to no client, so that the next run starts the same way.
-  await select.selectOption({ label: "No client" });
-  await expect.poll(() => questions.length).toBe(3);
-  expect(questions[2]).toContain(`Take ${person.name} out of ${second}?`);
-  await expect(select).toHaveValue("");
+  dialog = await openDialog();
+  await expect(dialog.getByLabel("Client")).toHaveValue(secondId);
+  await dialog.getByLabel("Client").selectOption({ label: "No client" });
+  await expect(dialog.getByText(`Take ${person.name} out of ${second}?`)).toBeVisible();
+  await dialog.getByRole("button", { name: "Save" }).click();
+  await expect(dialog).toHaveCount(0);
   expect(saves).toHaveLength(2);
+  expect(saves[1]).toBe(JSON.stringify({ client_id: null }));
 });

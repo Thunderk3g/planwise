@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { signIn } from "./helpers";
+import { choose, signIn } from "./helpers";
 
 /** The API path of a request ("/support/desks"), or "" for a request that is not to the API. */
 const apiPath = (url: string) => {
@@ -27,7 +27,9 @@ test("the SLA report's filters are in the address and survive a reload", async (
   expect(asked).toContain("/support/desks");
   expect(asked).not.toContain("/support/overview");
 
-  await page.getByLabel("Level").selectOption("L1");
+  // Level is a short list (a Select that reads "Level: L1"); the desks are a plain <select>.
+  const level = page.getByRole("combobox", { name: "Level" });
+  await choose(page, level, "L1");
   await expect(page).toHaveURL(/[?&]level=L1(&|$)/);
   await page.getByLabel("Desk").selectOption({ label: "E2E Help desk" });
   await expect(page).toHaveURL(/[?&]project_key=DESK(&|$)/);
@@ -37,13 +39,13 @@ test("the SLA report's filters are in the address and survive a reload", async (
 
   await page.reload();
   await expect(page.getByText("L1 targets crossed")).toBeVisible();
-  await expect(page.getByLabel("Level")).toHaveValue("L1");
+  await expect(level).toContainText("L1");
   await expect(page.getByLabel("Desk")).toHaveValue("DESK");
   await expect(page.getByLabel("Due from")).toHaveValue("");
 
   await page.getByRole("button", { name: "Clear filters" }).click();
   await expect(page).toHaveURL(/\/support\?tab=sla$/);
-  await expect(page.getByLabel("Level")).toHaveValue("");
+  await expect(level).toContainText("All levels");
   await expect(page.getByLabel("Due from")).not.toHaveValue("");
 });
 
