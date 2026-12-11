@@ -1,42 +1,45 @@
 # syntax=docker/dockerfile:1
-# TaskHub API image: also runs the worker (python -m app.jobs.worker) and migrations (python -m app.migrate).
-ARG PYTHON_IMAGE=python:3.12.16-slim-trixie@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+# TaskHub API image (ASP.NET Core). The same image runs every backend process:
+#   dotnet TaskHub.Api.dll                 the API on :8000
+#   dotnet TaskHub.Api.dll migrate         SQL migrations, then exits
+#   dotnet TaskHub.Api.dll worker          background jobs
+#   dotnet TaskHub.Api.dll cli <command>   admin commands
+ARG SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0
+ARG RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0
 
-FROM ${PYTHON_IMAGE} AS base
-ENV PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    UV_LINK_MODE=copy \
-    UV_PYTHON_DOWNLOADS=never \
-    UV_PROJECT_ENVIRONMENT=/app/.venv
-WORKDIR /app
-
-FROM base AS build
-RUN pip install --no-cache-dir uv==0.13.10
-COPY pyproject.toml uv.lock ./
-RUN uv sync --frozen --no-dev --no-install-project
-COPY alembic.ini ./
-COPY alembic ./alembic
-COPY app ./app
-
-# Test image: same code plus dev dependencies (used by CI and `docker compose run api-test`).
-FROM build AS test
-RUN uv sync --frozen
+FROM ${SDK_IMAGE} AS build
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
+WORKDIR /src
+# Restore first so package downloads are cached between code changes.
+COPY global.json Directory.Build.props Directory.Packages.props TaskHub.slnx ./
+COPY src/TaskHub.Api/TaskHub.Api.csproj src/TaskHub.Api/
+COPY tests/TaskHub.Tests/TaskHub.Tests.csproj tests/TaskHub.Tests/
+RUN dotnet restore TaskHub.slnx
+COPY src ./src
 COPY tests ./tests
-ENV PATH=/app/.venv/bin:$PATH
-CMD ["pytest"]
+RUN dotnet publish src/TaskHub.Api/TaskHub.Api.csproj -c Release --no-restore -o /app
 
-FROM base AS runtime
+# Test image: the SDK plus the source (used by CI and `docker compose run api-test`).
+FROM build AS test
+RUN dotnet build tests/TaskHub.Tests/TaskHub.Tests.csproj -c Release --no-restore
+CMD ["dotnet", "test", "--project", "tests/TaskHub.Tests/TaskHub.Tests.csproj", "-c", "Release", "--no-build"]
+
+FROM ${RUNTIME_IMAGE} AS runtime
+ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 \
+    DOTNET_gcServer=0 \
+    DOTNET_EnableDiagnostics=0 \
+    ASPNETCORE_HTTP_PORTS=
 # A new attachments volume takes its owner from /data/attachments, so uploads work on a
 # fresh install.
 RUN groupadd --gid 10001 taskhub \
  && useradd --uid 10001 --gid taskhub --no-create-home --shell /usr/sbin/nologin taskhub \
  && mkdir -p /data/attachments \
  && chown 10001:10001 /data/attachments
-COPY --from=build /app /app
-ENV PATH=/app/.venv/bin:$PATH
+WORKDIR /app
+COPY --from=build /app ./
 ARG TASKHUB_VERSION=dev
 ENV TASKHUB_VERSION=${TASKHUB_VERSION}
 USER 10001:10001
 EXPOSE 8000
-CMD ["uvicorn", "--factory", "app.main:create_app", "--host", "0.0.0.0", "--port", "8000", \
-     "--workers", "2", "--proxy-headers", "--no-access-log", "--timeout-graceful-shutdown", "20"]
+ENTRYPOINT ["dotnet", "TaskHub.Api.dll"]
+CMD ["api"]

@@ -35,12 +35,9 @@ services:
       TASKHUB_BACKUP_PASSWORD: ${TASKHUB_BACKUP_PASSWORD}
       VALKEY_URL: redis://valkey:6379/15
       TASKHUB_DATABASE_SQL: /taskhub-sql/database.sql
-      PYTEST_ADDOPTS: -p no:cacheprovider
+      TEST_ATTACHMENTS_DIR: /tmp/taskhub-test-attachments
     volumes:
       - ./deploy/postgres:/taskhub-sql:ro
-      - ./api/app:/app/app:ro
-      - ./api/tests:/app/tests:ro
-      - ./api/alembic:/app/alembic:ro
     depends_on:
       postgres:
         condition: service_healthy

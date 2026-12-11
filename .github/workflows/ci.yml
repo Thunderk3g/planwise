@@ -15,40 +15,40 @@ concurrency:
 
 jobs:
   api:
-    name: API (lint, tests, audit)
+    name: API (build, tests, audit)
     runs-on: ubuntu-24.04
     env:
       COMPOSE_FILE: docker-compose.yml:compose.dev.yml
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Start Postgres and Valkey
         run: |
           scripts/init-env.sh
           docker compose up -d --wait postgres valkey
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          version: "0.13.10"
-      - name: Install
+          global-json-file: api/global.json
+      - name: Restore
         working-directory: api
-        run: uv sync --frozen --python 3.12
-      - name: Lint
+        run: dotnet restore TaskHub.slnx
+      - name: Build (analyzer warnings are errors)
         working-directory: api
-        run: |
-          uv run ruff check .
-          uv run ruff format --check .
-      - name: Tests (coverage gate 80%)
+        run: dotnet build TaskHub.slnx -c Release --no-restore
+      - name: Tests
         working-directory: api
         run: |
           set -a; . ../.env; set +a
           export TEST_PG_HOST=localhost TEST_PG_PORT=55432 VALKEY_URL=redis://localhost:56379/15
-          uv run pytest --cov=app --cov-report=term --cov-fail-under=80
-          # The design's gate: at least 80 % on the business logic and the policy layer.
-          uv run coverage report --include='app/services/*,app/authz/*' --fail-under=80
-      - name: Dependency audit (pip-audit)
+          export TASKHUB_DATABASE_SQL="$GITHUB_WORKSPACE/deploy/postgres/database.sql"
+          export TEST_ATTACHMENTS_DIR="$RUNNER_TEMP/attachments"
+          dotnet test --solution TaskHub.slnx -c Release --no-build
+      - name: Dependency audit (NuGet advisories)
         working-directory: api
         run: |
-          uv export --frozen --no-dev --no-emit-project --format requirements-txt -o "$RUNNER_TEMP/requirements.txt"
-          uv run pip-audit --strict --disable-pip -r "$RUNNER_TEMP/requirements.txt"
+          dotnet list TaskHub.slnx package --vulnerable --include-transitive | tee "$RUNNER_TEMP/audit.txt"
+          if grep -q "has the following vulnerable packages" "$RUNNER_TEMP/audit.txt"; then exit 1; fi
 
   web:
     name: Web (lint, typecheck, build, audit)

@@ -103,32 +103,8 @@ public static class Reports
             ["closed_last_7_days"] = closed,
             ["rollup"] = plan["project"]?["rollup"]?.DeepClone(),
             ["phases"] = phases,
-            ["hours_by_person"] = await HoursByPersonAsync(db, projectId),
+            ["hours_by_person"] = await Timelogs.HoursByPersonAsync(db, projectId),
         };
-    }
-
-    /// <summary>Logged hours per person, for the project dashboard (timelogs.hours_by_person).</summary>
-    private static async Task<List<Dictionary<string, object?>>> HoursByPersonAsync(TaskHubDb db, Guid projectId)
-    {
-        var logs = await db.TimeLogs.Where(t => t.ProjectId == projectId)
-            .Select(t => new { t.UserId, t.Hours, t.IsBillable }).ToListAsync();
-        var totals = new Dictionary<Guid, double[]>();
-        foreach (var log in logs)
-        {
-            if (!totals.TryGetValue(log.UserId, out var entry)) totals[log.UserId] = entry = [0.0, 0.0];
-            entry[0] += (double)log.Hours;
-            if (log.IsBillable) entry[1] += (double)log.Hours;
-        }
-        var users = await Common.UsersByIdAsync(db, totals.Keys);
-        return totals
-            .Select(kv => new Dictionary<string, object?>
-            {
-                ["user"] = Common.UserBrief(users.GetValueOrDefault(kv.Key)),
-                ["hours"] = Math.Round(kv.Value[0], 2),
-                ["billable_hours"] = Math.Round(kv.Value[1], 2),
-            })
-            .OrderByDescending(row => (double)row["hours"]!)
-            .ToList();
     }
 
     // --- CSV ------------------------------------------------------------------------------------

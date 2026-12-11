@@ -34,23 +34,6 @@ public class SprintsReportsTests(TestEnv env) : ApiTest(env)
         return await _lead.Post("/projects/MKT/issues", body).Ok(HttpStatusCode.Created);
     }
 
-    /// <summary>The planning outline is ported separately; the dashboard skips until it is.</summary>
-    private static async Task RequirePlanningOutline()
-    {
-        try
-        {
-            await Planning.OutlineAsync(null!, null!);
-        }
-        catch (NotImplementedException)
-        {
-            Assert.Skip("Planning outline not ported yet");
-        }
-        catch
-        {
-            // the real body fails on the null arguments: it is there
-        }
-    }
-
     [Fact]
     public async Task SprintLifecycleAndCarryOver()
     {
@@ -121,7 +104,6 @@ public class SprintsReportsTests(TestEnv env) : ApiTest(env)
     [Fact]
     public async Task DashboardCounts()
     {
-        await RequirePlanningOutline();
         await NewIssue("Late", new { assignee_id = _leadUser.Id, due_date = "2020-01-01" });
         await NewIssue("Open");
         var stats = await _lead.Get("/projects/MKT/stats").Ok();

@@ -314,9 +314,9 @@ public static class Timelogs
     }
 
     /// <summary>Logged hours per person, for the project dashboard.</summary>
-    public static async Task<List<Dictionary<string, object?>>> HoursByPersonAsync(TaskHubDb db, Project project)
+    public static async Task<List<Dictionary<string, object?>>> HoursByPersonAsync(TaskHubDb db, Guid projectId)
     {
-        var logs = await db.TimeLogs.Where(t => t.ProjectId == project.Id)
+        var logs = await db.TimeLogs.Where(t => t.ProjectId == projectId)
             .Select(t => new { t.UserId, t.Hours, t.IsBillable }).ToListAsync();
         var totals = new Dictionary<Guid, (double Total, double Billable)>();
         foreach (var l in logs)
