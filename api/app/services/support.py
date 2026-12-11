@@ -365,10 +365,10 @@ def sla_report(
                 targets.c.client_id,
                 targets.c.number,
                 targets.c.title,
-                Status.name,
+                Status.name.label("status_name"),
                 Status.category,
                 Project.key,
-                Project.name,
+                Project.name.label("project_name"),
             )
             .join(Status, Status.id == targets.c.status_id)
             .join(Project, Project.id == targets.c.project_id)
@@ -392,9 +392,9 @@ def sla_report(
             "issue": {
                 "key": f"{row.key}-{row.number}",
                 "title": row.title,
-                "status": {"name": row.name, "category": row.category},
+                "status": {"name": row.status_name, "category": row.category},
             },
-            "project": {"key": row.key, "name": row.name},
+            "project": {"key": row.key, "name": row.project_name},
             "client": clients.brief(client_rows.get(row.client_id) if row.client_id else None),
             "level": row.level,
             "target": row.target,
