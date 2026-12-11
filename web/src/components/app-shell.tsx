@@ -1,298 +1,168 @@
 "use client";
 
+/**
+ * The frame of every signed-in page for the people who do the work: the menu on the left
+ * (places, then the reader's projects), and a slim top bar with search, Create, the bell,
+ * reminder alerts and the account menu. It is put together from the reusable parts in
+ * components/shell/; the menu itself is the NAV data below.
+ */
 import { useQuery } from "@tanstack/react-query";
+import {
+  BellIcon,
+  CalendarDaysIcon,
+  ChartColumnIcon,
+  CircleCheckBigIcon,
+  ClockIcon,
+  FolderKanbanIcon,
+  HouseIcon,
+  SearchIcon,
+  SettingsIcon,
+  SlidersHorizontalIcon,
+  TriangleAlertIcon,
+} from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { Bell } from "@/components/bell";
-import { ReminderAlerts } from "@/components/reminder-alerts";
 import { BuiltBy } from "@/components/brand";
 import { ProjectAvatar } from "@/components/project/avatar";
+import { ReminderAlerts } from "@/components/reminder-alerts";
 import { useMe, useSignOut } from "@/components/session";
-import { Button } from "@/components/ui/button";
+import { ShellBrand, ShellFrame, ShellNav, ShellNavList, ShellSearch, ShellSidebar, ShellTopBar, ShellUserMenu } from "@/components/shell/frame";
+import { visibleNav, type NavGroup, type NavItem } from "@/components/shell/nav";
+import { SidebarMenuButton, useSidebar } from "@/components/ui/sidebar";
 import { apiGet } from "@/lib/api";
 import type { Project, StatusCheck } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-export type NavItem = { href: string; label: string; adminOnly?: boolean };
+export type { NavGroup, NavItem };
 
-export const NAV: NavItem[] = [
-  { href: "/", label: "Home" },
-  { href: "/my-work", label: "My work" },
-  { href: "/projects", label: "Projects" },
-  { href: "/timesheet", label: "Timesheet" },
-  { href: "/calendar", label: "Calendar" },
-  { href: "/reports", label: "Reports" },
-  { href: "/search", label: "Search" },
-  { href: "/admin", label: "Admin", adminOnly: true },
+/**
+ * The side menu, in order. To add a place, add a line to a group (or a new group); mark it
+ * `adminOnly` for Planwise admins or `staffOnly` to keep it from requesters.
+ */
+export const NAV: NavGroup[] = [
+  {
+    id: "work",
+    items: [
+      { href: "/", label: "Home", icon: HouseIcon },
+      { href: "/my-work", label: "My work", icon: CircleCheckBigIcon },
+      { href: "/projects", label: "Projects", icon: FolderKanbanIcon },
+      { href: "/search", label: "Search", icon: SearchIcon },
+    ],
+  },
+  {
+    id: "time",
+    label: "Time and reports",
+    items: [
+      { href: "/timesheet", label: "Timesheet", icon: ClockIcon },
+      { href: "/calendar", label: "Calendar", icon: CalendarDaysIcon },
+      { href: "/reports", label: "Reports", icon: ChartColumnIcon },
+    ],
+  },
+  {
+    id: "admin",
+    label: "Administration",
+    items: [{ href: "/admin", label: "Admin", icon: SlidersHorizontalIcon, adminOnly: true }],
+  },
 ];
 
-/** One plain line icon per place. Decorative: the label beside it carries the name. */
-const ICONS: Record<string, ReactNode> = {
-  "/": <path d="M3 9.5 10 4l7 5.5V16a1 1 0 0 1-1 1h-3.5v-4.5h-5V17H4a1 1 0 0 1-1-1z" />,
-  "/my-work": (
-    <>
-      <circle cx="10" cy="10" r="7" />
-      <path d="m7 10.2 2.1 2.1L13.2 8" />
-    </>
-  ),
-  "/projects": <path d="M3 6a1 1 0 0 1 1-1h3.6l1.6 1.8H16a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z" />,
-  "/timesheet": (
-    <>
-      <circle cx="10" cy="10" r="7" />
-      <path d="M10 6.2V10l2.6 1.6" />
-    </>
-  ),
-  "/calendar": (
-    <>
-      <rect x="3" y="4.5" width="14" height="12.5" rx="1.5" />
-      <path d="M3 8.5h14M7 3v3M13 3v3" />
-    </>
-  ),
-  "/reports": <path d="M4 16.5V10M8.5 16.5V4M13 16.5V8M17 16.5H3" />,
-  "/search": (
-    <>
-      <circle cx="9" cy="9" r="5.5" />
-      <path d="m13.2 13.2 3.8 3.8" />
-    </>
-  ),
-  "/admin": (
-    <>
-      <path d="M4 6h7M15 6h1M4 14h1M9 14h7" />
-      <circle cx="13" cy="6" r="2" />
-      <circle cx="7" cy="14" r="2" />
-    </>
-  ),
-};
-
-function NavIcon({ href }: { href: string }) {
-  return (
-    <svg viewBox="0 0 20 20" className="size-[18px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-      {ICONS[href]}
-    </svg>
-  );
-}
-
-function isActive(pathname: string, href: string) {
-  if (href === "/") return pathname === "/";
-  return pathname === href || pathname.startsWith(`${href}/`);
-}
-
-function NavLinks({ items, pathname, roomy = false }: { items: NavItem[]; pathname: string; roomy?: boolean }) {
-  return (
-    <>
-      {items.map((item) => {
-        const active = isActive(pathname, item.href);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-              "flex items-center gap-2.5 rounded-md px-2.5 text-sm text-muted-foreground hover:bg-border/60 hover:text-foreground",
-              roomy ? "py-3 text-base" : "py-1.5",
-              active && "bg-selected font-medium text-selected-foreground shadow-[inset_3px_0_0_var(--primary)] hover:bg-selected hover:text-selected-foreground",
-            )}
-          >
-            <NavIcon href={item.href} />
-            {item.label}
-          </Link>
-        );
-      })}
-    </>
-  );
-}
-
 /** The projects the person can see, for one-click switching from any screen. */
-function SideProjects({ pathname }: { pathname: string }) {
+function SideProjects() {
+  const pathname = usePathname();
   const projects = useQuery({
     queryKey: ["projects", { archived: false }],
     queryFn: () => apiGet<Project[]>("/projects"),
     staleTime: 60_000,
   });
   const list = projects.data ?? [];
-  if (!list.length) return null;
   const shown = list.slice(0, 8);
   return (
-    <nav aria-label="Your projects" className="mt-6 flex flex-col gap-0.5">
-      <h2 className="px-2.5 pb-1 text-xs font-semibold text-muted-foreground">Your projects</h2>
-      {shown.map((project) => {
-        const active = pathname === `/p/${project.key}` || pathname.startsWith(`/p/${project.key}/`);
-        return (
-          <Link
-            key={project.id}
-            href={`/p/${project.key}`}
-            aria-current={active ? "true" : undefined}
-            title={project.name}
-            className={cn(
-              "flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm text-muted-foreground hover:bg-border/60 hover:text-foreground",
-              active && "bg-selected font-medium text-selected-foreground shadow-[inset_3px_0_0_var(--primary)] hover:bg-selected hover:text-selected-foreground",
-            )}
-          >
-            <ProjectAvatar projectKey={project.key} className="size-5 text-[10px]" />
-            <span className="truncate">{project.name}</span>
-          </Link>
-        );
-      })}
-      {list.length > shown.length ? (
-        <Link href="/projects" className="px-2.5 py-1.5 text-sm text-muted-foreground underline hover:text-foreground">
-          All {list.length} projects
-        </Link>
-      ) : null}
-    </nav>
+    <ShellNavList
+      label="Your projects"
+      items={shown.map((project) => ({
+        href: `/p/${project.key}`,
+        label: project.name,
+        leading: <ProjectAvatar projectKey={project.key} className="size-5 text-[10px]" />,
+        active: pathname === `/p/${project.key}` || pathname.startsWith(`/p/${project.key}/`),
+      }))}
+      footer={
+        list.length > shown.length ? (
+          <SidebarMenuButton asChild className="text-muted-foreground underline max-lg:h-11 max-lg:text-base">
+            <Link href="/projects">All {list.length} projects</Link>
+          </SidebarMenuButton>
+        ) : null
+      }
+    />
   );
+}
+
+/** The credit under the menu. Folded to icons, the logo stays and the words are read out. */
+function SidebarCredit() {
+  const { isMobile } = useSidebar();
+  if (isMobile) return <BuiltBy className="px-2.5 pb-1 pt-3" />;
+  return <BuiltBy className="mt-auto shrink-0 px-1 py-1 group-data-[collapsible=icon]:[&>span]:sr-only" />;
 }
 
 export function AppShell({
   children,
   actions,
   nav = NAV,
+  defaultSidebarOpen = true,
 }: {
   children: ReactNode;
+  /** Buttons for the top bar, before the bell (the Create button). */
   actions?: ReactNode;
-  nav?: NavItem[];
+  nav?: NavGroup[];
+  defaultSidebarOpen?: boolean;
 }) {
   const me = useMe();
-  const pathname = usePathname();
-  const [menuOpen, setMenuOpen] = useState(false);
-  const items = nav.filter((item) => !item.adminOnly || me.user.is_admin);
-
-  // Close the phone menu after navigating.
-  const lastPath = useRef(pathname);
-  useEffect(() => {
-    if (lastPath.current !== pathname) {
-      lastPath.current = pathname;
-      setMenuOpen(false);
-    }
-  }, [pathname]);
+  const signOut = useSignOut();
+  // Everyone who can sign in today is staff; a requester portal will pass isStaff: false.
+  const groups = visibleNav(nav, { isAdmin: me.user.is_admin, isStaff: true });
 
   return (
-    <div className="flex min-h-dvh">
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-card focus:px-3 focus:py-2"
-      >
-        Skip to content
-      </a>
-      {/* One navigation frame on every screen: places on the left, the work on the right. */}
-      <aside className="sticky top-0 hidden h-dvh w-52 shrink-0 flex-col overflow-y-auto border-r bg-sidebar px-2.5 pb-4 lg:flex 2xl:w-56 print:hidden">
-        <Link href="/" className="flex h-14 shrink-0 items-center px-2.5 text-lg font-bold tracking-tight">
-          Planwise
-        </Link>
-        <nav aria-label="Main" className="flex flex-col gap-0.5">
-          <NavLinks items={items} pathname={pathname} />
-        </nav>
-        <SideProjects pathname={pathname} />
-        <BuiltBy className="mt-auto shrink-0 px-2.5 pt-4" />
-      </aside>
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 border-b bg-card/95 backdrop-blur print:hidden">
-          <div className="flex h-14 items-center gap-2 px-3 sm:gap-3 sm:px-4 lg:px-6">
-            <Button
-              variant="ghost"
-              size="icon"
-              className="lg:hidden"
-              aria-label="Menu"
-              aria-expanded={menuOpen}
-              onClick={() => setMenuOpen((open) => !open)}
-            >
-              <span aria-hidden className="text-xl leading-none">
-                ☰
-              </span>
-            </Button>
-            <Link href="/" className="font-bold tracking-tight lg:hidden">
+    <ShellFrame
+      defaultSidebarOpen={defaultSidebarOpen}
+      sidebar={
+        <ShellSidebar brand={<ShellBrand name="Planwise" />} footer={<SidebarCredit />}>
+          <ShellNav groups={groups} />
+          <SideProjects />
+        </ShellSidebar>
+      }
+      topBar={
+        <ShellTopBar
+          brand={
+            <Link href="/" className="font-bold tracking-tight">
               Planwise
             </Link>
-            <HeaderSearch />
-            <div className="ml-auto flex items-center gap-2">
+          }
+          actions={
+            <>
               {actions}
               <Bell />
               <ReminderAlerts />
-              <UserMenu />
-            </div>
-          </div>
-          {menuOpen ? (
-            <nav aria-label="Main" className="grid max-h-[calc(100dvh-3.5rem)] gap-x-2 overflow-y-auto border-t px-3 py-2 sm:grid-cols-2 lg:hidden">
-              <NavLinks items={items} pathname={pathname} roomy />
-              <div className="sm:col-span-2"><BuiltBy className="px-2.5 pb-1 pt-3" /></div>
-            </nav>
-          ) : null}
-        </header>
-        {me.user.is_admin ? <AdminBanner /> : null}
-        <main id="main" className="mx-auto w-full max-w-[120rem] flex-1 px-3 py-4 sm:px-4 sm:py-5 lg:px-6 print:max-w-none print:p-0">
-          {children}
-          <p className="mt-8 hidden text-center text-xs text-muted-foreground print:block">Planwise · Built by Wisp-tech</p>
-        </main>
-      </div>
-    </div>
-  );
-}
-
-function UserMenu() {
-  const me = useMe();
-  const signOut = useSignOut();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent) => {
-      if (ref.current && !ref.current.contains(event.target as Node)) setOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  const initials = me.user.display_name
-    .split(/\s+/)
-    .map((part) => part[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
-
-  return (
-    <div className="relative" ref={ref}>
-      <Button
-        variant="ghost"
-        size="icon"
-        aria-label={`Account: ${me.user.display_name}`}
-        aria-expanded={open}
-        onClick={() => setOpen((value) => !value)}
-        className="rounded-full bg-primary text-xs font-semibold text-primary-foreground hover:bg-primary/90"
-      >
-        {initials}
-      </Button>
-      {open ? (
-        <div className="absolute right-0 mt-2 w-56 rounded-lg border bg-card p-1 shadow-lg" role="menu">
-          <div className="px-3 py-2 text-sm">
-            <div className="font-medium">{me.user.display_name}</div>
-            <div className="truncate text-muted-foreground">{me.user.email}</div>
-          </div>
-          <Link
-            href="/settings"
-            role="menuitem"
-            className="block rounded px-3 py-2 text-sm hover:bg-accent"
-            onClick={() => setOpen(false)}
-          >
-            Your settings
-          </Link>
-          <button
-            type="button"
-            role="menuitem"
-            className="block w-full rounded px-3 py-2 text-left text-sm hover:bg-accent"
-            onClick={() => void signOut()}
-          >
-            Sign out
-          </button>
-        </div>
-      ) : null}
-    </div>
+              <ShellUserMenu
+                name={me.user.display_name}
+                email={me.user.email}
+                items={[
+                  { href: "/settings", label: "Your settings", icon: SettingsIcon },
+                  { href: "/notifications", label: "Notifications", icon: BellIcon },
+                ]}
+                onSignOut={() => void signOut()}
+              />
+            </>
+          }
+        >
+          <ShellSearch />
+        </ShellTopBar>
+      }
+      banner={me.user.is_admin ? <AdminBanner /> : null}
+      footer={<p className="mt-8 hidden text-center text-xs text-muted-foreground print:block">Planwise · Built by Wisp-tech</p>}
+    >
+      {children}
+    </ShellFrame>
   );
 }
 
@@ -306,51 +176,20 @@ function AdminBanner() {
   });
   if (!data || data.level === "ok") return null;
   const problems = data.checks.filter((check) => check.level !== "ok");
+  const critical = data.level === "critical";
   return (
     <div
       role="status"
       className={cn(
-        "border-b px-4 py-2 text-center text-sm print:hidden",
-        data.level === "critical" ? "bg-danger/15" : "bg-amber-100 dark:bg-amber-950",
+        "flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-b px-4 py-2 text-center text-sm print:hidden",
+        critical ? "bg-destructive/15" : "bg-warning/15",
       )}
     >
-      Needs attention: {problems.map((p) => p.title).join(", ")}.{" "}
-      <Link href="/admin/status" className="font-medium underline">
+      <TriangleAlertIcon aria-hidden className={cn("size-4 shrink-0", critical ? "text-destructive" : "text-warning")} />
+      <span>Needs attention: {problems.map((p) => p.title).join(", ")}.</span>
+      <Link href="/admin/status" className="font-medium underline underline-offset-2">
         Open the status page
       </Link>
     </div>
-  );
-}
-
-/** Enter searches; an item key (MKT-42, mkt-४२) opens the item directly (architecture.md 7). */
-function HeaderSearch() {
-  const router = useRouter();
-  const [text, setText] = useState("");
-  return (
-    <form
-      role="search"
-      className="hidden min-w-0 flex-1 sm:block"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const query = text.trim();
-        if (!query) return;
-        const digits = query.replace(/[०-९]/g, (d) => String("०१२३४५६७८९".indexOf(d)));
-        const key = /^([A-Za-z][A-Za-z0-9]{1,9})-(\d{1,9})$/.exec(digits);
-        setText("");
-        router.push(key ? `/i/${key[1].toUpperCase()}-${key[2]}` : `/search?q=${encodeURIComponent(query)}`);
-      }}
-    >
-      <label htmlFor="header-search" className="sr-only">
-        Quick search (words or an item key)
-      </label>
-      <input
-        id="header-search"
-        type="search"
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        placeholder="Search, or type an item key"
-        className="h-9 w-full max-w-sm rounded-md border border-input bg-background px-3 text-sm placeholder:text-muted-foreground focus-visible:border-ring focus-visible:bg-card focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
-      />
-    </form>
   );
 }

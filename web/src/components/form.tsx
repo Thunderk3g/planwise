@@ -5,6 +5,8 @@
  * - Field: a label, one control, and a hint or an error, wired together for screen readers;
  * - PasswordInput: a password field with a show/hide button;
  * - CheckboxField and SwitchField: a tick box or a switch with its label and an optional hint;
+ * - ChoiceCards: pick one of a few options, each with a line that explains it;
+ * - FormSection: a titled group of fields inside a longer form;
  * - FormActions: the row of buttons at the end of a form.
  */
 import { EyeIcon, EyeOffIcon } from "lucide-react";
@@ -13,6 +15,7 @@ import * as React from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
@@ -141,6 +144,95 @@ export function SwitchField({ label, hint, checked, onCheckedChange, disabled, c
         ) : null}
       </div>
     </div>
+  );
+}
+
+export type Choice = { value: string; label: string; description?: React.ReactNode };
+
+/**
+ * Pick one of a few options, shown as cards with a line of explanation each (the "Start from"
+ * templates of a new project). It is a radio group: arrow keys move between the cards.
+ * For more than about six options, or options that need no explanation, use a Select.
+ */
+export function ChoiceCards({
+  label,
+  value,
+  onValueChange,
+  options,
+  error,
+  hint,
+  className,
+}: {
+  /** The question, shown above the cards and read out as the group's name. */
+  label: string;
+  value: string;
+  onValueChange: (value: string) => void;
+  options: Choice[];
+  error?: string | null;
+  hint?: React.ReactNode;
+  className?: string;
+}) {
+  const id = React.useId();
+  return (
+    <div data-slot="choice-cards" className="flex flex-col gap-1.5">
+      <span id={`${id}-label`} className="text-sm leading-snug font-medium">
+        {label}
+      </span>
+      <RadioGroup
+        value={value}
+        onValueChange={onValueChange}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
+        className={cn("grid gap-2 sm:grid-cols-3", className)}
+      >
+        {options.map((option, index) => (
+          <label
+            key={option.value}
+            htmlFor={`${id}-${index}`}
+            className="flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 hover:border-ring has-focus-visible:ring-[3px] has-focus-visible:ring-ring/50 has-data-[state=checked]:border-primary has-data-[state=checked]:bg-selected"
+          >
+            <RadioGroupItem id={`${id}-${index}`} value={option.value} className="mt-0.5" />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="text-sm leading-snug font-semibold">{option.label}</span>
+              {option.description ? <span className="text-xs text-muted-foreground">{option.description}</span> : null}
+            </span>
+          </label>
+        ))}
+      </RadioGroup>
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="text-sm text-muted-foreground">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * A titled group of fields inside a longer form or settings card: a small heading, an
+ * optional line that says what the group is for, then the fields.
+ */
+export function FormSection({
+  title,
+  description,
+  children,
+  className,
+}: {
+  title: string;
+  description?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <fieldset data-slot="form-section" className={cn("flex min-w-0 flex-col gap-3", className)}>
+      <legend className="mb-1 text-sm font-semibold">{title}</legend>
+      {description ? <p className="-mt-1 text-sm text-muted-foreground">{description}</p> : null}
+      {children}
+    </fieldset>
   );
 }
 

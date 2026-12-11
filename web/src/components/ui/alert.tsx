@@ -62,7 +62,8 @@ function Alert({
       {...props}
     >
       {icon ? <Icon aria-hidden="true" /> : null}
-      <div data-slot="alert-body" className="flex min-w-0 flex-1 flex-col gap-1">
+      {/* A plain block, not a flex column: a sentence with a link in it must stay one line of text. */}
+      <div data-slot="alert-body" className="min-w-0 flex-1 [&>[data-slot=alert-description]:not(:first-child)]:mt-1 [&>p+p]:mt-1">
         {children}
       </div>
     </div>
@@ -100,7 +101,7 @@ function AlertActions({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       data-slot="alert-actions"
-      className={cn("mt-1 flex flex-wrap gap-2", className)}
+      className={cn("mt-2 flex flex-wrap gap-2", className)}
       {...props}
     />
   )
