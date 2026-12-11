@@ -15,17 +15,26 @@ public static class PortalEndpoints
         api.MapPost("/portal/desks/{key}/uploads", async (Ctx ctx) =>
             Respond.Created(await Attachments.UploadAsync(ctx, ctx.P.Id, portal: true))).Action("portal.uploads.create");
 
+        // 201 with the new ticket; 200 with the earlier ticket when this request_id already
+        // created one (the form was sent again after its first answer was lost).
         api.MapPost("/portal/desks/{key}/tickets", async (Ctx ctx) =>
         {
-            var issue = await Tickets.CreateTicketAsync(ctx, await ctx.Body<Tickets.TicketIn>());
-            var ticket = await ctx.Db.Tickets.FindAsync(issue.Id) ?? throw new InvalidOperationException("ticket missing");
-            return Respond.Created(await Tickets.PortalTicketOutAsync(ctx.Db, ctx.P, ticket, issue));
+            var (ticket, issue, created) = await Tickets.CreateTicketAsync(ctx, await ctx.Body<Tickets.TicketIn>());
+            var output = await Tickets.PortalTicketOutAsync(ctx.Db, ctx.P, ticket, issue);
+            return created ? Respond.Created(output) : Respond.Ok(output);
         }).Action("portal.tickets.create");
 
+        // The person's tickets. X-Total-Count says how many there are, whatever the page.
         api.MapGet("/portal/tickets", async (Ctx ctx) =>
         {
-            var state = new Query(ctx.Http).Enum("state", "open", "closed", "all") ?? "open";
-            return Respond.Ok(await Tickets.MyTicketsAsync(ctx.Db, ctx.Actor.UserId, state));
+            var q = Query.Collect(ctx.Http);
+            var state = q.Enum("state", "open", "closed", "all") ?? "open";
+            var limit = q.Int("limit", Tickets.MyTicketsMax, min: 1, max: Tickets.MyTicketsMax);
+            var offset = q.Offset();
+            q.Check();
+            var (tickets, total) = await Tickets.MyTicketsAsync(ctx.Db, ctx.Actor.UserId, state, limit, offset);
+            ctx.Http.Response.Headers["X-Total-Count"] = total.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return Respond.Ok(tickets);
         }).Action("portal.tickets.list");
 
         api.MapGet("/portal/tickets/{issue_key}", async (Ctx ctx) =>
