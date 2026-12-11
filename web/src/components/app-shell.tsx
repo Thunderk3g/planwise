@@ -21,6 +21,7 @@ export const NAV: NavItem[] = [
   { href: "/timesheet", label: "Timesheet" },
   { href: "/calendar", label: "Calendar" },
   { href: "/search", label: "Search" },
+  { href: "/portal", label: "Help portal" },
   { href: "/admin", label: "Admin", adminOnly: true },
 ];
 
@@ -122,7 +123,8 @@ export function AppShell({
   );
 }
 
-function UserMenu() {
+/** The account menu. `links` replaces "Your settings" (the help portal shows its own links). */
+export function UserMenu({ links = [{ href: "/settings", label: "Your settings" }] }: { links?: { href: string; label: string }[] }) {
   const me = useMe();
   const signOut = useSignOut();
   const [open, setOpen] = useState(false);
@@ -167,14 +169,17 @@ function UserMenu() {
             <div className="font-medium">{me.user.display_name}</div>
             <div className="truncate text-muted-foreground">{me.user.email}</div>
           </div>
-          <Link
-            href="/settings"
-            role="menuitem"
-            className="block rounded px-3 py-2 text-sm hover:bg-accent"
-            onClick={() => setOpen(false)}
-          >
-            Your settings
-          </Link>
+          {links.map((link) => (
+            <Link
+              key={link.href}
+              href={link.href}
+              role="menuitem"
+              className="block rounded px-3 py-2 text-sm hover:bg-accent"
+              onClick={() => setOpen(false)}
+            >
+              {link.label}
+            </Link>
+          ))}
           <button
             type="button"
             role="menuitem"

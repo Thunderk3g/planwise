@@ -9,11 +9,13 @@ import { MarkdownEditor, type MentionPerson } from "@/components/markdown-editor
 import { ErrorState, Loading } from "@/components/page";
 import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiDelete, apiGet, apiPatch, apiPost, errorText } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
 import { formatDate, formatDateTime, relativeTime } from "@/lib/format";
 import type { Comment, IssueDetail } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export function Comments({ issue, canWrite, people }: { issue: IssueDetail; canWrite: boolean; people: MentionPerson[] }) {
   const queryClient = useQueryClient();
@@ -23,6 +25,8 @@ export function Comments({ issue, canWrite, people }: { issue: IssueDetail; canW
     void queryClient.invalidateQueries({ queryKey: key });
     void queryClient.invalidateQueries({ queryKey: ["history", issue.key] });
     void queryClient.invalidateQueries({ queryKey: ["attachments", issue.key] });
+    // A reply changes the ticket (who it waits on, first response).
+    if (issue.ticket) void queryClient.invalidateQueries({ queryKey: ["issue", issue.key] });
   };
   if (comments.isPending) return <Loading />;
   if (comments.error) return <ErrorState error={comments.error} />;
@@ -43,27 +47,72 @@ function Composer({ issue, people, onSaved }: { issue: IssueDetail; people: Ment
   const me = useMe();
   const draft = useDraft<string>(me.user.id, `issue:${issue.id}:comment`, "");
   const uploader = useUploader(issue.project.key);
+  const isTicket = !!issue.ticket;
+  const [internal, setInternal] = useState(false);
   const save = useMutation({
-    mutationFn: () => apiPost<Comment>(`/issues/${issue.key}/comments`, { body_md: draft.value }),
+    mutationFn: () =>
+      apiPost<Comment>(`/issues/${issue.key}/comments`, isTicket ? { body_md: draft.value, is_internal: internal } : { body_md: draft.value }),
     onSuccess: () => {
       draft.clear();
       draft.reset("");
       onSaved();
     },
   });
+  const label = !isTicket ? "Add a comment" : internal ? "Add an internal note" : `Reply to ${issue.ticket!.requester.display_name}`;
   return (
     <form
-      className="flex flex-col gap-2"
+      className={cn("flex flex-col gap-2", isTicket && internal && "rounded-lg border border-amber-400/70 bg-amber-50/60 p-3 dark:bg-amber-950/40")}
       onSubmit={(e) => {
         e.preventDefault();
         save.mutate();
       }}
     >
-      <MarkdownEditor label="Add a comment" value={draft.value} onChange={draft.setValue} people={people} onUpload={uploader} rows={4} placeholder="Add a comment. Type @ to mention someone." />
+      {isTicket ? (
+        <fieldset className="flex flex-col gap-1">
+          <legend className="sr-only">Who sees this</legend>
+          <div className="inline-flex self-start rounded-md border p-0.5">
+            {[
+              { value: false, label: "Reply to requester" },
+              { value: true, label: "Internal note" },
+            ].map((option) => (
+              <label
+                key={option.label}
+                className={cn(
+                  "cursor-pointer rounded px-3 py-1 text-sm has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
+                  internal === option.value ? "bg-accent font-medium" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`comment-visibility-${issue.id}`}
+                  className="sr-only"
+                  checked={internal === option.value}
+                  onChange={() => setInternal(option.value)}
+                />
+                {option.label}
+              </label>
+            ))}
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {internal
+              ? "Only people in this project see internal notes. The requester isn't told."
+              : `${issue.ticket!.requester.display_name} sees this reply in the help portal and gets a notification.`}
+          </p>
+        </fieldset>
+      ) : null}
+      <MarkdownEditor
+        label={label}
+        value={draft.value}
+        onChange={draft.setValue}
+        people={people}
+        onUpload={uploader}
+        rows={4}
+        placeholder={isTicket && !internal ? "Write a reply to the requester." : "Add a comment. Type @ to mention someone."}
+      />
       {save.error ? <Alert tone="danger">{errorText(save.error)}</Alert> : null}
       <div>
         <Button type="submit" disabled={save.isPending || !draft.value.trim()}>
-          {save.isPending ? "Posting…" : "Comment"}
+          {save.isPending ? "Posting…" : !isTicket ? "Comment" : internal ? "Add internal note" : "Send reply"}
         </Button>
       </div>
     </form>
@@ -106,7 +155,7 @@ function CommentItem({
     );
   }
   return (
-    <li className="flex gap-3">
+    <li className={cn("flex gap-3", comment.is_internal && "rounded-lg border-l-4 border-amber-400 bg-amber-50/60 py-2 pl-2 pr-2 dark:bg-amber-950/40")}>
       <Avatar name={name} className="mt-0.5 h-8 w-8 text-xs" />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <div className="flex flex-wrap items-baseline gap-x-2 text-sm">
@@ -115,6 +164,11 @@ function CommentItem({
             {relativeTime(comment.created_at)}
           </time>
           {comment.edited_at ? <span className="text-xs text-muted-foreground">(edited)</span> : null}
+          {comment.is_internal ? (
+            <Badge tone="warn" title="Only people in this project see this">
+              Internal note
+            </Badge>
+          ) : null}
         </div>
         {draft.value !== null ? (
           <div className="flex flex-col gap-2">
