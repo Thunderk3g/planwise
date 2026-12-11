@@ -2,8 +2,10 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { FilterSelect, useUrlFilters } from "@/components/issue/filters";
+import { Field } from "@/components/form";
+import { useUrlFilters } from "@/components/issue/filters";
 import { ReportFrame } from "@/components/report";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet } from "@/lib/api";
 import type { DirectoryUser } from "@/lib/types";
 
@@ -16,19 +18,24 @@ export default function TimeReportPage() {
   return (
     <ReportFrame
       title="Time by person"
+      description="Hours logged by person and by project, with every entry."
       path="/reports/time"
       params={{ project: values.project, person: values.person }}
       controls={
         <>
           <ProjectSelect value={values.project} onChange={(project) => set({ project })} none="All projects" />
-          <FilterSelect label="Person" value={values.person} onChange={(person) => set({ person })}>
-            <option value="">Everyone</option>
-            {(people.data ?? []).map((person) => (
-              <option key={person.id} value={person.id}>
-                {person.display_name}
-              </option>
-            ))}
-          </FilterSelect>
+          <Field compact label="Person" className="w-full sm:w-56">
+            {(props) => (
+              <NativeSelect {...props} value={values.person} onChange={(e) => set({ person: e.target.value })}>
+                <option value="">Everyone</option>
+                {(people.data ?? []).map((person) => (
+                  <option key={person.id} value={person.id}>
+                    {person.display_name}
+                  </option>
+                ))}
+              </NativeSelect>
+            )}
+          </Field>
         </>
       }
     />

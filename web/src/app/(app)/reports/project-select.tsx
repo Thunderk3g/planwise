@@ -2,7 +2,8 @@
 
 import { useQuery } from "@tanstack/react-query";
 
-import { FilterSelect } from "@/components/issue/filters";
+import { Field } from "@/components/form";
+import { NativeSelect } from "@/components/ui/native-select";
 import { apiGet } from "@/lib/api";
 import type { Project } from "@/lib/types";
 
@@ -13,14 +14,18 @@ export function ProjectSelect({ value, onChange, none }: { value: string; onChan
     queryFn: () => apiGet<Project[]>("/projects?include_archived=true"),
   });
   return (
-    <FilterSelect label="Project" value={value} onChange={onChange}>
-      <option value="">{none}</option>
-      {(projects.data ?? []).map((project) => (
-        <option key={project.id} value={project.key}>
-          {project.name}
-          {project.is_archived ? " (archived)" : ""}
-        </option>
-      ))}
-    </FilterSelect>
+    <Field compact label="Project" className="w-full sm:w-56">
+      {(props) => (
+        <NativeSelect {...props} value={value} onChange={(e) => onChange(e.target.value)}>
+          <option value="">{none}</option>
+          {(projects.data ?? []).map((project) => (
+            <option key={project.id} value={project.key}>
+              {project.name}
+              {project.is_archived ? " (archived)" : ""}
+            </option>
+          ))}
+        </NativeSelect>
+      )}
+    </Field>
   );
 }
