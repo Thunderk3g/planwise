@@ -60,7 +60,21 @@ public sealed record Settings
     /// <summary>Tests only: cheaper argon2 parameters. Production always uses architecture.md 4.2.</summary>
     public bool FastPasswordHashing { get; init; }
 
-    public int DbPoolSize { get; init; } = 10;
+    /// <summary>
+    /// The API's database connections: DB_POOL_SIZE plus DB_MAX_OVERFLOW is the most it opens
+    /// (the Npgsql pool has one size; the two names are the Python release's, so one .env sizes
+    /// either build). The .NET API is one process, so its defaults add up to what the Python
+    /// release's two processes opened together: 14 (docs/architecture.md 3.2).
+    /// </summary>
+    public const int DefaultDbPoolSize = 10;
+    public const int DefaultDbMaxOverflow = 4;
+    public int DbPoolSize { get; init; } = DefaultDbPoolSize;
+    public int DbMaxOverflow { get; init; } = DefaultDbMaxOverflow;
+    /// <summary>
+    /// How long a request waits for a free pooled connection before it is told the server is
+    /// busy (503 with Retry-After). Not read from the environment.
+    /// </summary>
+    public int DbPoolWaitSeconds { get; init; } = Data.PlanwiseDb.PoolWaitSeconds;
 
     public long BodyLimitBytes { get; init; } = DefaultBodyLimitBytes;
     public long UploadBodyLimitBytes { get; init; } = UploadLimitBytes;
@@ -84,7 +98,11 @@ public sealed record Settings
     public bool SmtpConfigured => SmtpHost.Length > 0 && SmtpFrom.Length > 0;
     public TimeZoneInfo TimeZone => TimeZoneInfo.FindSystemTimeZoneById(Tz);
 
-    public string AppConnectionString => Data.PlanwiseDb.ConnectionString(this, "planwise_app", AppPassword, DbPoolSize);
+    /// <summary>The most database connections this process opens.</summary>
+    public int DbMaxConnections => DbPoolSize + DbMaxOverflow;
+
+    public string AppConnectionString =>
+        Data.PlanwiseDb.ConnectionString(this, "planwise_app", AppPassword, DbMaxConnections, waitSeconds: DbPoolWaitSeconds);
 
     public string OwnerConnectionString => OwnerPassword is null
         ? throw new InvalidOperationException("PLANWISE_OWNER_PASSWORD is required to run migrations")
@@ -156,7 +174,8 @@ public sealed record Settings
             MeetingMaxSeconds = Int("MEETING_MAX_SECONDS", 3 * 60 * 60),
             FfmpegExe = Str("IMAGEIO_FFMPEG_EXE", "ffmpeg"),
             FastPasswordHashing = Bool("FAST_PASSWORD_HASHING"),
-            DbPoolSize = Int("DB_POOL_SIZE", 10),
+            DbPoolSize = Int("DB_POOL_SIZE", DefaultDbPoolSize),
+            DbMaxOverflow = Int("DB_MAX_OVERFLOW", DefaultDbMaxOverflow),
             WorkerHeartbeatFile = Str("WORKER_HEARTBEAT_FILE", "/tmp/planwise-worker-heartbeat"),
             ListenUrls = Str("PLANWISE_LISTEN_URLS", "http://0.0.0.0:8000"),
             ForwardedAllowIps = Str("FORWARDED_ALLOW_IPS", ""),
@@ -171,6 +190,10 @@ public sealed record Settings
             throw new InvalidOperationException($"PLANWISE_ENV must be production, development or test, not '{Env}'");
         if (SmtpSecurity is not ("starttls" or "tls" or "none"))
             throw new InvalidOperationException("SMTP_SECURITY must be starttls, tls or none");
+        if (DbPoolSize is < 1 or > 100)
+            throw new InvalidOperationException($"DB_POOL_SIZE must be between 1 and 100, not {DbPoolSize}");
+        if (DbMaxOverflow is < 0 or > 100)
+            throw new InvalidOperationException($"DB_MAX_OVERFLOW must be between 0 and 100, not {DbMaxOverflow}");
         try { _ = TimeZone; }
         catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
         {

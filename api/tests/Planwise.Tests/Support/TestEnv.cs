@@ -131,10 +131,18 @@ public sealed class TestEnv : IAsyncLifetime
         return new PlanwiseDb(options.Options);
     }
 
-    /// <summary>The API on an in-memory test server.</summary>
-    public WebApplication App(Settings? settings = null)
+    /// <summary>
+    /// The API on an in-memory test server. A request may name the address it comes from
+    /// (<see cref="Probes.AddressHeader"/>): the test server has none of its own.
+    /// </summary>
+    public WebApplication App(Settings? settings = null, Action<IServiceCollection>? services = null)
     {
-        var app = ApiApp.Build(settings ?? Settings, b => b.WebHost.UseTestServer());
+        var app = ApiApp.Build(settings ?? Settings, b =>
+        {
+            b.WebHost.UseTestServer();
+            b.Services.AddSingleton<IStartupFilter>(new OuterMiddleware(Probes.ClientAddress));
+            services?.Invoke(b.Services);
+        });
         app.StartAsync().GetAwaiter().GetResult();
         return app;
     }
@@ -156,6 +164,14 @@ public abstract class ApiTest(TestEnv env) : IAsyncLifetime
     protected WebApplication AppWith(IDictionary<string, string?> overrides)
     {
         var app = Env.App(TestEnv.MakeSettings(overrides));
+        _extraApps.Add(app);
+        return app;
+    }
+
+    /// <summary>An app with other settings (a record: <c>settings with { ... }</c>) or extra services.</summary>
+    protected WebApplication AppWith(Settings? settings = null, Action<IServiceCollection>? services = null)
+    {
+        var app = Env.App(settings, services);
         _extraApps.Add(app);
         return app;
     }

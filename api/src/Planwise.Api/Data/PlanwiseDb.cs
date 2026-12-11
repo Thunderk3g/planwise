@@ -122,13 +122,53 @@ public sealed class PlanwiseDb(DbContextOptions<PlanwiseDb> options) : DbContext
         }
     }
 
+    /// <summary>
+    /// A request that cannot get a pooled connection in this time is told the server is busy
+    /// (503 with Retry-After, <see cref="Http.RequestIdMiddleware"/>). Longer than this people
+    /// do not wait.
+    /// </summary>
+    public const int PoolWaitSeconds = 10;
+
     /// <summary>Begin the request's transaction unless one is already open.</summary>
     public async Task<IDbContextTransaction> EnsureTransactionAsync()
     {
         return Database.CurrentTransaction ?? await Database.BeginTransactionAsync();
     }
 
-    public static string ConnectionString(Settings settings, string user, string password, int maxPool, string application = "planwise")
+    /// <summary>
+    /// Save and commit what was done so far and give the connection back to the pool (the
+    /// Python release's <c>db.commit()</c> in the middle of a request). Called before anything
+    /// slow that needs no database: hashing a password, waiting for a file to arrive. Later
+    /// statements each run on their own until <see cref="EnsureTransactionAsync"/> begins the
+    /// next transaction; the unit-of-work filter commits whichever is open at the end.
+    /// </summary>
+    public async Task ReleaseAsync()
+    {
+        await SaveChangesAsync();
+        if (Database.CurrentTransaction is { } transaction)
+        {
+            await transaction.CommitAsync();
+            await transaction.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// True when every pooled connection stayed busy for the whole wait: the server has more
+    /// work than it can do, which is not a fault.
+    /// </summary>
+    public static bool IsPoolExhausted(Exception? error)
+    {
+        for (var depth = 0; error is not null && depth < 8; error = error.InnerException, depth++)
+        {
+            if (error is NpgsqlException { InnerException: TimeoutException } &&
+                error.Message.StartsWith("The connection pool has been exhausted", StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    public static string ConnectionString(
+        Settings settings, string user, string password, int maxPool, string application = "planwise", int waitSeconds = 5)
     {
         var builder = new NpgsqlConnectionStringBuilder
         {
@@ -137,7 +177,8 @@ public sealed class PlanwiseDb(DbContextOptions<PlanwiseDb> options) : DbContext
             Database = settings.PostgresDb,
             Username = user,
             Password = password,
-            Timeout = 5,
+            // The wait for a free pooled connection (and for a new connection to open).
+            Timeout = waitSeconds,
             MaxPoolSize = maxPool,
             MinPoolSize = 0,
             ConnectionIdleLifetime = 300,
@@ -152,7 +193,57 @@ public sealed class PlanwiseDb(DbContextOptions<PlanwiseDb> options) : DbContext
     {
         options.UseNpgsql(connectionString, npgsql => npgsql.CommandTimeout(30))
             .UseQueryTrackingBehavior(QueryTrackingBehavior.TrackAll)
-            .EnableThreadSafetyChecks(false);
+            .EnableThreadSafetyChecks(false)
+            // These three only repeat, with a stack trace each, a failure that is thrown to the
+            // caller anyway: the request middleware and the job runner log it once, and a
+            // request refused for want of a free connection is one warning line, not three errors.
+            .ConfigureWarnings(warnings => warnings.Ignore(
+                Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.ConnectionError,
+                Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.QueryIterationFailed,
+                Microsoft.EntityFrameworkCore.Diagnostics.CoreEventId.SaveChangesFailed));
+    }
+}
+
+/// <summary>
+/// Counts the database connections the API's requests hold at this moment. Every context
+/// takes its connection from the pool when it opens one and gives it back when it closes it,
+/// so this is the number of pooled connections in use. The tests use it to check that none
+/// is held while a password is hashed, a file arrives or an answer is written.
+/// </summary>
+public sealed class ConnectionGauge : Microsoft.EntityFrameworkCore.Diagnostics.DbConnectionInterceptor
+{
+    private int _inUse;
+    private int _peak;
+
+    /// <summary>Connections held right now.</summary>
+    public int InUse => Volatile.Read(ref _inUse);
+
+    /// <summary>The most held at one moment since the process started.</summary>
+    public int Peak => Volatile.Read(ref _peak);
+
+    private void Taken()
+    {
+        var now = Interlocked.Increment(ref _inUse);
+        int seen;
+        while (now > (seen = Volatile.Read(ref _peak)) && Interlocked.CompareExchange(ref _peak, now, seen) != seen) { }
+    }
+
+    private void GivenBack() => Interlocked.Decrement(ref _inUse);
+
+    public override void ConnectionOpened(System.Data.Common.DbConnection connection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData) => Taken();
+
+    public override Task ConnectionOpenedAsync(System.Data.Common.DbConnection connection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        Taken();
+        return Task.CompletedTask;
+    }
+
+    public override void ConnectionClosed(System.Data.Common.DbConnection connection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData) => GivenBack();
+
+    public override Task ConnectionClosedAsync(System.Data.Common.DbConnection connection, Microsoft.EntityFrameworkCore.Diagnostics.ConnectionEndEventData eventData)
+    {
+        GivenBack();
+        return Task.CompletedTask;
     }
 }
 

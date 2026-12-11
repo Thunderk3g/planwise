@@ -15,6 +15,9 @@ public sealed partial class RequestIdMiddleware(RequestDelegate next, ILogger<Re
     [GeneratedRegex(@"^[A-Za-z0-9._-]{8,64}$")]
     private static partial Regex RequestIdRe();
 
+    /// <summary>Sent with "busy" answers: long enough for a burst to drain, short enough to feel like a pause.</summary>
+    public const int BusyRetrySeconds = 5;
+
     public async Task InvokeAsync(HttpContext http)
     {
         var incoming = http.Request.Headers["X-Request-ID"].ToString();
@@ -48,6 +51,18 @@ public sealed partial class RequestIdMiddleware(RequestDelegate next, ILogger<Re
         catch (OperationCanceledException) when (http.RequestAborted.IsCancellationRequested)
         {
             // The browser went away; nothing to answer.
+        }
+        catch (Exception ex) when (PlanwiseDb.IsPoolExhausted(ex))
+        {
+            // Every database connection stayed busy for the whole wait: the server has more
+            // work than it can do. Say so (503, try again shortly), not "something broke".
+            // One line, no stack trace: under load there is one of these per refused request.
+            log.LogWarning("no free database connection {Method} {Path}", http.Request.Method, http.Request.Path.Value);
+            if (http.Response.HasStarted) throw;
+            http.Response.Clear();
+            http.Response.Headers.Connection = "close";
+            await Errors.WriteAsync(http, "service_unavailable",
+                headers: new Dictionary<string, string> { ["Retry-After"] = BusyRetrySeconds.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         }
         catch (Exception ex)
         {
@@ -134,7 +149,12 @@ public sealed partial class BodyLimitMiddleware(RequestDelegate next, Config.Set
 
 /// <summary>
 /// One transaction per request: begun before the handler, committed after it returns and
-/// before the response is written. An exception rolls everything back.
+/// before the response is written, so no request holds a database connection while its
+/// answer goes out. An exception rolls everything back.
+///
+/// A handler may give the connection back in the middle (<see cref="PlanwiseDb.ReleaseAsync"/>:
+/// before a password is hashed or a file arrives) and begin again afterwards; the filter
+/// commits whatever is open when the handler returns.
 /// </summary>
 public sealed class UnitOfWorkFilter : IEndpointFilter
 {
@@ -142,13 +162,40 @@ public sealed class UnitOfWorkFilter : IEndpointFilter
     {
         if (context.HttpContext.GetEndpoint()?.Metadata.GetMetadata<NoTransaction>() is not null)
             return await next(context);
+        await ReceiveBodyAsync(context.HttpContext);
         var db = context.HttpContext.RequestServices.GetRequiredService<PlanwiseDb>();
-        await using var transaction = await db.EnsureTransactionAsync();
-        var result = await next(context);
-        await db.SaveChangesAsync();
-        await transaction.CommitAsync();
+        await db.EnsureTransactionAsync();
+        object? result;
+        try
+        {
+            result = await next(context);
+            await db.ReleaseAsync();
+        }
+        finally
+        {
+            // Still open only when the handler or the commit failed: roll back.
+            if (db.Database.CurrentTransaction is { } open) await open.DisposeAsync();
+        }
         AfterCommit.Run(context.HttpContext);
         return result;
+    }
+
+    /// <summary>
+    /// Take in the request body before the transaction begins, so a body that arrives slowly
+    /// holds none of the few pooled connections. Bodies here are at most 1 MB (the body limit
+    /// middleware has set that); a file upload is streamed to disk by its handler instead,
+    /// which gives its connection back while the file arrives.
+    /// </summary>
+    private static async Task ReceiveBodyAsync(HttpContext http)
+    {
+        var request = http.Request;
+        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method)) return;
+        if (request.ContentLength == 0) return;
+        if (HttpMethods.IsPost(request.Method) && BodyLimitMiddleware.UploadPathRe().IsMatch(request.Path.Value ?? "")) return;
+        var body = new MemoryStream();
+        await request.Body.CopyToAsync(body, http.RequestAborted);
+        body.Position = 0;
+        request.Body = body;
     }
 }
 

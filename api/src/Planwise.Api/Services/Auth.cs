@@ -70,7 +70,10 @@ public static class Auth
             throw LockedError(settings, retry);
         }
         var user = await Common.FindUserByEmailAsync(db, email);
-        var ok = Security.VerifyPassword(user?.PasswordHash, password);
+        // Password checks are slow on purpose and only two run at a time. Give the database
+        // connection back first, so a queue of sign-ins cannot use up the connection pool.
+        await db.ReleaseAsync();
+        var ok = await Security.VerifyPasswordAsync(user?.PasswordHash, password);
         if (!ok || user is null || !user.IsActive)
         {
             var locked = await limiter.RecordLoginFailureAsync(email, ipText);
@@ -80,8 +83,11 @@ public static class Auth
                 throw LockedError(settings, DateTimeOffset.UtcNow.ToUnixTimeSeconds() + 15 * 60);
             throw new AppError("invalid_credentials");
         }
-        await limiter.RecordLoginSuccessAsync(email);
-        if (Security.NeedsRehash(user.PasswordHash)) user.PasswordHash = Security.HashPassword(password);
+        await limiter.RecordLoginSuccessAsync(email, ipText);
+        var rehashed = Security.NeedsRehash(user.PasswordHash) ? await Security.HashPasswordAsync(password) : null;
+        // The writes (session row, last sign-in, the new hash) are one new transaction.
+        await db.EnsureTransactionAsync();
+        if (rehashed is not null) user.PasswordHash = rehashed;
         var signIn = await CreateSessionAsync(db, user, ip, userAgent);
         log.LogInformation("signed in {UserId}", user.Id);
         return signIn;
@@ -138,13 +144,24 @@ public static class Auth
         ["absolute_deadline"] = SessionMiddleware.Iso(actor.AbsoluteDeadline),
     };
 
-    public static async Task ChangePasswordAsync(PlanwiseDb db, Actor actor, string current, string @new)
+    public const int PasswordTries = 10; // per person in PasswordTriesWindow; a person changing it needs one or two
+    public const int PasswordTriesWindow = 15 * 60;
+
+    public static async Task ChangePasswordAsync(PlanwiseDb db, RateLimiter limiter, Actor actor, string current, string @new)
     {
         var user = await db.Users.FindAsync(actor.UserId) ?? throw new AppError("unauthenticated");
-        if (!Security.VerifyPassword(user.PasswordHash, current))
+        // Whoever holds a signed-in browser must not be able to guess the password through this
+        // form: sign-in locks after five wrong tries, this was only held back by the write limit.
+        var wait = await limiter.HitAsync($"password:{user.Id}", PasswordTries, PasswordTriesWindow);
+        if (wait > 0)
+            throw new AppError("rate_limited", headers: new Dictionary<string, string> { ["Retry-After"] = wait.ToString() });
+        await db.ReleaseAsync(); // no connection is held while passwords are hashed (see LoginAsync)
+        if (!await Security.VerifyPasswordAsync(user.PasswordHash, current))
             throw Common.FieldError("current_password", "Your current password isn't right.");
         Security.CheckPasswordRules(@new, user.Email);
-        user.PasswordHash = Security.HashPassword(@new);
+        var hash = await Security.HashPasswordAsync(@new);
+        await db.EnsureTransactionAsync();
+        user.PasswordHash = hash;
         user.PasswordChangedAt = Common.UtcNow();
         await RevokeSessionsAsync(db, user.Id, "password_changed", keep: actor.SessionId);
         Common.Audit(db, user.Id, "password.changed", "user", user.Id);
@@ -238,12 +255,16 @@ public static class Auth
         return (invite, $"{settings.PublicUrl}/accept#token={token}", project);
     }
 
+    /// <summary>
+    /// The invite, if it can still be used. Unlocked it is a plain copy for reading; locked it
+    /// is read fresh from the database and held until the transaction ends.
+    /// </summary>
     private static async Task<Invite> ValidInviteAsync(PlanwiseDb db, string token, bool lockRow = false)
     {
         var hash = Security.HashToken(token);
         var invite = lockRow
             ? await db.Invites.FromSql($"SELECT * FROM invites WHERE token_hash = {hash} FOR UPDATE").FirstOrDefaultAsync()
-            : await db.Invites.FirstOrDefaultAsync(i => i.TokenHash == hash);
+            : await db.Invites.AsNoTracking().FirstOrDefaultAsync(i => i.TokenHash == hash);
         if (invite is null || invite.AcceptedAt is not null || invite.RevokedAt is not null || invite.ExpiresAt <= Common.UtcNow())
             throw new AppError("invite_invalid");
         return invite;
@@ -264,17 +285,23 @@ public static class Auth
     public static async Task<SignIn> AcceptInviteAsync(
         PlanwiseDb db, string token, string displayName, string password, IPAddress? ip, string? userAgent)
     {
-        var invite = await ValidInviteAsync(db, token, lockRow: true);
+        var invite = await ValidInviteAsync(db, token);
         var name = Text.CleanLine(displayName);
         if (name.Length == 0) throw Common.FieldError("display_name", "Enter your name as colleagues know you.");
-        if (await Common.FindUserByEmailAsync(db, invite.Email) is not null) throw new AppError("invite_invalid");
         Security.CheckPasswordRules(password, invite.Email);
+        // Hash with no connection held (see LoginAsync), then take the invite again, locked: it
+        // may have been used or revoked in the meantime.
+        await db.ReleaseAsync();
+        var passwordHash = await Security.HashPasswordAsync(password);
+        await db.EnsureTransactionAsync();
+        invite = await ValidInviteAsync(db, token, lockRow: true);
+        if (await Common.FindUserByEmailAsync(db, invite.Email) is not null) throw new AppError("invite_invalid");
         var requester = invite.AccountType == "requester";
         var user = new User
         {
             Email = invite.Email,
             DisplayName = name.Length > 80 ? name[..80] : name,
-            PasswordHash = Security.HashPassword(password),
+            PasswordHash = passwordHash,
             IsAdmin = invite.MakeAdmin && !requester,
             AccountType = invite.AccountType,
             ClientId = invite.ClientId,
@@ -326,16 +353,37 @@ public static class Auth
         return (user, await CreateResetAsync(db, settings, user, null));
     }
 
-    public static async Task<SignIn> CompleteResetAsync(PlanwiseDb db, string token, string password, IPAddress? ip, string? userAgent)
+    /// <summary>
+    /// The reset and its person, if the link can still be used. Unlocked both are plain copies
+    /// for reading; locked the reset is read fresh from the database and held until the
+    /// transaction ends.
+    /// </summary>
+    private static async Task<(PasswordReset Reset, User User)> OpenResetAsync(PlanwiseDb db, string token, bool lockRow)
     {
         var hash = Security.HashToken(token);
-        var reset = await db.PasswordResets.FromSql($"SELECT * FROM password_resets WHERE token_hash = {hash} FOR UPDATE").FirstOrDefaultAsync();
+        var reset = lockRow
+            ? await db.PasswordResets.FromSql($"SELECT * FROM password_resets WHERE token_hash = {hash} FOR UPDATE").FirstOrDefaultAsync()
+            : await db.PasswordResets.AsNoTracking().FirstOrDefaultAsync(r => r.TokenHash == hash);
         if (reset is null || reset.UsedAt is not null || reset.ExpiresAt <= Common.UtcNow()) throw new AppError("reset_invalid");
-        var user = await db.Users.FindAsync(reset.UserId);
+        var user = lockRow
+            ? await db.Users.FindAsync(reset.UserId)
+            : await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == reset.UserId);
         if (user is null || !user.IsActive) throw new AppError("reset_invalid");
-        Security.CheckPasswordRules(password, user.Email);
+        return (reset, user);
+    }
+
+    public static async Task<SignIn> CompleteResetAsync(PlanwiseDb db, string token, string password, IPAddress? ip, string? userAgent)
+    {
+        var (_, person) = await OpenResetAsync(db, token, lockRow: false);
+        Security.CheckPasswordRules(password, person.Email);
+        // Hash with no connection held (see LoginAsync), then take the reset again, locked: it
+        // may have been used in the meantime.
+        await db.ReleaseAsync();
+        var passwordHash = await Security.HashPasswordAsync(password);
+        await db.EnsureTransactionAsync();
+        var (reset, user) = await OpenResetAsync(db, token, lockRow: true);
         var now = Common.UtcNow();
-        user.PasswordHash = Security.HashPassword(password);
+        user.PasswordHash = passwordHash;
         user.PasswordChangedAt = now;
         await db.PasswordResets.Where(r => r.UserId == user.Id && r.UsedAt == null)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.UsedAt, now));

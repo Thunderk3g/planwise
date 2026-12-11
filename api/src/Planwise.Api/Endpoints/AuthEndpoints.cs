@@ -97,7 +97,7 @@ public static class AuthEndpoints
         auth.MapPost("/password", async (Ctx ctx) =>
         {
             var body = await ctx.Body<ChangePasswordIn>();
-            await Auth.ChangePasswordAsync(ctx.Db, ctx.Actor, body.CurrentPassword, body.NewPassword);
+            await Auth.ChangePasswordAsync(ctx.Db, ctx.Services.GetRequiredService<RateLimiter>(), ctx.Actor, body.CurrentPassword, body.NewPassword);
             return Respond.NoContent();
         }).Action("auth.change_password");
 

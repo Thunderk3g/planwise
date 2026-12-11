@@ -51,12 +51,34 @@ public static class Security
         if (problem is not null) throw AppError.Field("password", problem);
     }
 
+    /// <summary>
+    /// Tests: called as each request-path hash or check begins (before the wait for a slot), so
+    /// they can see that no database connection is held at that moment. Null in production.
+    /// </summary>
+    internal static Action? BeforeHashing { get; set; }
+
     public static string HashPassword(string password)
     {
         Slots.Wait();
         try
         {
             return Argon2.Hash(Config(password));
+        }
+        finally { Slots.Release(); }
+    }
+
+    /// <summary>
+    /// Hash for a request. The wait for one of the two slots holds no thread, and the caller
+    /// must hold no database connection: a queue of sign-ins would otherwise use up the pool.
+    /// </summary>
+    public static async Task<string> HashPasswordAsync(string password)
+    {
+        BeforeHashing?.Invoke();
+        await Slots.WaitAsync();
+        try
+        {
+            // The hash itself is a few hundred milliseconds of processor time: off the request's thread.
+            return await Task.Run(() => Argon2.Hash(Config(password)));
         }
         finally { Slots.Release(); }
     }
@@ -73,18 +95,50 @@ public static class Security
         return Verify(passwordHash, password);
     }
 
+    /// <summary>
+    /// <see cref="VerifyPassword"/> for a request: waits for a slot without holding a thread.
+    /// The caller must hold no database connection (see <see cref="HashPasswordAsync"/>).
+    /// </summary>
+    public static async Task<bool> VerifyPasswordAsync(string? passwordHash, string password)
+    {
+        BeforeHashing?.Invoke();
+        await Slots.WaitAsync();
+        try
+        {
+            return await Task.Run(() =>
+            {
+                if (passwordHash is null)
+                {
+                    _dummy ??= Argon2.Hash(Config(Convert.ToHexString(RandomNumberGenerator.GetBytes(16))));
+                    VerifyNow(_dummy, password);
+                    return false;
+                }
+                return VerifyNow(passwordHash, password);
+            });
+        }
+        finally { Slots.Release(); }
+    }
+
     private static bool Verify(string encoded, string password)
     {
         Slots.Wait();
         try
         {
-            return Argon2.Verify(encoded, password, 1);
+            return VerifyNow(encoded, password);
+        }
+        finally { Slots.Release(); }
+    }
+
+    private static bool VerifyNow(string encoded, string password)
+    {
+        try
+        {
+            return Argon2.Verify(encoded, password, _fast ? 1 : 2);
         }
         catch (Exception)
         {
             return false;
         }
-        finally { Slots.Release(); }
     }
 
     /// <summary>True when the stored hash uses other parameters than the current ones.</summary>

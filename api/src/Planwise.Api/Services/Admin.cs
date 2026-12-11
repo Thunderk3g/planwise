@@ -24,6 +24,8 @@ public static partial class Admin
         var invites = await db.Invites.Where(i => i.AcceptedAt == null && i.RevokedAt == null)
             .OrderByDescending(i => i.CreatedAt).Take(200).ToListAsync();
         var clients = await Clients.ByIdAsync(db, rows.Select(u => u.ClientId).Concat(invites.Select(i => i.ClientId)));
+        // One round trip for every person's lock, not one each.
+        var locked = await limiter.LockedEmailsAsync(rows.Select(u => u.Email));
         var users = new List<Dictionary<string, object?>>();
         foreach (var u in rows)
         {
@@ -41,7 +43,7 @@ public static partial class Admin
                 ["created_at"] = u.CreatedAt,
                 ["deactivated_at"] = u.DeactivatedAt,
                 ["projects"] = projectCounts.GetValueOrDefault(u.Id),
-                ["sign_in_locked"] = await limiter.IsLockedAsync(u.Email),
+                ["sign_in_locked"] = locked.Contains(u.Email.Trim().ToLowerInvariant()),
             });
         }
         var projects = await db.Projects.ToDictionaryAsync(p => p.Id);

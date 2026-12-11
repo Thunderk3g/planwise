@@ -108,7 +108,12 @@ public static class ApiApp
     public static void AddServices(IServiceCollection services, Settings settings)
     {
         services.AddSingleton(settings);
-        services.AddDbContext<PlanwiseDb>(options => PlanwiseDb.Configure(options, settings.AppConnectionString));
+        services.AddSingleton<ConnectionGauge>();
+        services.AddDbContext<PlanwiseDb>((sp, options) =>
+        {
+            PlanwiseDb.Configure(options, settings.AppConnectionString);
+            options.AddInterceptors(sp.GetRequiredService<ConnectionGauge>());
+        });
         services.AddSingleton(sp => new RateLimiter(settings.ValkeyUrl, sp.GetRequiredService<ILogger<RateLimiter>>()));
     }
 
