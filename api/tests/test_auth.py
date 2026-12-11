@@ -403,3 +403,17 @@ def test_the_people_list_asks_for_locks_in_one_round_trip(
     users = signed_in(app, admin).get("/admin/users").json()["users"]
     assert len(users) == 7
     assert [u["email"] for u in users if u["sign_in_locked"]] == [user.email]
+
+
+def test_the_current_password_cannot_be_guessed_through_the_change_form(
+    app: FastAPI, db: Session
+) -> None:
+    user = make_user(db, "asha@example.com")
+    api = signed_in(app, user)
+    guess = {"current_password": "not the password 1", "new_password": "a brand new passphrase"}
+    answers = [api.post("/auth/password", json=guess).status_code for _ in range(12)]
+    assert answers == [422] * 10 + [429] * 2
+    # Even the right one waits now, and says for how long.
+    right = api.post("/auth/password", json={**guess, "current_password": PASSWORD})
+    assert right.status_code == 429 and int(right.headers["retry-after"]) > 0
+    assert Api(app).login(user.email).status_code == 200

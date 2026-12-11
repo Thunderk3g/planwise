@@ -187,9 +187,20 @@ def session_deadlines(actor: Actor) -> dict[str, str]:
     }
 
 
-def change_password(db: Session, actor: Actor, current: str, new: str) -> None:
+PASSWORD_TRIES = 10  # per person in PASSWORD_TRIES_WINDOW; a person changing it needs one or two
+PASSWORD_TRIES_WINDOW = 15 * 60
+
+
+def change_password(
+    db: Session, limiter: RateLimiter, actor: Actor, current: str, new: str
+) -> None:
     user = db.get(User, actor.user_id)
     assert user is not None
+    # Whoever holds a signed-in browser must not be able to guess the password through this
+    # form: sign-in locks after five wrong tries, this was only held back by the write limit.
+    wait = limiter.hit(f"password:{user.id}", PASSWORD_TRIES, PASSWORD_TRIES_WINDOW)
+    if wait:
+        raise AppError("rate_limited", headers={"Retry-After": str(wait)})
     if not verify_password(user.password_hash, current):
         raise field_error("current_password", "Your current password isn't right.")
     check_password_rules(new, email=user.email)
