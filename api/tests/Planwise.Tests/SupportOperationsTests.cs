@@ -15,7 +15,19 @@ public partial class SupportOperationsTests(TestEnv env) : ApiTest(env)
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<Api> As(User user) => await Env.SignInDirect(Client(), user);
+    // The API of these tests notes its SQL statements for the tests that are about them.
+    private readonly SqlLog _sql = new();
+    private Microsoft.AspNetCore.Builder.WebApplication? _api;
+
+    private Microsoft.AspNetCore.Builder.WebApplication RecordedApp => _api ??= _sql.App(Env);
+
+    public override async ValueTask DisposeAsync()
+    {
+        if (_api is not null) await _api.DisposeAsync();
+        await base.DisposeAsync();
+    }
+
+    private async Task<Api> As(User user) => await Env.SignInDirect(Client(RecordedApp), user);
 
     private static string Id(JsonNode node) => node["id"]!.GetValue<string>();
 
@@ -663,7 +675,9 @@ public partial class SupportOperationsTests(TestEnv env) : ApiTest(env)
         Assert.Equal("L1", missed["level"]!.GetValue<string>());
         Assert.Equal("Ticket 1", missed["issue"]!["title"]!.GetValue<string>());
         Assert.Equal("todo", missed["issue"]!["status"]!["category"]!.GetValue<string>());
-        Assert.Equal("IT", missed["project"]!["key"]!.GetValue<string>());
+        // The desk's name and the status's name are different columns of the same row.
+        Assert.Equal("""{"key":"IT","name":"IT help"}""", missed["project"]!.ToJsonString());
+        Assert.NotEqual("IT help", missed["issue"]!["status"]!["name"]!.GetValue<string>());
         var breached = items[0]!;
         Assert.Equal("breached", breached["state"]!.GetValue<string>());
         Assert.Equal(10.0, breached["overdue_hours"]!.GetValue<double>());
@@ -673,6 +687,20 @@ public partial class SupportOperationsTests(TestEnv env) : ApiTest(env)
         Assert.Equal(2, report["summary"]!["L1"]!.GetValue<int>());
         Assert.Equal(1, report["summary"]!["L2"]!.GetValue<int>());
         Assert.Equal(0, report["summary"]!["L3"]!.GetValue<int>());
+        Assert.Equal(3, report["total"]!.GetValue<int>());
+
+        // One page at a time: the total and the summary still count every item.
+        static List<string> Keys(JsonNode node) => node["items"]!.AsArray().Select(i => i!["issue"]!["key"]!.GetValue<string>()).ToList();
+        var page = await desk.AgentApi.Get("/support/sla-report?limit=2").Ok();
+        Assert.Equal(["IT-1", "IT-1"], Keys(page));
+        Assert.Equal(3, page["total"]!.GetValue<int>());
+        Assert.Equal(report["summary"]!.ToJsonString(), page["summary"]!.ToJsonString());
+        var rest = await desk.AgentApi.Get("/support/sla-report?limit=2&offset=2").Ok();
+        Assert.Equal(["IT-2"], Keys(rest));
+        Assert.Equal(3, rest["total"]!.GetValue<int>());
+        Assert.Empty((await desk.AgentApi.Get("/support/sla-report?offset=3").Ok())["items"]!.AsArray());
+        foreach (var bad in new[] { "limit=0", "limit=1001", "offset=-1", "offset=1000001" })
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, await Status(desk.AgentApi.Get($"/support/sla-report?{bad}")));
 
         static int Count(JsonNode node) => node["items"]!.AsArray().Count;
         Assert.Equal(1, Count(await desk.AgentApi.Get("/support/sla-report?level=L2").Ok()));
@@ -686,12 +714,12 @@ public partial class SupportOperationsTests(TestEnv env) : ApiTest(env)
         Assert.Equal(0, Count(await desk.AgentApi.Get($"/support/sla-report?from={Iso(Env.Settings.Today().AddDays(1))}").Ok()));
         Assert.Equal("level", await FirstField(await desk.AgentApi.Get("/support/sla-report?level=L0")));
         Assert.Equal("client_id", await FirstField(await desk.AgentApi.Get("/support/sla-report?client_id=x")));
+        Assert.Equal("to", await FirstField(await desk.AgentApi.Get("/support/sla-report?from=2026-12-02&to=2026-12-01")));
 
         // Only desks the person can see.
         var outsider = await As(await MakeUser("outsider@example.com"));
         var hidden = await outsider.Get("/support/sla-report").Ok();
-        Assert.Empty(hidden["items"]!.AsArray());
-        Assert.Equal(0, hidden["summary"]!["L1"]!.GetValue<int>());
+        Assert.Equal("""{"items":[],"summary":{"L1":0,"L2":0,"L3":0},"total":0}""", hidden.ToJsonString());
         Assert.Equal(3, Count(await desk.BossApi.Get("/support/sla-report").Ok()));
         Assert.Equal(HttpStatusCode.Forbidden, await Status(desk.RequesterApi.Get("/support/sla-report")));
     }
@@ -749,6 +777,15 @@ public partial class SupportOperationsTests(TestEnv env) : ApiTest(env)
         Assert.Equal(3.58, report["totals"]!["support_hours"]!.GetValue<double>());
         Assert.Equal(3.5, report["totals"]!["implementation_hours"]!.GetValue<double>());
         Assert.Equal(7.08, report["totals"]!["total_hours"]!.GetValue<double>());
+
+        // Without the detail rows the rest is the same.
+        var brief = await desk.BossApi.Get($"/support/time-report?{range}&include_rows=false").Ok();
+        Assert.False(brief.AsObject().ContainsKey("rows"));
+        var withoutRows = report.DeepClone().AsObject();
+        withoutRows.Remove("rows");
+        Assert.Equal(withoutRows.ToJsonString(), brief.ToJsonString());
+        Assert.Equal(report.ToJsonString(), (await desk.BossApi.Get($"/support/time-report?{range}&include_rows=true").Ok()).ToJsonString());
+        Assert.Equal("include_rows", await FirstField(await desk.BossApi.Get($"/support/time-report?{range}&include_rows=maybe")));
 
         // Filters: a person (admins only), a client, or no client.
         var lead = await desk.BossApi.Get($"/support/time-report?{range}&user_id={desk.Admin.Id}").Ok();

@@ -7,7 +7,7 @@ namespace Planwise.Core;
 /// Sign-in fails closed (503) when Valkey is unreachable; write limits fail open.
 /// Keys are the same as the Python release used.
 /// </summary>
-public sealed class RateLimiter : IDisposable
+public sealed partial class RateLimiter : IDisposable
 {
     public const int AccountFailures = 5;          // failed sign-ins per account ...
     public const int AccountWindow = 15 * 60;      // ... within 15 minutes lock it for 15 minutes

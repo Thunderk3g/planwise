@@ -27,13 +27,25 @@ public class SlaStateTests
     }
 }
 
-public class TicketingTests(TestEnv env) : ApiTest(env)
+public partial class TicketingTests(TestEnv env) : ApiTest(env)
 {
     private sealed record Desk(User Admin, User Agent, User Requester, Project Project, Guid TypeId, Api AdminApi, Api AgentApi, Api RequesterApi);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private async Task<Api> As(User user) => await Env.SignInDirect(Client(), user);
+    // The API of these tests notes its SQL statements for the tests that are about them.
+    private readonly SqlLog _sql = new();
+    private Microsoft.AspNetCore.Builder.WebApplication? _api;
+
+    private Microsoft.AspNetCore.Builder.WebApplication RecordedApp => _api ??= _sql.App(Env);
+
+    public override async ValueTask DisposeAsync()
+    {
+        if (_api is not null) await _api.DisposeAsync();
+        await base.DisposeAsync();
+    }
+
+    private async Task<Api> As(User user) => await Env.SignInDirect(Client(RecordedApp), user);
 
     private async Task<Desk> SetUp(int? firstResponseHours = 4, int? resolutionHours = 24)
     {

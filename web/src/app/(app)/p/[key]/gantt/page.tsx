@@ -11,6 +11,7 @@ import { useCallback, useRef, useState } from "react";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { useOutline } from "@/components/project/planning";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { addDays, formatDueDate, todayIso } from "@/lib/format";
 import { isOverdue } from "@/lib/issues";
@@ -20,6 +21,11 @@ import { cn } from "@/lib/utils";
 const ZOOMS = { day: { label: "Days", width: 30 }, week: { label: "Weeks", width: 14 }, month: { label: "Months", width: 5 } } as const;
 type Zoom = keyof typeof ZOOMS;
 const ROW = 34;
+/**
+ * The most days the chart draws. Without a limit one task dated years away by mistake makes
+ * the chart draw thousands of day cells in every row, and the page stops responding.
+ */
+const MAX_DAYS = 730;
 const LEFT = 300;
 const monthFormat = new Intl.DateTimeFormat("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 
@@ -99,8 +105,20 @@ export default function GanttPage() {
     );
   }
   const today = todayIso();
-  const first = addDays(dated.reduce((min, r) => (r.start! < min ? r.start! : min), dated[0].start!), -3);
-  const last = addDays(dated.reduce((max, r) => (r.end! > max ? r.end! : max), dated[0].end!), 7);
+  const earliest = addDays(dated.reduce((min, r) => (r.start! < min ? r.start! : min), dated[0].start!), -3);
+  const latest = addDays(dated.reduce((max, r) => (r.end! > max ? r.end! : max), dated[0].end!), 7);
+  let first = earliest;
+  let last = latest;
+  if (daysBetween(earliest, latest) + 1 > MAX_DAYS) {
+    // Too long to draw: keep a window of MAX_DAYS that has today a third of the way in,
+    // moved as needed to stay inside the dates there are.
+    const wanted = addDays(today, -Math.floor(MAX_DAYS / 3));
+    const latestStart = addDays(latest, -(MAX_DAYS - 1));
+    first = wanted < earliest ? earliest : wanted > latestStart ? latestStart : wanted;
+    last = addDays(first, MAX_DAYS - 1);
+  }
+  const inWindow = (row: Row) => row.start! <= last && row.end! >= first;
+  const outside = dated.filter((row) => row.task && !inWindow(row));
   const total = daysBetween(first, last) + 1;
   const left = frameWidth && frameWidth < 640 ? 150 : LEFT;
   const width = Math.min(80, Math.max(ZOOMS[zoom].width, frameWidth ? (frameWidth - left - 2) / total : 0));
@@ -120,6 +138,7 @@ export default function GanttPage() {
       const from = rows[rowIndex.get(link.predecessor_id) ?? -1];
       const to = rows[rowIndex.get(link.successor_id) ?? -1];
       if (!from?.end || !to?.start) return null;
+      if (from.end < first || from.end > last || to.start < first || to.start > last) return null;
       const x1 = x(from.end) + width;
       const y1 = rowIndex.get(from.id)! * ROW + ROW / 2;
       const x2 = x(to.start);
@@ -152,6 +171,18 @@ export default function GanttPage() {
           </span>
         </span>
       </div>
+      {data.truncated ? <Alert tone="warn">This project is large: the first 500 tasks are shown.</Alert> : null}
+      {first !== earliest || last !== latest ? (
+        <Alert tone="warn">
+          The chart shows {formatDueDate(first)} to {formatDueDate(last)}.
+          {outside.length
+            ? ` Not drawn because their dates are outside it: ${outside
+                .slice(0, 10)
+                .map((row) => row.task!.key)
+                .join(", ")}${outside.length > 10 ? ` and ${outside.length - 10} more` : ""}.`
+            : ""}
+        </Alert>
+      ) : null}
       <div ref={frameRef} className="overflow-auto rounded-lg border bg-card" style={{ maxHeight: "70vh" }}>
         <div className="relative" style={{ width: left + total * width, minWidth: "100%" }}>
           <div className="sticky top-0 z-20 flex bg-card" style={{ height: 48 }}>
@@ -213,9 +244,12 @@ export default function GanttPage() {
                 <div key={row.id} className={cn("absolute left-0 right-0 border-b", row.kind === "phase" && "bg-muted/30")} style={{ top: i * ROW, height: ROW }} />
               ))}
               {rows.map((row, i) => {
-                if (!row.start || !row.end) return null;
-                const left = x(row.start);
-                const span = Math.max(width, (daysBetween(row.start, row.end) + 1) * width);
+                if (!row.start || !row.end || !inWindow(row)) return null;
+                // A bar that runs past the window is cut at its edge.
+                const from = row.start < first ? first : row.start;
+                const to = row.end > last ? last : row.end;
+                const left = x(from);
+                const span = Math.max(width, (daysBetween(from, to) + 1) * width);
                 const title = `${row.label}: ${formatDueDate(row.start)} to ${formatDueDate(row.end)} (${row.percent}% complete)`;
                 if (row.kind === "phase" || row.kind === "list") {
                   return (

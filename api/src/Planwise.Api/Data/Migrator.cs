@@ -14,8 +14,10 @@ namespace Planwise.Data;
 ///    planwise_owner. Applied versions are recorded in <c>schema_migrations</c>.
 ///
 /// Databases created by the Python release (Alembic) are adopted: the file numbers are the
-/// Alembic revision ids ("0001" to "0009"), so the Alembic revision tells which files already
-/// ran, and only the newer ones are applied.
+/// Alembic revision ids ("0001" to "0010"), so the Alembic revision tells which files already
+/// ran, and only the newer ones are applied: a database at Alembic revision "0009" gets
+/// 0010_performance_indexes, one at "0010" gets nothing. The SQL of each file is the SQL its
+/// Alembic revision runs, so both ways give the same schema.
 ///
 /// The first help desk releases numbered the two help desk files 0004 and 0005, before the
 /// main line took 0004 to 0007. Such a database is recognised and its two entries become

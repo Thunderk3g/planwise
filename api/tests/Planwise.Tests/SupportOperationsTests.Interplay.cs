@@ -45,6 +45,8 @@ public partial class SupportOperationsTests
             (HttpMethod.Get, "/projects/IT/export.csv"),
             (HttpMethod.Get, "/support/overview"),
             (HttpMethod.Get, "/support/sla-report"),
+            (HttpMethod.Get, "/support/desks"),
+            (HttpMethod.Get, "/support/client-tickets?client_id=none"),
             (HttpMethod.Get, "/support/time-report?from=2026-01-01&to=2026-01-07"),
             (HttpMethod.Get, "/calendar"),
             (HttpMethod.Get, "/calendar/events"),
@@ -121,7 +123,8 @@ public partial class SupportOperationsTests
                      "/reports/projects", "/reports/projects.csv", "/reports/time", "/reports/time.csv",
                      "/projects/IT/reports/status", "/projects/IT/reports/status.csv",
                      "/projects/IT/export.csv", "/admin/export.csv", "/projects/IT/stats", "/support/overview",
-                     "/support/sla-report", $"/support/time-report?from={day}&to={day}",
+                     "/support/sla-report", "/support/desks", "/support/client-tickets?client_id=none",
+                     $"/support/time-report?from={day}&to={day}",
                  })
         {
             var response = await desk.BossApi.Get(path).Expect(HttpStatusCode.OK);

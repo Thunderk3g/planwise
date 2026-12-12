@@ -249,17 +249,23 @@ public static partial class Projects
         await ctx.Db.SaveChangesAsync();
     }
 
-    /// <summary>Active staff accounts for pickers (portal-only accounts are left out).</summary>
-    public static async Task<List<object>> DirectoryAsync(PlanwiseDb db, string? query, int limit = 50)
+    /// <summary>
+    /// One page of active staff by name, and how many match in all. Portal-only accounts are
+    /// left out of the page and of the total: they are never chosen in a people picker. The
+    /// total lets a picker say that its list is cut, or fetch the remaining pages.
+    /// </summary>
+    public static async Task<(List<object> People, int Total)> DirectoryAsync(PlanwiseDb db, string? query, int limit = 50, int offset = 0)
     {
         var users = db.Users.Where(u => u.IsActive && u.AccountType != "requester");
-        if (!string.IsNullOrEmpty(query))
+        if (!string.IsNullOrWhiteSpace(query))
         {
             var like = $"%{query.Trim().ToLowerInvariant()}%";
             users = users.Where(u => EF.Functions.Like(u.DisplayName.ToLower(), like) || EF.Functions.Like(u.Email.ToLower(), like));
         }
-        var rows = await users.OrderBy(u => u.DisplayName.ToLower()).Take(limit).ToListAsync();
-        return rows.Select(u => (object)new { id = u.Id, display_name = u.DisplayName, email = u.Email }).ToList();
+        var total = await users.CountAsync();
+        // The id breaks ties, so people with the same name keep one order from page to page.
+        var rows = await users.OrderBy(u => u.DisplayName.ToLower()).ThenBy(u => u.Id).Skip(offset).Take(limit).ToListAsync();
+        return (rows.Select(u => (object)new { id = u.Id, display_name = u.DisplayName, email = u.Email }).ToList(), total);
     }
 
     // --- project groups -------------------------------------------------------------------

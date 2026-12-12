@@ -33,10 +33,12 @@ public static class ServiceDeskEndpoints
             var q = Query.Collect(ctx.Http);
             var view = q.Enum("view", Tickets.QueueViews) ?? "open";
             var requestType = q.Guid("request_type_id");
+            var cursor = q.Str("cursor", maxLength: 200);
             var limit = q.Int("limit", 50, min: 1, max: 200);
+            var clientId = q.Str("client_id", maxLength: 100);
             var level = q.Enum("level", Tickets.Levels);
             q.Check();
-            return Respond.Ok(await Tickets.QueueAsync(ctx, view, requestType, q.Str("cursor"), limit, ClientFilter.FromQuery(q), level));
+            return Respond.Ok(await Tickets.QueueAsync(ctx, view, requestType, cursor, limit, ClientFilter.Parse(clientId), level));
         }).Action("queue.read");
     }
 }

@@ -5,6 +5,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
+import { ChoiceSelect, SavedDateInput } from "@/components/commit-inputs";
 import { IssueLink, StatusBadge, TypeIcon } from "@/components/issue/bits";
 import { TaskListSelect } from "@/components/issue/fields";
 import { ErrorState, Loading } from "@/components/page";
@@ -15,6 +16,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input, Select } from "@/components/ui/input";
 import { apiDelete, apiGet, apiPost, errorText } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
 import { formatDueDate, todayIso } from "@/lib/format";
 import type { CustomField, IssueDetail, LinkedIssue, Recurrence, TimeLog } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -388,7 +390,7 @@ export function TimePanel({ issue, canWrite, isAdmin, onChanged }: { issue: Issu
               {log.is_billable ? null : <Badge>Not billable</Badge>}
               <Badge tone={APPROVAL[log.approval].tone}>{APPROVAL[log.approval].label}</Badge>
               {canWrite && ((log.user.id === me.user.id && log.approval !== "approved") || isAdmin) ? (
-                <Button size="sm" variant="ghost" aria-label="Delete this time entry" disabled={remove.isPending} onClick={() => remove.mutate(log.id)}>
+                <Button size="sm" variant="ghost" aria-label="Delete this time entry" disabled={remove.isPending} onClick={() => confirmThen("Delete this time entry?", () => remove.mutate(log.id))}>
                   Delete
                 </Button>
               ) : null}
@@ -421,7 +423,7 @@ export function PlanningDetails({
     <>
       <Detail label="Start date">
         {canWrite ? (
-          <Input type="date" value={issue.start_date ?? ""} onChange={(e) => patch({ start_date: e.target.value || null })} />
+          <SavedDateInput value={issue.start_date} onSave={(start) => patch({ start_date: start })} />
         ) : issue.start_date ? (
           <span>{formatDueDate(issue.start_date)}</span>
         ) : (
@@ -507,18 +509,18 @@ function CustomFieldInput({
   }
   if (field.kind === "select") {
     return (
-      <Select value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value)}>
+      <ChoiceSelect value={value === undefined ? "" : String(value)} onChoose={onChange}>
         <option value="">None</option>
         {field.options.map((option) => (
           <option key={option} value={option}>
             {option}
           </option>
         ))}
-      </Select>
+      </ChoiceSelect>
     );
   }
   if (field.kind === "date") {
-    return <Input type="date" value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value)} />;
+    return <SavedDateInput value={value === undefined || value === "" ? null : String(value)} onSave={(day) => onChange(day ?? "")} />;
   }
   return (
     <Input
@@ -542,16 +544,16 @@ function RepeatControl({ value, canWrite, onChange }: { value: Recurrence | null
   if (!canWrite) return <span>{text}</span>;
   return (
     <div className="flex flex-col gap-1">
-      <Select
+      <ChoiceSelect
         aria-label="Repeat"
         value={value ? value.unit : ""}
-        onChange={(e) => onChange(e.target.value ? { unit: e.target.value as Recurrence["unit"], interval: value?.interval ?? 1, remaining: value?.remaining ?? null } : null)}
+        onChoose={(unit) => onChange(unit ? { unit: unit as Recurrence["unit"], interval: value?.interval ?? 1, remaining: value?.remaining ?? null } : null)}
       >
         <option value="">Does not repeat</option>
         <option value="day">Every day</option>
         <option value="week">Every week</option>
         <option value="month">Every month</option>
-      </Select>
+      </ChoiceSelect>
       {value ? <span className="text-xs text-muted-foreground">Finishing this task creates the next one, with its dates moved on.</span> : null}
     </div>
   );

@@ -14,7 +14,8 @@ export default function PortalHomePage() {
   const me = useMe();
   const desks = useDesks();
   const open = useMyTickets("open");
-  const openCount = open.data?.length ?? 0;
+  // Every open request, not only the ones on the first page of the list.
+  const openCount = open.total ?? 0;
 
   return (
     <>

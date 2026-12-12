@@ -3,10 +3,14 @@
  * (architecture.md 3.4). Errors follow the API's single error format.
  *
  * - Unsafe requests carry the CSRF token from /auth/me (architecture.md 4.2).
- * - On `csrf_invalid` the client refreshes the token and retries once.
+ * - On `csrf_invalid` the client refreshes the token and retries once, but only when the
+ *   session still belongs to the same person: if another tab signed in as someone else, the
+ *   write is refused (`different_user`) instead of being saved under the other account.
  * - When a write gets a 401, a sign-in dialog opens; after signing in as the same person,
  *   the write is sent again, so typed text is not lost.
  * - Every response's session deadlines are passed to the session watcher.
+ * - A 429 `rate_limited` that asks for a short wait is waited out and sent once more; a
+ *   longer wait is reported with `retryAfter`, so the caller can wait and say so.
  */
 export class ApiError extends Error {
   constructor(
@@ -15,6 +19,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly requestId: string | null,
     readonly details: Record<string, unknown> = {},
+    /** Seconds the server asked to wait (Retry-After), when it said. */
+    readonly retryAfter: number | null = null,
   ) {
     super(message);
     this.name = "ApiError";
@@ -29,8 +35,21 @@ export class ApiError extends Error {
 const FALLBACK_MESSAGE = "Planwise is having trouble right now. Try again in a minute.";
 const UNSAFE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const SIGNED_OUT = new Set(["unauthenticated", "session_expired_idle", "session_expired_absolute"]);
+/** A "too often" refusal that asks for at most this many seconds is waited out here. */
+const SHORT_WAIT_SECONDS = 10;
+
+function retryAfterOf(response: Response): number | null {
+  const seconds = Number(response.headers.get("retry-after"));
+  return Number.isFinite(seconds) && seconds > 0 ? seconds : null;
+}
+
+export function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 type Deadlines = { idle: string | null; absolute: string | null };
+/** The browser's session now belongs to `userId`, not to the person this tab was opened by. */
+export type AccountChange = { previousUserId: string; userId: string; writeRefused: boolean };
 type SignInWaiter = { resolve: (userId: string) => void; reject: (error: Error) => void };
 
 const state: {
@@ -39,12 +58,14 @@ const state: {
   waiters: SignInWaiter[];
   signInListeners: Set<(error: ApiError) => void>;
   deadlineListeners: Set<(d: Deadlines) => void>;
+  accountListeners: Set<(change: AccountChange) => void>;
 } = {
   csrf: null,
   userId: null,
   waiters: [],
   signInListeners: new Set(),
   deadlineListeners: new Set(),
+  accountListeners: new Set(),
 };
 
 export function setSession(csrf: string | null, userId: string | null) {
@@ -80,6 +101,27 @@ export function onDeadlines(listener: (d: Deadlines) => void) {
   };
 }
 
+/**
+ * The session watcher subscribes here. It hears when the session cookie turns out to belong
+ * to someone else (another tab signed in with a different account), so the tab can stop
+ * showing the first person's data.
+ */
+export function onAccountChanged(listener: (change: AccountChange) => void) {
+  state.accountListeners.add(listener);
+  return () => {
+    state.accountListeners.delete(listener);
+  };
+}
+
+/** Tell the session watcher that the session now belongs to another account. */
+export function reportAccountChanged(change: AccountChange) {
+  for (const listener of state.accountListeners) listener(change);
+}
+
+function differentUser(): ApiError {
+  return new ApiError("different_user", "You signed in as someone else, so this change was not saved.", 401, null);
+}
+
 /** Called by the sign-in dialog after a successful sign-in. */
 export function signedInAgain(userId: string) {
   const waiters = state.waiters.splice(0);
@@ -94,6 +136,7 @@ export function signInCancelled() {
 
 export async function toApiError(response: Response): Promise<ApiError> {
   const requestId = response.headers.get("x-request-id");
+  const retryAfter = retryAfterOf(response);
   try {
     const body = (await response.json()) as {
       error?: {
@@ -110,12 +153,13 @@ export async function toApiError(response: Response): Promise<ApiError> {
         response.status,
         body.error.request_id ?? requestId,
         body.error.details ?? {},
+        retryAfter,
       );
     }
   } catch {
     // Not JSON: Caddy's "restarting" page or a network error page.
   }
-  return new ApiError("unavailable", FALLBACK_MESSAGE, response.status, requestId);
+  return new ApiError("unavailable", FALLBACK_MESSAGE, response.status, requestId, {}, retryAfter);
 }
 
 export type RequestOptions = {
@@ -162,10 +206,19 @@ function publishDeadlines(response: Response) {
   }
 }
 
-async function refreshCsrf(): Promise<boolean> {
+/**
+ * Fetch a fresh CSRF token. When the session now belongs to someone other than `expectedUser`
+ * the token is NOT taken (so no later write can go out under the other account either) and
+ * `different_user` is thrown.
+ */
+async function refreshCsrf(expectedUser: string | null): Promise<boolean> {
   const response = await send("GET", "/auth/me", {});
   if (!response.ok) return false;
   const me = (await response.json()) as { csrf_token: string; user: { id: string } };
+  if (expectedUser !== null && me.user.id !== expectedUser) {
+    reportAccountChanged({ previousUserId: expectedUser, userId: me.user.id, writeRefused: true });
+    throw differentUser();
+  }
   setSession(me.csrf_token, me.user.id);
   return true;
 }
@@ -177,6 +230,23 @@ function waitForSignIn(error: ApiError): Promise<string> {
   });
 }
 
+/**
+ * For the one write that cannot go through `request` (a file upload, which needs progress
+ * events): apply the same rules after a refusal. Resolves true when the write should be sent
+ * once more: after a fresh CSRF token, or after the same person signed in again. Throws
+ * `different_user` when the session now belongs to someone else.
+ */
+export async function recoverWrite(error: ApiError, userBefore: string | null): Promise<boolean> {
+  if (error.status === 403 && error.code === "csrf_invalid") return refreshCsrf(userBefore);
+  if (error.status !== 401 || !SIGNED_OUT.has(error.code)) return false;
+  if (userBefore === null) {
+    reportSignedOut(error);
+    return false;
+  }
+  if ((await waitForSignIn(error)) !== userBefore) throw differentUser();
+  return true;
+}
+
 export async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
   const userBefore = state.userId;
   let response = await send(method, path, options);
@@ -184,7 +254,16 @@ export async function request<T>(method: string, path: string, options: RequestO
 
   if (response.status === 403 && UNSAFE.has(method)) {
     const error = await toApiError(response.clone());
-    if (error.code === "csrf_invalid" && (await refreshCsrf())) {
+    if (error.code === "csrf_invalid" && (await refreshCsrf(userBefore))) {
+      response = await send(method, path, options);
+      publishDeadlines(response);
+    }
+  }
+
+  if (response.status === 429) {
+    const error = await toApiError(response.clone());
+    if (error.code === "rate_limited" && error.retryAfter !== null && error.retryAfter <= SHORT_WAIT_SECONDS) {
+      await sleep(error.retryAfter * 1000 + 250);
       response = await send(method, path, options);
       publishDeadlines(response);
     }
@@ -199,14 +278,7 @@ export async function request<T>(method: string, path: string, options: RequestO
         throw error;
       }
       const userAfter = await waitForSignIn(error);
-      if (userAfter !== userBefore) {
-        throw new ApiError(
-          "different_user",
-          "You signed in as someone else, so this change was not saved.",
-          401,
-          null,
-        );
-      }
+      if (userAfter !== userBefore) throw differentUser();
       response = await send(method, path, options);
       publishDeadlines(response);
     } else {

@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Linq.Expressions;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -234,11 +235,15 @@ public static partial class Tickets
     }
 
     // --- the queue ------------------------------------------------------------------------
-    private sealed class QueueRow
+    public const int MaxQueueOffset = 1_000_000; // no real page is further in; larger numbers break the query
+
+    /// <summary>A ticket with its item and the category of the item's status (and, for lists across desks, its desk).</summary>
+    internal sealed class QueueRow
     {
         public required Ticket Ticket { get; init; }
         public required Issue Issue { get; init; }
         public required string Category { get; init; }
+        public Project? Project { get; init; }
     }
 
     private static IQueryable<QueueRow> QueueBase(PlanwiseDb db, Guid projectId) =>
@@ -246,6 +251,14 @@ public static partial class Tickets
         join i in db.Issues on t.IssueId equals i.Id
         join s in db.Statuses on i.StatusId equals s.Id
         where t.ProjectId == projectId && i.DeletedAt == null
+        select new QueueRow { Ticket = t, Issue = i, Category = s.Category };
+
+    /// <summary>Open tickets (status not done, item not deleted) on every desk.</summary>
+    internal static IQueryable<QueueRow> OpenQueueRows(PlanwiseDb db) =>
+        from t in db.Tickets
+        join i in db.Issues on t.IssueId equals i.Id
+        join s in db.Statuses on i.StatusId equals s.Id
+        where i.DeletedAt == null && s.Category != "done"
         select new QueueRow { Ticket = t, Issue = i, Category = s.Category };
 
     private static IQueryable<QueueRow> View(IQueryable<QueueRow> rows, string view, Guid actorId, DateTime now) => view switch
@@ -259,9 +272,34 @@ public static partial class Tickets
         _ => rows.Where(r => r.Category != "done"),
     };
 
+    /// <summary>
+    /// The open queue's order, used by the queue and by the support page's client tickets.
+    /// Most urgent SLA first: the earliest unmet due time (none last), then priority, then the
+    /// oldest ticket, then the item id.
+    /// </summary>
+    internal static readonly Expression<Func<QueueRow, DateTime?>> UrgentDue = r =>
+        r.Ticket.FirstRespondedAt == null && r.Ticket.FirstResponseDueAt != null
+            && (r.Ticket.ResolutionDueAt == null || r.Ticket.FirstResponseDueAt < r.Ticket.ResolutionDueAt)
+            ? r.Ticket.FirstResponseDueAt
+            : r.Ticket.ResolutionDueAt;
+
+    internal static readonly Expression<Func<QueueRow, bool>> NoUrgentDue = r =>
+        (r.Ticket.FirstRespondedAt == null && r.Ticket.FirstResponseDueAt != null
+            && (r.Ticket.ResolutionDueAt == null || r.Ticket.FirstResponseDueAt < r.Ticket.ResolutionDueAt)
+            ? r.Ticket.FirstResponseDueAt
+            : r.Ticket.ResolutionDueAt) == null;
+
+    internal static IOrderedQueryable<QueueRow> ByUrgency(IQueryable<QueueRow> rows) =>
+        rows.OrderBy(NoUrgentDue).ThenBy(UrgentDue).ThenBy(r => r.Issue.Priority).ThenBy(r => r.Ticket.CreatedAt).ThenBy(r => r.Issue.Id);
+
+    /// <summary>The queue's order after an order the caller chose (the desk, for example).</summary>
+    internal static IOrderedQueryable<QueueRow> ThenByUrgency(IOrderedQueryable<QueueRow> rows) =>
+        rows.ThenBy(NoUrgentDue).ThenBy(UrgentDue).ThenBy(r => r.Issue.Priority).ThenBy(r => r.Ticket.CreatedAt).ThenBy(r => r.Issue.Id);
+
     private static string EncodeOffset(int offset) =>
         Convert.ToBase64String(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(new object[] { "queue", offset }))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
+    /// <summary>The offset in a queue cursor: a whole number from 0 to <see cref="MaxQueueOffset"/>, anything else is a 422 on cursor.</summary>
     private static int DecodeOffset(string cursor)
     {
         try
@@ -269,9 +307,11 @@ public static partial class Tickets
             var padded = cursor.Replace('-', '+').Replace('_', '/');
             padded += new string('=', (4 - padded.Length % 4) % 4);
             var array = JsonSerializer.Deserialize<JsonElement[]>(Convert.FromBase64String(padded))!;
-            if (array.Length != 2 || array[0].GetString() != "queue") throw new FormatException();
-            var offset = array[1].GetInt32();
-            return offset >= 0 ? offset : throw new FormatException();
+            if (array.Length != 2 || array[0].ValueKind != JsonValueKind.String || array[0].GetString() != "queue"
+                || array[1].ValueKind != JsonValueKind.Number || !array[1].TryGetInt32(out var offset)
+                || offset < 0 || offset > MaxQueueOffset)
+                throw new FormatException();
+            return offset;
         }
         catch (Exception ex) when (ex is FormatException or JsonException or InvalidOperationException or ArgumentException or NullReferenceException)
         {
@@ -308,28 +348,30 @@ public static partial class Tickets
         if (client is { NoClient: true }) rows = rows.Where(r => r.Ticket.ClientId == null);
         else if (client?.Id is { } clientId) rows = rows.Where(r => r.Ticket.ClientId == clientId);
         if (level is not null) rows = rows.Where(r => r.Ticket.Level == level);
-        var counts = new Dictionary<string, object?>();
-        foreach (var name in QueueViews.Where(v => v != "resolved"))
-            counts[name] = await View(rows, name, ctx.Actor.UserId, now).CountAsync();
+        // The badge of every view but "resolved", counted in one pass over the desk's tickets.
+        var actorId = ctx.Actor.UserId;
+        var counted = await rows.GroupBy(r => 1).Select(g => new
+        {
+            Open = g.Count(r => r.Category != "done"),
+            Unassigned = g.Count(r => r.Category != "done" && r.Issue.AssigneeId == null),
+            Mine = g.Count(r => r.Category != "done" && r.Issue.AssigneeId == actorId),
+            Breached = g.Count(r => r.Category != "done" &&
+                ((r.Ticket.FirstRespondedAt == null && r.Ticket.FirstResponseDueAt < now) || r.Ticket.ResolutionDueAt < now)),
+            WaitingOnRequester = g.Count(r => r.Category != "done" && r.Ticket.WaitingOn == "requester"),
+        }).FirstOrDefaultAsync();
+        var counts = new Dictionary<string, object?>
+        {
+            ["open"] = counted?.Open ?? 0,
+            ["unassigned"] = counted?.Unassigned ?? 0,
+            ["mine"] = counted?.Mine ?? 0,
+            ["breached"] = counted?.Breached ?? 0,
+            ["waiting_on_requester"] = counted?.WaitingOnRequester ?? 0,
+        };
 
         var selected = View(rows, view, ctx.Actor.UserId, now);
-        IOrderedQueryable<QueueRow> ordered;
-        if (view == "resolved")
-            ordered = selected.OrderByDescending(r => r.Issue.ResolvedAt).ThenByDescending(r => r.Issue.Id);
-        else
-        {
-            // Most urgent SLA first: the earliest unmet due time, then priority, then the oldest.
-            ordered = selected
-                .OrderBy(r => (r.Ticket.FirstRespondedAt == null && r.Ticket.FirstResponseDueAt != null
-                        && (r.Ticket.ResolutionDueAt == null || r.Ticket.FirstResponseDueAt < r.Ticket.ResolutionDueAt)
-                    ? r.Ticket.FirstResponseDueAt : r.Ticket.ResolutionDueAt) == null)
-                .ThenBy(r => r.Ticket.FirstRespondedAt == null && r.Ticket.FirstResponseDueAt != null
-                        && (r.Ticket.ResolutionDueAt == null || r.Ticket.FirstResponseDueAt < r.Ticket.ResolutionDueAt)
-                    ? r.Ticket.FirstResponseDueAt : r.Ticket.ResolutionDueAt)
-                .ThenBy(r => r.Issue.Priority)
-                .ThenBy(r => r.Ticket.CreatedAt)
-                .ThenBy(r => r.Issue.Id);
-        }
+        var ordered = view == "resolved"
+            ? selected.OrderByDescending(r => r.Issue.ResolvedAt).ThenByDescending(r => r.Issue.Id)
+            : ByUrgency(selected);
         var offset = string.IsNullOrEmpty(cursor) ? 0 : DecodeOffset(cursor);
         var page = await ordered.Skip(offset).Take(limit + 1).ToListAsync();
         var shown = page.Take(limit).ToList();

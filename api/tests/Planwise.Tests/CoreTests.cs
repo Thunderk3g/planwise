@@ -242,7 +242,8 @@ public class MigratorTests(TestEnv env)
     {
         Assert.Equal(
             ["0001_baseline", "0002_core_schema", "0003_demo_features", "0004_meetings_and_ai", "0005_calendar_events",
-             "0006_calendar_end_time", "0007_time_log_work_times", "0008_ticketing_portal", "0009_support_operations"],
+             "0006_calendar_end_time", "0007_time_log_work_times", "0008_ticketing_portal", "0009_support_operations",
+             "0010_performance_indexes"],
             Planwise.Data.Migrator.Scripts().Select(s => s.Name));
     }
 
@@ -275,7 +276,7 @@ public class MigratorTests(TestEnv env)
                 INSERT INTO schema_migrations (version, name, checksum) VALUES
                     ('0004', '0004_ticketing_portal', 'x'), ('0005', '0005_support_operations', 'x');
                 """);
-            Assert.Equal(["0004", "0005", "0006", "0007"], await PendingAfterRenumbering());
+            Assert.Equal(["0004", "0005", "0006", "0007", "0010"], await PendingAfterRenumbering());
         }
         finally
         {
@@ -295,8 +296,11 @@ public class MigratorTests(TestEnv env)
                 INSERT INTO alembic_version VALUES ('0005');
                 """);
             // Revision 0005 with the help desk tables present: 0004 and 0005 were the help desk.
-            Assert.Equal(["0004", "0005", "0006", "0007"], await PendingAfterRenumbering());
+            Assert.Equal(["0004", "0005", "0006", "0007", "0010"], await PendingAfterRenumbering());
+            // A Python database before and after the performance indexes.
             await Exec("DELETE FROM schema_migrations; UPDATE alembic_version SET version_num = '0009'");
+            Assert.Equal(["0010"], await PendingAfterRenumbering());
+            await Exec("DELETE FROM schema_migrations; UPDATE alembic_version SET version_num = '0010'");
             Assert.Empty(await PendingAfterRenumbering());
         }
         finally

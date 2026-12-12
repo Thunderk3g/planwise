@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
@@ -13,7 +12,6 @@ import { formatDateTime } from "@/lib/format";
 import { useFragmentToken } from "@/lib/fragment";
 
 export default function AcceptInvitePage() {
-  const router = useRouter();
   const token = useFragmentToken();
   const invite = useQuery({
     queryKey: ["invite", token],
@@ -49,7 +47,9 @@ export default function AcceptInvitePage() {
         { retryAfterSignIn: false },
       );
       window.history.replaceState(null, "", "/accept");
-      router.replace("/");
+      // A full page load, so the tab starts clean for this person (see the sign-in page).
+      // eslint-disable-next-line @next/next/no-location-assign-relative-destination -- on purpose: drops every cached answer
+      window.location.assign("/");
     } catch (err) {
       setErrors(fieldErrors(err));
       setError(errorText(err));

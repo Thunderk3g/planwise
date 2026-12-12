@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { Input } from "@/components/ui/input";
 import { apiGet } from "@/lib/api";
+import { CAPS, cutNote } from "@/lib/caps";
 import { formatDate } from "@/lib/format";
 import type { ProjectDocument } from "@/lib/types";
 
@@ -30,6 +31,7 @@ export default function DocumentsPage() {
   if (!documents.data.length) {
     return <EmptyState title="No documents yet">Files attached to a task or a comment are listed here. Open a task and use Attach files.</EmptyState>;
   }
+  const cut = cutNote(documents.data.length, CAPS.documents, "files", "Older files are on their tasks.");
   const query = text.trim().toLowerCase();
   const shown = documents.data.filter((d) => !query || d.filename.toLowerCase().includes(query) || d.issue.title.toLowerCase().includes(query));
   return (
@@ -37,6 +39,7 @@ export default function DocumentsPage() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
           {documents.data.length} file{documents.data.length === 1 ? "" : "s"} attached to tasks in this project.
+          {cut ? ` ${cut}` : ""}
         </p>
         <Input aria-label="Find a document" placeholder="Find by file or task name" value={text} onChange={(e) => setText(e.target.value)} className="w-64" />
       </div>

@@ -24,13 +24,14 @@ import {
 } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { refreshProgress } from "@/lib/progress";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
+import { ChoiceSelect } from "@/components/commit-inputs";
 import { Avatar, DueDate, LabelChip, PriorityIcon, RepeatLine, TypeIcon } from "@/components/issue/bits";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
@@ -40,6 +41,7 @@ import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { ApiError, apiPost, errorText, request, toApiError } from "@/lib/api";
 import { formatDueDate } from "@/lib/format";
+import { pollEvery } from "@/lib/polling";
 import type { Issue, IssueDetail, StatusRef } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -77,30 +79,39 @@ export function Board() {
   const wide = useWide();
   const [limit, setLimit] = useState(PAGE);
   const [showAll, setShowAll] = useState(false);
-  const etag = useRef<string | null>(null);
+  // One ETag per address asked for (limit and sprint choice are part of it): an ETag from
+  // one view must never be sent for another, or the server answers "unchanged" for a view
+  // this tab has never loaded.
+  const etags = useRef(new Map<string, string>());
   const queryKey = useMemo(() => ["board", project.key, limit, showAll] as const, [project.key, limit, showAll]);
 
   const board = useQuery({
     queryKey,
     queryFn: async () => {
-      const response = await request<Response>(
-        "GET",
-        `/projects/${project.key}/board?column_limit=${limit}&sprint=${showAll ? "all" : "active"}`,
-        { rawResponse: true, headers: etag.current ? { "If-None-Match": etag.current } : {} },
-      );
+      const path = `/projects/${project.key}/board?column_limit=${limit}&sprint=${showAll ? "all" : "active"}`;
+      // "If unchanged, send nothing" only makes sense when this view is already loaded.
+      const previous = queryClient.getQueryData<BoardData>(queryKey);
+      const known = previous ? etags.current.get(path) : undefined;
+      let response = await request<Response>("GET", path, { rawResponse: true, headers: known ? { "If-None-Match": known } : {} });
       if (response.status === 304) {
-        const previous = queryClient.getQueryData<BoardData>(queryKey);
         if (previous) return previous;
+        // Nothing to fall back on: ask again for the whole board.
+        response = await request<Response>("GET", path, { rawResponse: true });
       }
-      if (!response.ok && response.status !== 304) throw await toApiError(response);
-      etag.current = response.headers.get("etag");
+      if (!response.ok) throw await toApiError(response);
+      const tag = response.headers.get("etag");
+      if (tag) etags.current.set(path, tag);
+      else etags.current.delete(path);
       return (await response.json()) as BoardData;
     },
+    // "Load more" and the sprint switch ask for a different view: keep showing the cards
+    // already loaded until the new ones arrive, instead of the full "Loading" screen.
+    placeholderData: keepPreviousData,
     // Always ask the server when the board opens (an unchanged board costs a 304), so a
     // status changed on an item's page shows at once instead of after the next poll.
     staleTime: 0,
     refetchOnMount: "always",
-    refetchInterval: (query) => (query.state.error ? false : POLL_MS),
+    refetchInterval: pollEvery(POLL_MS),
     refetchIntervalInBackground: false,
     refetchOnWindowFocus: true,
   });
@@ -114,14 +125,6 @@ export function Board() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [selectedColumn, setSelectedColumn] = useState<string | null>(null);
-
-  // Take the server's order whenever it changes, except in the middle of a drag.
-  useEffect(() => {
-    if (board.data && !activeId) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setItems(itemsOf(board.data));
-    }
-  }, [board.data, activeId]);
 
   const issues = useMemo(() => new Map((board.data?.issues ?? []).map((i) => [i.id, i])), [board.data]);
 
@@ -148,12 +151,23 @@ export function Board() {
       if (board.data) setItems(itemsOf(board.data));
     },
     onSettled: () => {
-      etag.current = null;
+      etags.current.clear();
       void queryClient.invalidateQueries({ queryKey: ["board", project.key] });
       void queryClient.invalidateQueries({ queryKey: ["issues"] });
       refreshProgress(queryClient, project.key);
     },
   });
+
+  // Take the server's order whenever it changes, except in the middle of a drag and while a
+  // move is being saved: a poll that lands in between still has the old order and would
+  // snap the card back for a moment.
+  const saving = move.isPending;
+  useEffect(() => {
+    if (board.data && !activeId && !saving) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setItems(itemsOf(board.data));
+    }
+  }, [board.data, activeId, saving]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -162,7 +176,9 @@ export function Board() {
   );
 
   if (board.isPending) return <Loading label="Loading the board…" />;
-  if (board.error) {
+  // A failed refresh must not take a loaded board away: keep the cards and say so.
+  const loaded = board.data;
+  if (!loaded) {
     return (
       <div className="flex flex-col gap-3">
         <ErrorState error={board.error} />
@@ -174,7 +190,7 @@ export function Board() {
       </div>
     );
   }
-  const data = board.data;
+  const data: BoardData = loaded;
   const columns = data.columns;
   const container = (id: string) => (id in items ? id : Object.keys(items).find((key) => items[key].includes(id)));
 
@@ -269,6 +285,11 @@ export function Board() {
         <span className="text-muted-foreground">Done items stay for {data.done_window_days} days.</span>
         {move.isPending ? <span role="status">Saving…</span> : null}
       </div>
+      {board.error ? (
+        <Alert tone="warn">
+          Can&apos;t refresh the board right now. Planwise keeps trying; what you see may be out of date.
+        </Alert>
+      ) : null}
       {error ? <Alert tone="danger">{error}</Alert> : null}
       {notice ? (
         <Alert tone="info" className="flex items-start justify-between gap-3">
@@ -422,13 +443,13 @@ function SortableCard({
         }}
         moveMenu={
           canWrite ? (
-            <Select
+            <ChoiceSelect
               aria-label={`Move ${issue.key} to…`}
               value=""
               className="h-7 w-auto border-0 bg-transparent px-1 py-0 text-xs text-muted-foreground shadow-none"
               onPointerDown={(e) => e.stopPropagation()}
               onKeyDown={(e) => e.stopPropagation()}
-              onChange={(e) => e.target.value && onMoveTo(issue, e.target.value)}
+              onChoose={(statusId) => statusId && onMoveTo(issue, statusId)}
             >
               <option value="">Move to…</option>
               {columns
@@ -438,7 +459,7 @@ function SortableCard({
                     {c.name}
                   </option>
                 ))}
-            </Select>
+            </ChoiceSelect>
           ) : null
         }
       />

@@ -29,7 +29,7 @@ export default function StatusPage() {
   });
 
   if (status.isPending) return <Loading />;
-  if (status.error) return <ErrorState error={status.error} />;
+  if (status.error && !status.data) return <ErrorState error={status.error} />;
 
   return (
     <div className="flex flex-col gap-3">

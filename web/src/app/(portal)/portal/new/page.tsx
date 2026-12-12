@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { useRef } from "react";
 
 import { Markdown } from "@/components/issue/bits";
 import { MarkdownEditor } from "@/components/markdown-editor";
@@ -16,7 +17,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Field, Input } from "@/components/ui/input";
 import { apiPost, errorText, fieldErrors } from "@/lib/api";
 import { useDraft } from "@/lib/drafts";
-import { ticketPath } from "@/lib/tickets";
+import { requestIdFor, ticketPath, type SentForm } from "@/lib/tickets";
 import type { PortalDesk, PortalRequestType, PortalTicket } from "@/lib/types";
 
 export default function NewRequestPage() {
@@ -73,13 +74,16 @@ function RequestForm({ desk, type }: { desk: PortalDesk; type: PortalRequestType
   const draft = useDraft<Draft>(me.user.id, `portal:new:${desk.key}:${type.id}`, { title: "", description: "" });
   const uploader = useDeskUploader(desk.key);
   const hint = useRenderedMarkdown(type.form_hint);
+  // The id that goes with the form as it was last sent. Sending the same form again (the
+  // first answer never arrived, so the button is pressed once more) sends the same id, and
+  // the server answers with the ticket it already made instead of making a second one.
+  const sent = useRef<SentForm | null>(null);
   const submit = useMutation({
-    mutationFn: () =>
-      apiPost<PortalTicket>(`/portal/desks/${encodeURIComponent(desk.key)}/tickets`, {
-        request_type_id: type.id,
-        title: draft.value.title.trim(),
-        description: draft.value.description,
-      }),
+    mutationFn: () => {
+      const form = { request_type_id: type.id, title: draft.value.title.trim(), description: draft.value.description };
+      sent.current = requestIdFor(sent.current, form);
+      return apiPost<PortalTicket>(`/portal/desks/${encodeURIComponent(desk.key)}/tickets`, { ...form, request_id: sent.current.id });
+    },
     onSuccess: (ticket) => {
       draft.clear();
       queryClient.setQueryData(portalKeys.ticket(ticket.key), ticket);

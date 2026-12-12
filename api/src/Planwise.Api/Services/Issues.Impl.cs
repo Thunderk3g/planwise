@@ -650,6 +650,11 @@ public static partial class Issues
         var db = ctx.Db;
         var project = ctx.P;
         var data = patch.Value;
+        // A status change can need the project lock (a finished repeating task creates its next
+        // copy). Board moves, sprint completion and status deletion take the project lock first
+        // and then the item, so take them in the same order here: the other way round, two such
+        // requests can wait on each other until Postgres ends one of them.
+        if (patch.Has("status_id") && data.StatusId is not null) await Workflow.LockProjectAsync(db, project.Id);
         var issue = await LockIssueAsync(db, ctx.Res<Issue>());
         RequireLive(issue);
         var actorId = ctx.Actor.UserId;

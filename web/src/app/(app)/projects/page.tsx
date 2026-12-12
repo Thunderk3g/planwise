@@ -15,7 +15,8 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input, Select, Textarea } from "@/components/ui/input";
 import { apiGet, apiPost, errorText, fieldErrors } from "@/lib/api";
-import type { DirectoryUser, Project, ProjectGroup, ProjectTemplate } from "@/lib/types";
+import { directoryCut, useDirectory } from "@/lib/directory";
+import type { Project, ProjectGroup, ProjectTemplate } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const ROLE_LABEL = { admin: "Project admin", member: "Member", viewer: "View only" } as const;
@@ -133,7 +134,8 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
   const router = useRouter();
   const queryClient = useQueryClient();
   const templates = useQuery({ queryKey: ["project-templates"], queryFn: () => apiGet<ProjectTemplate[]>("/project-templates"), staleTime: 600_000 });
-  const people = useQuery({ queryKey: ["users", ""], queryFn: () => apiGet<DirectoryUser[]>("/users") });
+  const people = useDirectory();
+  const ownerCut = directoryCut(people.data);
   const [form, setForm] = useState({
     key: "",
     name: "",
@@ -235,10 +237,10 @@ function CreateProjectDialog({ onClose, groups }: { onClose: () => void; groups:
           {(props) => <Textarea {...props} value={form.description} onChange={(e) => set({ description: e.target.value })} className="min-h-16" />}
         </Field>
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label="Owner" hint="The owner becomes a project admin." error={errors.owner_id}>
+          <Field label="Owner" hint={`The owner becomes a project admin.${ownerCut ? ` ${ownerCut}` : ""}`} error={errors.owner_id}>
             {(props) => (
               <Select {...props} value={form.owner_id} onChange={(e) => set({ owner_id: e.target.value })}>
-                {(people.data ?? [{ id: me.user.id, display_name: me.user.display_name, email: me.user.email }]).map((person) => (
+                {(people.data?.people ?? [{ id: me.user.id, display_name: me.user.display_name, email: me.user.email }]).map((person) => (
                   <option key={person.id} value={person.id}>
                     {person.display_name}
                   </option>

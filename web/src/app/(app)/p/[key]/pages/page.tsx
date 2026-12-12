@@ -4,17 +4,20 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Markdown } from "@/components/issue/bits";
 import { MarkdownEditor } from "@/components/markdown-editor";
 import { EmptyState, ErrorState, Loading } from "@/components/page";
 import { useProject } from "@/components/project/context";
 import { activePeople, useMembers } from "@/components/project/data";
+import { useMe } from "@/components/session";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/input";
-import { apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { ApiError, apiDelete, apiGet, apiPatch, apiPost, errorText, fieldErrors } from "@/lib/api";
+import { confirmThen } from "@/lib/confirm";
+import { useDraft } from "@/lib/drafts";
 import { formatDate } from "@/lib/format";
 import type { WikiPage } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -116,7 +119,7 @@ export default function PagesPage() {
                   </Button>
                 ) : null}
                 {isAdmin && !project.is_archived ? (
-                  <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => remove.mutate(page.data.id)}>
+                  <Button variant="ghost" size="sm" disabled={remove.isPending} onClick={() => confirmThen(`Delete the page “${page.data.title}”?`, () => remove.mutate(page.data.id))}>
                     Delete
                   </Button>
                 ) : null}
@@ -134,14 +137,44 @@ export default function PagesPage() {
 function PageForm({ page, onCancel, onSaved }: { page?: WikiPage; onCancel: () => void; onSaved: (page: WikiPage) => void }) {
   const { project } = useProject();
   const members = useMembers(project.key);
-  const [title, setTitle] = useState(page?.title ?? "");
-  const [body, setBody] = useState(page?.body_md ?? "");
+  const me = useMe();
+  // What is typed is kept as a draft (a reload, an expired session or a slip of the hand
+  // would otherwise lose a long text). `base` is the version of the page the text started from.
+  const draft = useDraft<{ title: string; body: string; base: string | null } | null>(
+    me.user.id,
+    page ? `page:${page.id}` : `page:new:${project.key}`,
+    null,
+  );
+  const title = draft.value?.title ?? page?.title ?? "";
+  const body = draft.value?.body ?? page?.body_md ?? "";
+  const base = draft.value ? draft.value.base : (page?.updated_at ?? null);
+  const setTitle = (next: string) => draft.setValue({ title: next, body, base });
+  const setBody = (next: string) => draft.setValue({ title, body: next, base });
+  // The API takes the last save as it comes. Before saving, look whether someone else saved
+  // the page since this text was started; the first time, stop and say so.
+  const warned = useRef(false);
   const save = useMutation({
-    mutationFn: () =>
-      page
-        ? apiPatch<WikiPage>(`/projects/${project.key}/pages/${page.id}`, { title, body_md: body })
-        : apiPost<WikiPage>(`/projects/${project.key}/pages`, { title, body_md: body }),
-    onSuccess: onSaved,
+    mutationFn: async () => {
+      if (!page) return apiPost<WikiPage>(`/projects/${project.key}/pages`, { title, body_md: body });
+      if (!warned.current) {
+        const latest = await apiGet<WikiPage>(`/projects/${project.key}/pages/${page.id}`);
+        if (base !== null && latest.updated_at !== base) {
+          warned.current = true;
+          throw new ApiError(
+            "conflict",
+            `${latest.updated_by?.display_name ?? "Someone"} changed this page after you started. Your text is kept here. ` +
+              "Open the page in another tab to see their version, then press Save page again to replace it with yours.",
+            409,
+            null,
+          );
+        }
+      }
+      return apiPatch<WikiPage>(`/projects/${project.key}/pages/${page.id}`, { title, body_md: body });
+    },
+    onSuccess: (saved) => {
+      draft.clear();
+      onSaved(saved);
+    },
   });
   const errors = fieldErrors(save.error);
   return (
@@ -153,6 +186,7 @@ function PageForm({ page, onCancel, onSaved }: { page?: WikiPage; onCancel: () =
       }}
     >
       <h2 className="text-lg font-semibold">{page ? "Edit page" : "New page"}</h2>
+      {draft.restored ? <Alert tone="info">Text you had not saved was put back. Cancel discards it.</Alert> : null}
       <Field label="Title" error={errors.title}>
         {(p) => <Input {...p} value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} required autoFocus />}
       </Field>
@@ -165,7 +199,13 @@ function PageForm({ page, onCancel, onSaved }: { page?: WikiPage; onCancel: () =
         <Button type="submit" disabled={save.isPending || !title.trim()}>
           {save.isPending ? "Saving…" : "Save page"}
         </Button>
-        <Button variant="ghost" onClick={onCancel}>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            draft.clear();
+            onCancel();
+          }}
+        >
           Cancel
         </Button>
       </div>
