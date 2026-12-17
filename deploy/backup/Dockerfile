@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Backup image: built FROM the same Postgres image as the database, so pg_dump and
 # pg_restore always match the server's major version (B6). Build context: ./deploy
-FROM postgres:16.16-trixie@sha256:ce81150802644ddfac1db4da9e63be6f2a3818aa6ee98a7a28838aeea65dc37a
+FROM postgres:18.6-trixie@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42
 RUN apt-get update \
  && apt-get install -y --no-install-recommends age zstd jq gh curl ca-certificates openssl \
  && rm -rf /var/lib/apt/lists/*
