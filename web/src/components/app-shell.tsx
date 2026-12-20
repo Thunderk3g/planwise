@@ -219,6 +219,7 @@ export function AppShell({
             </nav>
           ) : null}
         </header>
+        <LicenceBanner />
         {me.user.is_admin ? <AdminBanner /> : null}
         <main id="main" className="mx-auto w-full max-w-[120rem] flex-1 px-3 py-4 sm:px-4 sm:py-5 lg:px-6 print:max-w-none print:p-0">
           {children}
@@ -296,6 +297,35 @@ function UserMenu() {
   );
 }
 
+const LICENCE_DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/**
+ * The licence fixed in the code (api/app/licence.py). Once it has ended everyone sees that
+ * Planwise is read-only; in its last 30 days admins see how many days are left.
+ */
+function LicenceBanner() {
+  const me = useMe();
+  const licence = me.licence;
+  const end = LICENCE_DAY.format(new Date(`${licence.end}T00:00:00Z`));
+  if (licence.expired) {
+    return (
+      <div role="status" className="border-b bg-danger/10 px-4 py-2 text-center text-sm print:hidden">
+        <strong>The Planwise licence ended on {end}.</strong> Planwise is read-only: you can view and export your work, but not
+        change anything. {me.user.is_admin ? "Ask Wisp-tech to renew the licence." : "Ask your Planwise admin about renewing it."}
+      </div>
+    );
+  }
+  if (licence.ending_soon && me.user.is_admin) {
+    return (
+      <div role="status" className="border-b bg-amber-100 px-4 py-2 text-center text-sm dark:bg-amber-950 print:hidden">
+        The Planwise licence ends on <strong>{end}</strong>, in {licence.days_left} {licence.days_left === 1 ? "day" : "days"}. After
+        that Planwise becomes read-only. Ask Wisp-tech to renew it.
+      </div>
+    );
+  }
+  return null;
+}
+
 /** Shown to global Admins while any status check needs attention (architecture.md 9.6). */
 function AdminBanner() {
   const { data } = useQuery({
@@ -304,8 +334,9 @@ function AdminBanner() {
     refetchInterval: 5 * 60_000,
     staleTime: 60_000,
   });
-  if (!data || data.level === "ok") return null;
-  const problems = data.checks.filter((check) => check.level !== "ok");
+  // The licence has its own banner (LicenceBanner).
+  const problems = (data?.checks ?? []).filter((check) => check.level !== "ok" && check.key !== "licence");
+  if (!data || !problems.length) return null;
   return (
     <div
       role="status"

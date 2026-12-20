@@ -9,7 +9,12 @@ from fastapi import FastAPI
 
 from app.config import Settings, get_settings
 from app.core.errors import install_error_handlers
-from app.core.middleware import BodyLimitMiddleware, RequestIdMiddleware, SecurityHeadersMiddleware
+from app.core.middleware import (
+    BodyLimitMiddleware,
+    LicenceMiddleware,
+    RequestIdMiddleware,
+    SecurityHeadersMiddleware,
+)
 from app.core.ratelimit import RateLimiter
 from app.core.security import use_fast_hashing
 from app.core.session import SessionMiddleware
@@ -57,7 +62,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app.include_router(router, prefix=API_PREFIX)
 
     # Last added runs first:
-    # request ID -> security headers -> body limit -> session/CSRF -> routes.
+    # request ID -> security headers -> body limit -> session/CSRF -> licence -> routes.
+    app.add_middleware(LicenceMiddleware, tz=settings.tz, prefix=API_PREFIX)
     app.add_middleware(
         SessionMiddleware, settings=settings, db=app.state.db, limiter=app.state.limiter
     )

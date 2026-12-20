@@ -10,6 +10,20 @@ export type Me = {
   session: { idle_deadline: string; absolute_deadline: string };
   /** Meetings and AI (optional): whether this person may use it, and whether it is set up. */
   ai: { access: boolean; ai_ready: boolean; meetings_ready: boolean };
+  /** The licence fixed in the code: after `end` Planwise is read-only; at most `max_users` people. */
+  licence: Licence;
+};
+
+export type Licence = {
+  start: string;
+  end: string;
+  days_left: number;
+  expired: boolean;
+  ending_soon: boolean;
+  max_users: number;
+  users: number;
+  open_invites: number;
+  places_left: number;
 };
 
 /** A report: figures and named tables. The page, the printout and the CSV read the same data. */

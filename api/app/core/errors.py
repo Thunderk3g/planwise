@@ -15,6 +15,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.licence import MAX_USERS
 from app.logging import request_id_var
 
 
@@ -92,6 +93,17 @@ CATALOGUE: dict[str, ErrorSpec] = {
         429,
         "Too many failed sign-ins for this account. Try again later, "
         "or ask a Planwise admin to clear the lock.",
+    ),
+    "licence_ended": ErrorSpec(
+        403,
+        "The Planwise licence ended, so Planwise is read-only: you can view and export, but not "
+        "change anything. Ask Wisp-tech to renew it.",
+    ),
+    "user_limit": ErrorSpec(
+        409,
+        f"Planwise is licensed for at most {MAX_USERS} people, and every place is taken. "
+        "Deactivate someone who no longer needs Planwise, or cancel an open invite, to free a "
+        "place.",
     ),
     "rate_limited": ErrorSpec(429, "You're doing that too often. Wait a moment and try again."),
     "upload_cap": ErrorSpec(

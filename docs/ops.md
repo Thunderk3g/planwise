@@ -109,6 +109,14 @@ The script adds any new settings to `.env`, checks the machine and the last back
 * **Someone is locked out after 5 wrong passwords:** wait 15 minutes, or Admin → People → **Clear sign-in lock**.
 * **Someone leaves:** Admin → People → **Deactivate**. They are signed out at once; their name stays in history.
 
+## Licence
+
+The licence is fixed in the code (`api/app/licence.py`): Planwise may be used from **1 Jan 2026** until **1 Jan 2027**, by at most **40 people**.
+
+* **30 days before the end** the status page shows a warning and admins see a banner with the days left.
+* **From 1 Jan 2027** Planwise is read-only: everyone can still sign in, see their work and export reports, but nothing can be created or changed. Sign-in, sign-out, passwords, password resets and notifications keep working. Nothing is deleted, and backups keep running. Renewing needs a new Planwise release from Wisp-tech with new dates; install it with `scripts/upgrade.sh`.
+* **40 people:** active accounts and open invites together. When every place is taken, inviting someone or reactivating an account is refused. Deactivate someone who has left, or cancel an open invite (Admin → People), to free a place. Deactivated people and expired or cancelled invites don't count.
+
 ## Collation version changed
 
 `migrate` refuses to run when the Postgres image's OS library changed how text sorts, because text indexes could be wrong. Fix it once:

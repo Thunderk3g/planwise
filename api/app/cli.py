@@ -21,6 +21,7 @@ import sys
 
 from sqlalchemy import select
 
+from app import licence
 from app.config import Settings, get_settings
 from app.core.security import check_password_rules, hash_password
 from app.db import Database
@@ -57,6 +58,8 @@ def create_user(db: Database, email: str, name: str, password: str, *, admin: bo
     with db.session() as session, session.begin():
         if find_user_by_email(session, email):
             raise SystemExit(f"{email} already has an account")
+        if licence.active_users(session) >= licence.MAX_USERS:
+            raise SystemExit(f"Planwise is licensed for at most {licence.MAX_USERS} people")
         user = User(
             email=email.strip(),
             display_name=name.strip(),

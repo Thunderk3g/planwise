@@ -10,6 +10,7 @@ from typing import Any
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app import licence
 from app.config import Settings
 from app.core.errors import AppError
 from app.core.ratelimit import RateLimiter
@@ -108,6 +109,12 @@ def update_user(
             target_id=user.id,
             ip=ip,
         )
+    if (
+        changes.get("is_active") is True
+        and not user.is_active
+        and licence.active_users(db) >= licence.MAX_USERS
+    ):
+        raise AppError("user_limit")
     if "is_active" in changes and changes["is_active"] != user.is_active:
         user.is_active = bool(changes["is_active"])
         user.deactivated_at = None if user.is_active else utcnow()
@@ -348,9 +355,61 @@ def tls_check(db: Session, now: datetime) -> dict[str, Any]:
     )
 
 
+def _day(d: date) -> str:
+    return f"{d.day} {d:%b %Y}"
+
+
+def licence_check(db: Session, settings: Settings) -> dict[str, Any]:
+    """The licence fixed in app.licence: its end date and the places used."""
+    info = licence.state(db, settings.tz)
+    places = f"{info['users']} of {info['max_users']} people have an account" + (
+        f" and {info['open_invites']} invites are open." if info["open_invites"] else "."
+    )
+    renew = f"See 'Licence' in {DOCS}: ask Wisp-tech for a release with new dates."
+    if info["expired"]:
+        return _check(
+            "licence",
+            "Licence",
+            "critical",
+            f"The licence ended on {_day(licence.LICENCE_END)}. Planwise is read-only: people "
+            f"can view and export, but not change anything. {places}",
+            renew,
+            **info,
+        )
+    if info["ending_soon"]:
+        days = info["days_left"]
+        return _check(
+            "licence",
+            "Licence",
+            "warn",
+            f"The licence ends on {_day(licence.LICENCE_END)}, in {days} "
+            f"day{'s' if days != 1 else ''}. After that Planwise is read-only. {places}",
+            renew,
+            **info,
+        )
+    if not info["places_left"]:
+        return _check(
+            "licence",
+            "Licence",
+            "warn",
+            f"All {info['max_users']} places are used: {places}",
+            f"See 'Licence' in {DOCS}: deactivate people who have left, or cancel open invites.",
+            **info,
+        )
+    return _check(
+        "licence",
+        "Licence",
+        "ok",
+        f"Licensed until {_day(licence.LICENCE_END)}. {places}",
+        f"See 'Licence' in {DOCS}.",
+        **info,
+    )
+
+
 def status_checks(db: Session, settings: Settings) -> list[dict[str, Any]]:
     now = utcnow()
     return [
+        licence_check(db, settings),
         backup_check(db, now),
         worker_check(db, now),
         disk_check(db, settings),
