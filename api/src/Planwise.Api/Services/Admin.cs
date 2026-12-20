@@ -80,6 +80,13 @@ public static partial class Admin
         if (patch.Has("account_type") && changes.AccountType is null)
             throw Common.FieldError("account_type", "Choose a staff or requester account.");
         var finalType = patch.Has("account_type") ? changes.AccountType! : user.AccountType;
+        // The licence caps active staff accounts: reactivating someone, or turning a requester
+        // into staff, needs a free place.
+        var finalActive = patch.Has("is_active") && changes.IsActive is { } nextActive ? nextActive : user.IsActive;
+        var takesPlace = finalActive && finalType == "staff";
+        var tookPlace = user.IsActive && user.AccountType == "staff";
+        if (takesPlace && !tookPlace && await Licence.ActiveUsersAsync(db) >= Licence.MaxUsers)
+            throw new AppError("user_limit");
         if (finalType == "requester" && patch.Has("is_admin") && changes.IsAdmin == true)
             throw Common.FieldError("is_admin", "A requester account can't be an admin. Make it a staff account first.");
 
@@ -371,11 +378,40 @@ public static partial class Admin
         });
     }
 
+    private static string Day(DateOnly d) => d.ToString("d MMM yyyy", CultureInfo.InvariantCulture);
+
+    /// <summary>The licence fixed in Services/Licence.cs: its end date and the places used.</summary>
+    public static async Task<Dictionary<string, object?>> LicenceCheckAsync(PlanwiseDb db, Settings settings)
+    {
+        var info = await Licence.StateAsync(db, settings);
+        var users = (int)info["users"]!;
+        var invites = (int)info["open_invites"]!;
+        var places = $"{users} of {Licence.MaxUsers} people have an account" + (invites > 0 ? $" and {invites} invites are open." : ".");
+        var renew = $"See 'Licence' in {Docs}: ask Wisp-tech for a release with new dates.";
+        var end = Day(Licence.End);
+        if ((bool)info["expired"]!)
+            return Check("licence", "Licence", "critical",
+                $"The licence ended on {end}. Planwise is read-only: people can view and export, but not change anything. {places}",
+                renew, info);
+        if ((bool)info["ending_soon"]!)
+        {
+            var days = (int)info["days_left"]!;
+            return Check("licence", "Licence", "warn",
+                $"The licence ends on {end}, in {days} day{(days == 1 ? "" : "s")}. After that Planwise is read-only. {places}",
+                renew, info);
+        }
+        if ((int)info["places_left"]! == 0)
+            return Check("licence", "Licence", "warn", $"All {Licence.MaxUsers} places are used: {places}",
+                $"See 'Licence' in {Docs}: deactivate people who have left, or cancel open invites.", info);
+        return Check("licence", "Licence", "ok", $"Licensed until {end}. {places}", $"See 'Licence' in {Docs}.", info);
+    }
+
     public static async Task<List<Dictionary<string, object?>>> StatusChecksAsync(PlanwiseDb db, Settings settings)
     {
         var now = Common.UtcNow();
         return
         [
+            await LicenceCheckAsync(db, settings),
             await BackupCheckAsync(db, now),
             await WorkerCheckAsync(db, now),
             await DiskCheckAsync(db, settings),

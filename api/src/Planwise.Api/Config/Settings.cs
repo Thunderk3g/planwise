@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Planwise.Config;
 
 /// <summary>
@@ -87,6 +89,14 @@ public sealed record Settings
     public string ForwardedAllowIps { get; init; } = "";
 
     public bool IsTest => Env == "test";
+
+    private readonly DateOnly? _licenceTestDate;
+
+    /// <summary>
+    /// The day the licence (Services/Licence.cs) is checked against, for tests only: it has no
+    /// effect unless PLANWISE_ENV is "test", so a real install always uses today's date.
+    /// </summary>
+    public DateOnly? LicenceTestDate { get => IsTest ? _licenceTestDate : null; init => _licenceTestDate = value; }
     public bool IsDevelopment => Env == "development";
 
     /// <summary>CADDY_TLS=off: served over plain HTTP, so cookies cannot be Secure.</summary>
@@ -153,6 +163,7 @@ public sealed record Settings
             Env = Str("PLANWISE_ENV", "production").ToLowerInvariant(),
             Version = Str("PLANWISE_VERSION", "dev"),
             Tz = Str("PLANWISE_TZ", "UTC"),
+            LicenceTestDate = DateOnly.TryParse(Get("PLANWISE_TEST_LICENCE_DATE"), CultureInfo.InvariantCulture, out var licenceDay) ? licenceDay : null,
             LogLevel = Str("LOG_LEVEL", "INFO").ToUpperInvariant(),
             PostgresHost = Str("POSTGRES_HOST", "postgres"),
             PostgresPort = Int("POSTGRES_PORT", 5432),

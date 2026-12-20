@@ -67,6 +67,9 @@ public sealed class TestEnv : IAsyncLifetime
             ["DISK_MIN_FREE_RATIO"] = "0",
             ["SMTP_HOST"] = "",
             ["SMTP_FROM"] = "",
+            // The licence (Services/Licence.cs) has fixed dates; tests run as if on a day inside
+            // them, so the suite keeps passing after the licence ends. LicenceTests moves it.
+            ["PLANWISE_TEST_LICENCE_DATE"] = "2026-06-15",
         };
         foreach (var (k, v) in overrides ?? new Dictionary<string, string?>()) values[k] = v;
         return Settings.FromEnvironment(values);

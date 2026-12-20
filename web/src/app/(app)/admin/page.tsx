@@ -67,6 +67,7 @@ function InviteCard() {
     onSuccess: () => {
       setEmail("");
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      void queryClient.invalidateQueries({ queryKey: ["me"] }); // places left
     },
   });
   const errors = fieldErrors(invite.error);
@@ -75,6 +76,24 @@ function InviteCard() {
     <Card>
       <CardHeader>
         <CardTitle>Invite someone</CardTitle>
+        <p className="text-sm">
+          <strong className="tabular-nums">
+            {me.licence.users + me.licence.open_invites} of {me.licence.max_users}
+          </strong>{" "}
+          staff places used ({me.licence.users} {me.licence.users === 1 ? "person" : "people"}, {me.licence.open_invites}{" "}
+          open {me.licence.open_invites === 1 ? "invite" : "invites"}).{" "}
+          {me.licence.places_left ? (
+            <span className="text-muted-foreground">
+              {me.licence.places_left} {me.licence.places_left === 1 ? "place" : "places"} left. Portal-only requesters don&apos;t
+              take a place.
+            </span>
+          ) : (
+            <span className="font-medium text-danger">
+              Every staff place is taken: deactivate someone or cancel an invite to free one. You can still invite portal-only
+              requesters.
+            </span>
+          )}
+        </p>
         <p className="text-sm text-muted-foreground">
           {me.smtp_configured
             ? "Planwise emails them a link. You'll also see the link here."
@@ -143,7 +162,7 @@ function InviteCard() {
               </Select>
             )}
           </Field>
-          <Button type="submit" disabled={invite.isPending}>
+          <Button type="submit" disabled={invite.isPending || me.licence.expired || (!requester && !me.licence.places_left)}>
             Create invite
           </Button>
           {requester ? (
@@ -177,7 +196,10 @@ function PendingInvites({ invites }: { invites: Invite[] }) {
   const queryClient = useQueryClient();
   const revoke = useMutation({
     mutationFn: (id: string) => apiDelete(`/admin/invites/${id}`),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["admin", "users"] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      void queryClient.invalidateQueries({ queryKey: ["me"] }); // places left
+    },
   });
   return (
     <Card>
@@ -216,7 +238,10 @@ function PeopleTable({ users }: { users: AdminUser[] }) {
   const me = useMe();
   const queryClient = useQueryClient();
   const [resetLink, setResetLink] = useState<{ name: string; link: string } | null>(null);
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+    void queryClient.invalidateQueries({ queryKey: ["me"] }); // places left
+  };
   const clients = useClients();
   const update = useMutation({
     mutationFn: ({ id, changes }: { id: string; changes: Partial<AdminUser> & { client_id?: string | null } }) =>

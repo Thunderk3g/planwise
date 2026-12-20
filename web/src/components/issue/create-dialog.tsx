@@ -66,6 +66,7 @@ export function useRouteProjectKey(): string | null {
 }
 
 export function CreateButton() {
+  const readOnly = useMe().licence.expired;
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -74,15 +75,21 @@ export function CreateButton() {
       if (event.defaultPrevented || document.querySelector("dialog[open], [aria-modal='true']")) return;
       if (event.key === "c" && !event.metaKey && !event.ctrlKey && !event.altKey && !/input|textarea|select/i.test(target.tagName) && !target.isContentEditable) {
         event.preventDefault();
-        setOpen(true);
+        if (!readOnly) setOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [readOnly]);
   return (
     <>
-      <Button onClick={() => setOpen(true)} className="font-semibold" aria-keyshortcuts="c">
+      <Button
+        onClick={() => setOpen(true)}
+        className="font-semibold"
+        aria-keyshortcuts="c"
+        disabled={readOnly}
+        title={readOnly ? "The licence has ended, so Planwise is read-only." : undefined}
+      >
         + Create
       </Button>
       {open ? <CreateDialog onClose={() => setOpen(false)} /> : null}

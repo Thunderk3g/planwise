@@ -116,6 +116,8 @@ public static class Commands
         {
             if (await Common.FindUserByEmailAsync(db, email) is not null)
                 throw new CommandError($"{email} already has an account");
+            if (!requester && await Licence.ActiveUsersAsync(db) >= Licence.MaxUsers)
+                throw new CommandError($"Planwise is licensed for at most {Licence.MaxUsers} people");
             await AddUserAsync(db, email, name, password, admin, requester ? "requester" : "staff");
         });
     }

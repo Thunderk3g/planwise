@@ -135,6 +135,7 @@ public static class Auth
             ["smtp_configured"] = settings.SmtpConfigured,
             ["ai"] = await Integrations.PublicStateAsync(db, settings, actor),
             ["session"] = SessionDeadlines(actor),
+            ["licence"] = await Licence.StateAsync(db, settings),
         };
     }
 
@@ -211,6 +212,11 @@ public static class Auth
         if (await Common.FindUserByEmailAsync(db, email) is not null)
             throw new AppError("conflict", "Someone with this email already has an account. Add them to projects instead.");
         clientId = await Clients.CheckAsync(db, clientId);
+        // The licence caps active staff accounts; open staff invites hold a place until used or
+        // cancelled. Help desk requesters (portal-only accounts) don't count.
+        if (accountType == "staff"
+            && await Licence.ActiveUsersAsync(db) + await Licence.OpenInvitesAsync(db) >= Licence.MaxUsers)
+            throw new AppError("user_limit");
         Project? project = null;
         if (!string.IsNullOrEmpty(projectKey))
         {
@@ -297,6 +303,7 @@ public static class Auth
         invite = await ValidInviteAsync(db, token, lockRow: true);
         if (await Common.FindUserByEmailAsync(db, invite.Email) is not null) throw new AppError("invite_invalid");
         var requester = invite.AccountType == "requester";
+        if (!requester && await Licence.ActiveUsersAsync(db) >= Licence.MaxUsers) throw new AppError("user_limit");
         var user = new User
         {
             Email = invite.Email,

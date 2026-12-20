@@ -62,6 +62,7 @@ public static class ApiApp
         app.UseMiddleware<SecurityHeadersMiddleware>();
         app.UseMiddleware<BodyLimitMiddleware>();
         app.UseMiddleware<SessionMiddleware>();
+        app.UseMiddleware<LicenceMiddleware>();
         app.UseRouting();
         // Unknown paths and known paths with the wrong method get the API's error format.
         app.Use(async (http, next) =>

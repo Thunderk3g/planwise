@@ -248,3 +248,27 @@ public static class AfterCommit
         });
     }
 }
+
+
+/// <summary>
+/// Once the licence has ended (Services/Licence.cs), refuses every change through the API, so
+/// Planwise is read-only. Sign-in, sign-out, passwords and notifications stay open.
+/// </summary>
+public sealed class LicenceMiddleware(RequestDelegate next, Config.Settings settings)
+{
+    private static readonly HashSet<string> Reads = ["GET", "HEAD", "OPTIONS"];
+
+    public async Task InvokeAsync(HttpContext http)
+    {
+        var path = http.Request.Path.Value ?? "";
+        if (!Reads.Contains(http.Request.Method)
+            && path.StartsWith(ApiApp.ApiPrefix, StringComparison.Ordinal)
+            && Services.Licence.Expired(settings)
+            && !Services.Licence.WriteAllowed(path[ApiApp.ApiPrefix.Length..]))
+        {
+            await Errors.WriteAsync(http, "licence_ended");
+            return;
+        }
+        await next(http);
+    }
+}

@@ -11,12 +11,12 @@ namespace Planwise.Tests;
 public class AdminTests(TestEnv env) : ApiTest(env)
 {
     [Fact]
-    public async Task StatusPageHasFiveChecks()
+    public async Task StatusPageHasSixChecks()
     {
         var admin = await MakeUser("admin@example.com", isAdmin: true);
         var body = await (await SignedIn(admin)).Get("/admin/status").Ok();
         var checks = body["checks"]!.AsArray();
-        Assert.Equal(["backups", "worker", "disk", "email", "tls"], checks.Select(c => (string)c!["key"]!));
+        Assert.Equal(["licence", "backups", "worker", "disk", "email", "tls"], checks.Select(c => (string)c!["key"]!));
         foreach (var check in checks)
         {
             Assert.Contains((string)check!["level"]!, new[] { "ok", "warn", "critical" });
