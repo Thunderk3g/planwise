@@ -155,3 +155,7 @@ def test_portal_requesters_do_not_take_a_place(app: FastAPI, db: Session) -> Non
         "/admin/invites", json={"email": "customer@example.com", "account_type": "requester"}
     )
     assert portal.status_code == 201, portal.text
+    # Turning a requester into staff needs a place too.
+    customer = db.query(type(admin)).filter_by(email="customer0@example.com").one()
+    promoted = api.patch(f"/admin/users/{customer.id}", json={"account_type": "staff"})
+    assert error_code(promoted) == "user_limit"

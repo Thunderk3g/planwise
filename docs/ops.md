@@ -115,7 +115,7 @@ The licence is fixed in the code (`api/app/licence.py`): Planwise may be used fr
 
 * **30 days before the end** the status page shows a warning and admins see a banner with the days left.
 * **From 1 Jan 2027** Planwise is read-only: everyone can still sign in, see their work and export reports, but nothing can be created or changed. Sign-in, sign-out, passwords, password resets and notifications keep working. Nothing is deleted, and backups keep running. Renewing needs a new Planwise release from Wisp-tech with new dates; install it with `scripts/upgrade.sh`.
-* **40 people:** active accounts and open invites together. When every place is taken, inviting someone or reactivating an account is refused. Deactivate someone who has left, or cancel an open invite (Admin → People), to free a place. Deactivated people, expired or cancelled invites, and help desk requesters (portal-only accounts) don't count.
+* **40 people:** active accounts and open invites together. When every place is taken, inviting someone or reactivating an account is refused. Deactivate someone who has left, or cancel an open invite (Admin → People), to free a place. Deactivated people, expired or cancelled invites, and help desk requesters (portal-only accounts) don't count. Turning a requester into a staff account needs a free place.
 
 ## Collation version changed
 

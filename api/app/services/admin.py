@@ -101,6 +101,13 @@ def update_user(
     if "account_type" in changes and changes["account_type"] is None:
         raise field_error("account_type", "Choose a staff or requester account.")
     final_type = changes.get("account_type") or user.account_type
+    # The licence caps active staff accounts: reactivating someone, or turning a requester
+    # into staff, needs a free place.
+    final_active = changes["is_active"] if changes.get("is_active") is not None else user.is_active
+    takes_place = final_active and final_type == "staff"
+    took_place = user.is_active and user.account_type == "staff"
+    if takes_place and not took_place and licence.active_users(db) >= licence.MAX_USERS:
+        raise AppError("user_limit")
     if final_type == "requester" and changes.get("is_admin") is True:
         raise field_error(
             "is_admin", "A requester account can't be an admin. Make it a staff account first."
@@ -141,13 +148,6 @@ def update_user(
             target_id=user.id,
             ip=ip,
         )
-    if (
-        changes.get("is_active") is True
-        and not user.is_active
-        and user.account_type == "staff"
-        and licence.active_users(db) >= licence.MAX_USERS
-    ):
-        raise AppError("user_limit")
     if (
         "is_active" in changes
         and changes["is_active"] is not None
