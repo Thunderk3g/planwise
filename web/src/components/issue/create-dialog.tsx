@@ -74,6 +74,7 @@ const BUSY_PLACES = '[role="dialog"], [role="alertdialog"], [role="menu"], [role
 
 /** The one "Create" button, in the top bar of every page. The C key opens it too. */
 export function CreateButton() {
+  const readOnly = useMe().licence.expired;
   const [open, setOpen] = useState(false);
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -85,15 +86,20 @@ export function CreateButton() {
       const busy = /input|textarea|select/i.test(target.tagName) || target.isContentEditable || !!target.closest(BUSY_PLACES);
       if (event.key === "c" && !event.metaKey && !event.ctrlKey && !event.altKey && !busy) {
         event.preventDefault();
-        setOpen(true);
+        if (!readOnly) setOpen(true);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [readOnly]);
   return (
     <>
-      <Button onClick={() => setOpen(true)} aria-keyshortcuts="c" title="Create a task, bug, story or epic (press C)">
+      <Button
+        onClick={() => setOpen(true)}
+        aria-keyshortcuts="c"
+        disabled={readOnly}
+        title={readOnly ? "The licence has ended, so Planwise is read-only." : "Create a task, bug, story or epic (press C)"}
+      >
         <PlusIcon aria-hidden />
         Create
       </Button>

@@ -11,6 +11,7 @@ from typing import Any
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app import licence
 from app.config import Settings
 from app.core.errors import AppError
 from app.core.ratelimit import RateLimiter
@@ -182,6 +183,7 @@ def me(db: Session, settings: Settings, actor: Actor) -> dict[str, Any]:
         "smtp_configured": settings.smtp_configured,
         "ai": integrations.public_state(db, settings, actor),
         "session": session_deadlines(actor),
+        "licence": licence.state(db, settings.tz),
     }
 
 
@@ -273,6 +275,13 @@ def create_invite(
             message="Someone with this email already has an account. Add them to projects instead.",
         )
     client_id = clients.check(db, client_id)
+    # The licence caps active staff accounts; open staff invites hold a place until used or
+    # cancelled. Help desk requesters (portal-only accounts) don't count.
+    if (
+        account_type == "staff"
+        and licence.active_users(db) + licence.open_invites(db) >= licence.MAX_USERS
+    ):
+        raise AppError("user_limit")
     project = None
     if project_key:
         project = db.scalar(select(Project).where(Project.key == project_key.upper()))
@@ -370,6 +379,8 @@ def accept_invite(
     if find_user_by_email(db, invite.email):
         raise AppError("invite_invalid")
     requester = invite.account_type == "requester"
+    if not requester and licence.active_users(db) >= licence.MAX_USERS:
+        raise AppError("user_limit")
     user = User(
         email=invite.email,
         display_name=name[:80],

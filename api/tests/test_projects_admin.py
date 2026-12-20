@@ -186,10 +186,17 @@ def test_directory_pages_through_everyone(app: FastAPI, db: Session) -> None:
     assert api.get("/users", params={"offset": 1000000}).json() == []
 
 
-def test_status_page_has_five_checks(app: FastAPI, db: Session) -> None:
+def test_status_page_has_six_checks(app: FastAPI, db: Session) -> None:
     admin = make_user(db, "admin@example.com", is_admin=True)
     body = signed_in(app, admin).get("/admin/status").json()
-    assert [c["key"] for c in body["checks"]] == ["backups", "worker", "disk", "email", "tls"]
+    assert [c["key"] for c in body["checks"]] == [
+        "licence",
+        "backups",
+        "worker",
+        "disk",
+        "email",
+        "tls",
+    ]
     for check in body["checks"]:
         assert check["level"] in ("ok", "warn", "critical")
         assert "docs/ops.md" in check["fix"]

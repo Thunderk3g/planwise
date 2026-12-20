@@ -101,6 +101,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
     onSuccess: () => {
       setEmail("");
       void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      void queryClient.invalidateQueries({ queryKey: ["me"] }); // places left
     },
   });
   const errors = fieldErrors(invite.error);
@@ -155,6 +156,24 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
           invite.mutate();
         }}
       >
+        <p className="text-sm">
+          <strong className="tabular-nums">
+            {me.licence.users + me.licence.open_invites} of {me.licence.max_users}
+          </strong>{" "}
+          staff places used ({me.licence.users} {me.licence.users === 1 ? "person" : "people"}, {me.licence.open_invites}{" "}
+          open {me.licence.open_invites === 1 ? "invite" : "invites"}).{" "}
+          {me.licence.places_left ? (
+            <span className="text-muted-foreground">
+              {me.licence.places_left} {me.licence.places_left === 1 ? "place" : "places"} left. Portal-only requesters don&apos;t
+              take a place.
+            </span>
+          ) : (
+            <span className="font-medium text-destructive">
+              Every staff place is taken: deactivate someone or cancel an invite to free one. You can still invite portal-only
+              requesters.
+            </span>
+          )}
+        </p>
         <Field label="Email" hint="Their work email address. They sign in with it." error={errors.email}>
           {(props) => (
             <Input {...props} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoFocus />
@@ -237,7 +256,7 @@ function InviteDialog({ onClose }: { onClose: () => void }) {
           <Button variant="ghost" onClick={onClose}>
             Cancel
           </Button>
-          <Button type="submit" disabled={invite.isPending}>
+          <Button type="submit" disabled={invite.isPending || me.licence.expired || (!requester && !me.licence.places_left)}>
             {invite.isPending ? "Creating…" : "Create invite"}
           </Button>
         </FormActions>
@@ -251,7 +270,10 @@ function PendingInvites({ invites }: { invites: Invite[] }) {
   const confirm = useConfirm();
   const revoke = useMutation({
     mutationFn: (id: string) => apiDelete(`/admin/invites/${id}`),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["admin", "users"] }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+      void queryClient.invalidateQueries({ queryKey: ["me"] }); // places left
+    },
   });
   return (
     <Section title="Invites not yet accepted" description="These people have a link but have not set a password yet.">
@@ -306,7 +328,10 @@ function PeopleTable({ users, onInvite }: { users: AdminUser[]; onInvite: () => 
   const [clientFor, setClientFor] = useState<AdminUser | null>(null);
   const closeResetLink = () => setResetLink(null);
   const closeClient = () => setClientFor(null);
-  const refresh = () => void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ["admin", "users"] });
+    void queryClient.invalidateQueries({ queryKey: ["me"] }); // places left
+  };
   const clients = useClients();
   const update = useMutation({
     mutationFn: ({ id, changes }: { id: string; changes: Partial<AdminUser> & { client_id?: string | null } }) =>

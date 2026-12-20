@@ -1,4 +1,4 @@
-"""Pure ASGI middleware: request IDs, body-size limits and API security headers.
+"""Pure ASGI middleware: request IDs, body-size limits, API security headers and the licence.
 
 These run before FastAPI reads the request body (B3).
 """
@@ -10,10 +10,12 @@ import logging
 import re
 import uuid
 from collections.abc import Awaitable, Callable, MutableMapping
+from datetime import tzinfo
 from typing import Any
 
 from sqlalchemy.exc import TimeoutError as PoolTimeout
 
+from app import licence
 from app.core.errors import CATALOGUE, AppError, error_body
 from app.logging import request_id_var
 
@@ -162,6 +164,31 @@ class SecurityHeadersMiddleware:
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
+
+
+READS = frozenset({"GET", "HEAD", "OPTIONS"})
+
+
+class LicenceMiddleware:
+    """Once the licence has ended (app.licence), refuses every change through the API, so
+    Planwise is read-only. Sign-in, sign-out, passwords and notifications stay open."""
+
+    def __init__(self, app: ASGIApp, *, tz: tzinfo, prefix: str) -> None:
+        self.app = app
+        self.tz = tz
+        self.prefix = prefix
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope["method"] not in READS:
+            path: str = scope["path"]
+            if (
+                path.startswith(self.prefix)
+                and licence.expired(self.tz)
+                and not licence.write_allowed(path[len(self.prefix) :])
+            ):
+                await _send_json(send, "licence_ended")
+                return
+        await self.app(scope, receive, send)
 
 
 async def _send_json(send: Send, code: str, *, retry_after: int | None = None) -> None:

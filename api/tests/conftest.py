@@ -101,6 +101,17 @@ def database(settings: Settings) -> Iterator[Database]:
 
 
 @pytest.fixture(autouse=True)
+def _licence_in_force(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The licence (app.licence) has fixed dates; tests run as if on a day inside them, so the
+    suite keeps passing after the licence ends. test_licence.py moves this clock itself."""
+    from datetime import date
+
+    from app import licence
+
+    monkeypatch.setattr(licence, "today", lambda tz: date(2026, 6, 15))
+
+
+@pytest.fixture(autouse=True)
 def _clean_database() -> Iterator[None]:
     """Every test starts with empty tables and an empty Valkey test database."""
     yield

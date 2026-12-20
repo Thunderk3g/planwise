@@ -169,11 +169,52 @@ export function AppShell({
           <ShellSearch />
         </ShellTopBar>
       }
-      banner={me.user.is_admin ? <AdminBanner /> : null}
+      banner={
+        <>
+          <LicenceBanner />
+          {me.user.is_admin ? <AdminBanner /> : null}
+        </>
+      }
       footer={<p className="mt-8 hidden text-center text-xs text-muted-foreground print:block">Planwise · Built by Wisp-tech</p>}
     >
       {children}
     </ShellFrame>
+  );
+}
+
+const LICENCE_DAY = new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+
+/**
+ * The licence fixed in the code (api/app/licence.py). Once it has ended everyone sees that
+ * Planwise is read-only; in its last 30 days admins see how many days are left.
+ */
+function LicenceBanner() {
+  const me = useMe();
+  const licence = me.licence;
+  const end = LICENCE_DAY.format(new Date(`${licence.end}T00:00:00Z`));
+  const expired = licence.expired;
+  if (!expired && !(licence.ending_soon && me.user.is_admin)) return null;
+  return (
+    <div
+      role="status"
+      className={cn(
+        "flex flex-wrap items-center justify-center gap-x-2 gap-y-1 border-b px-4 py-2 text-center text-sm print:hidden",
+        expired ? "bg-destructive/15" : "bg-warning/15",
+      )}
+    >
+      <TriangleAlertIcon aria-hidden className={cn("size-4 shrink-0", expired ? "text-destructive" : "text-warning")} />
+      {expired ? (
+        <span>
+          <strong>The Planwise licence ended on {end}.</strong> Planwise is read-only: you can view and export your work, but
+          not change anything. {me.user.is_admin ? "Ask Wisp-tech to renew the licence." : "Ask your Planwise admin about renewing it."}
+        </span>
+      ) : (
+        <span>
+          The Planwise licence ends on <strong>{end}</strong>, in {licence.days_left} {licence.days_left === 1 ? "day" : "days"}.
+          After that Planwise becomes read-only. Ask Wisp-tech to renew it.
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -185,9 +226,10 @@ function AdminBanner() {
     refetchInterval: 5 * 60_000,
     staleTime: 60_000,
   });
-  if (!data || data.level === "ok") return null;
-  const problems = data.checks.filter((check) => check.level !== "ok");
-  const critical = data.level === "critical";
+  // The licence has its own banner (LicenceBanner).
+  const problems = (data?.checks ?? []).filter((check) => check.level !== "ok" && check.key !== "licence");
+  if (!data || !problems.length) return null;
+  const critical = problems.some((check) => check.level === "critical");
   return (
     <div
       role="status"
